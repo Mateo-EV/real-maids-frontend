@@ -1554,5 +1554,47 @@ how the existing public pages are delivered.
 - **Not claimed**: no live host/Vercel deployment was exercised, so the literal rewrite resolution on
   that platform is unverified; crawler/SEO scoring, Edge/Firefox rendering, keyboard/responsive
   acceptance and native review remain pending. The prerendered public pages still carry the accepted
-  landing debt (sample reviews, non-delivering forms, invented marketing claims, hard-coded colors) and
-  remain English-only.
+  landing debt (sample reviews, the work-with-us form that still only validates, invented marketing
+  claims, hard-coded colors) and remain English-only.
+
+## Public quote capture and Turnstile build configuration (T4)
+
+M03/RF03/HU03 remains the closest traceability context; a dedicated marketing/public-capture
+RF/HU/P identifier is still missing (RNF04/RNF07/RNF08/RNF09/RNF12). No price, quotation, order,
+scheduling or availability commitment is produced, and no product behaviour beyond the documented
+public capture is claimed.
+
+- **Public capture (T3, commit `27eb7bb`)**: `/quote` posts to `POST /api/public/quote-requests` with
+  exactly the documented fields and renders pending/error/success instead of the former "not
+  delivered" notice. It keeps every value on failure, reports a generic outcome without identifiers
+  or an existence hint, and the backend counterpart in `D:/java/sistema_the_real_maids` is `d378117`
+  (server-side Turnstile verifier) plus `83c5b98` (public endpoint), which verifies the challenge,
+  chooses origin and initial stage and answers non-enumerably. Turnstile is verified server-side; the
+  frontend carries only the short-lived token and the public site key. The internal
+  `POST /api/prospectos` keeps its `CLIENTE_CREAR` authorization, `/admin`, `/portal` and `/staff`
+  keep the authentication guard, and the public consumer adds no role ACL.
+- **Build configuration (T4)**: `npm run build:vercel` runs `node scripts/generate-env.mjs` before
+  compiling. The generator keeps its contract — it writes
+  `src/environments/environment.production.ts` inside the caller's working directory and still fails
+  with `Falta la variable API_URL`, writing nothing, when `API_URL` is undefined — and now also emits
+  `turnstileSiteKey` from the optional `PUBLIC_TURNSTILE_SITE_KEY`, trimmed, serialized as `null` when
+  absent or blank. `PUBLIC_TURNSTILE_SITE_KEY` is the **public** Cloudflare Turnstile site key of the
+  quote form: it is bundled, never a secret, and its absence leaves the form closed with the
+  "verification unavailable" notice. `TURNSTILE_SECRET_KEY` and `TURNSTILE_HOSTNAMES` are
+  backend-only configuration; the generator neither reads nor copies them and no real value is
+  recorded in this repository or guide.
+- **Evidence**: `node --test scripts/generate-env.test.mjs` runs the real CLI in a throwaway working
+  directory with synthetic non-secret fixtures (never a real Turnstile key, never the Cloudflare test
+  keys that satisfy a challenge). RED was 6 failed / 2 passed and the same file is GREEN 8/8; it
+  covers a configured key, trimming, absent and blank fail-closed `null`, the unchanged `API_URL`
+  requirement, non-propagation of the backend secret, safe serialization of quotes, backslashes and
+  newlines, and the isolation that only the caller's module is written while the tracked
+  `src/environments/environment.production.ts` stays untouched. Independently, a fixture run produced
+  the documented shape and both variants (configured and `null`) typecheck under `--strict` against
+  the app's access pattern; `ng build --configuration production` exits 0 with
+  `Prerendered 6 static routes` and the existing warnings (initial bundle 757.95/500 kB,
+  `agenda-board.css` 7.44/4 kB).
+- **Not claimed**: no browser run, no real Turnstile challenge, no live backend/CORS, authorization or
+  redaction check, and no real MySQL/Flyway concurrency evidence were executed; the V16 migration
+  incident was not repeated, no SQL was run and no rollback was performed. The feature is not
+  complete, deployment is unverified and independent/native review of this slice remains pending.
