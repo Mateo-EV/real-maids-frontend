@@ -24,10 +24,14 @@
           novalidate
           (submit)="$event.preventDefault(); submitQuote()"
         >
-          @if (status() === "validated") {
+          @if (status() === "success") {
             <p role="status" class="mb-8 rounded-2xl bg-[#e9f3ee] p-4 text-sm text-[#2f6b3a]">
-              Your request is valid. Sending it to our team is not connected yet, so nothing was
-              delivered.
+              {{ message() }}
+            </p>
+          }
+          @if (status() === "error") {
+            <p role="alert" class="mb-8 rounded-2xl bg-[#fdecea] p-4 text-sm text-[#b42318]">
+              {{ message() }}
             </p>
           }
 
@@ -165,11 +169,22 @@
             </div>
           </fieldset>
 
+          <div class="mt-8 flex flex-col gap-3">
+            @if (verificationMessage()) {
+              <p role="alert" class="rounded-xl bg-[#fdecea] p-3 text-sm text-[#b42318]">
+                {{ verificationMessage() }}
+              </p>
+            }
+            <!-- The managed widget is mounted here after hydration; the prerendered page is empty. -->
+            <div #turnstileHost data-turnstile-host></div>
+          </div>
+
           <button
             type="submit"
-            class="mt-10 min-h-12 rounded-full bg-[#f4695c] px-8 text-sm font-semibold text-white transition hover:bg-[#e25a4e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48]"
+            [disabled]="pending()"
+            class="mt-8 min-h-12 rounded-full bg-[#f4695c] px-8 text-sm font-semibold text-white transition hover:bg-[#e25a4e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Request my free quote
+            {{ pending() ? "Sending..." : "Request my free quote" }}
           </button>
         </form>
 
