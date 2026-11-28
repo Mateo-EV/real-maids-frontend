@@ -41,6 +41,17 @@ export const routes: Routes = [
       )
   },
   {
+    // T5/S3: the confirmation page an accepted public quote request navigates to. A separate public
+    // leaf, not a child of the form: it has no form, shows no submitted values and is prerendered
+    // like the rest of the marketing site, so it also answers a direct visit truthfully.
+    path: "quote/thanks",
+    title: "Quote request confirmation | The Real Maids",
+    loadComponent: () =>
+      import("./features/landing/presentation/pages/landing-quote-thanks-page/landing-quote-thanks-page").then(
+        component => component.LandingQuoteThanksPage
+      )
+  },
+  {
     path: "work-with-us",
     title: "Work With Us | The Real Maids",
     loadComponent: () =>

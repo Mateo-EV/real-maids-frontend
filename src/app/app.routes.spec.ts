@@ -2,11 +2,13 @@ import { provideRouter, Router, Routes } from "@angular/router"
 import { RenderMode } from "@angular/ssr"
 import { TestBed } from "@angular/core/testing"
 import { RouterTestingHarness } from "@angular/router/testing"
+import { readFileSync } from "node:fs"
 import { beforeEach, describe, expect, it } from "vitest"
 import { routes } from "./app.routes"
 import { serverRoutes } from "./app.routes.server"
 import {
   isPublicSitePath,
+  PUBLIC_QUOTE_THANKS_PATH,
   PUBLIC_SITE_PATHS
 } from "./features/landing/presentation/routing/public-site"
 import { AUTH_ROUTES } from "./features/auth/auth.routes"
@@ -18,6 +20,7 @@ import { LoginPage } from "./features/auth/presentation/pages/login-page/login-p
 import { AdminShell } from "./experiences/admin/presentation/components/admin-shell/admin-shell"
 import { LandingPage } from "./features/landing/presentation/pages/landing-page/landing-page"
 import { LandingQuotePage } from "./features/landing/presentation/pages/landing-quote-page/landing-quote-page"
+import { LandingQuoteThanksPage } from "./features/landing/presentation/pages/landing-quote-thanks-page/landing-quote-thanks-page"
 import { LandingWorkPage } from "./features/landing/presentation/pages/landing-work-page/landing-work-page"
 import { LandingFaqPage } from "./features/landing/presentation/pages/landing-faq-page/landing-faq-page"
 import { LandingReviewsPage } from "./features/landing/presentation/pages/landing-reviews-page/landing-reviews-page"
@@ -47,11 +50,13 @@ describe("Application route composition", () => {
     const publicPage = (path: string) => routes.find(route => route.path === path)!
 
     expect(await publicPage("quote").loadComponent!()).toBe(LandingQuotePage)
+    // T5/S3: the confirmation page is its own public leaf, not a child of the quote form.
+    expect(await publicPage(PUBLIC_QUOTE_THANKS_PATH).loadComponent!()).toBe(LandingQuoteThanksPage)
     expect(await publicPage("work-with-us").loadComponent!()).toBe(LandingWorkPage)
     expect(await publicPage("faq").loadComponent!()).toBe(LandingFaqPage)
     expect(await publicPage("reviews").loadComponent!()).toBe(LandingReviewsPage)
 
-    for (const path of ["", "quote", "work-with-us", "faq", "reviews"]) {
+    for (const path of ["", "quote", PUBLIC_QUOTE_THANKS_PATH, "work-with-us", "faq", "reviews"]) {
       expect(publicPage(path).canActivate).toBeUndefined()
       expect(publicPage(path).canMatch).toBeUndefined()
     }
@@ -161,6 +166,25 @@ describe("Static rendering of the public site", () => {
     }
     expect(serverRoutes.filter(route => route.path === "**")).toHaveLength(1)
   })
+
+  // T5/S3: a static host has to answer the confirmation deep link with its prerendered file, and
+  // the catch-all must stay last so it only receives paths without a prerendered page.
+  it("serves the prerendered confirmation page from the static host", () => {
+    const config = JSON.parse(readFileSync("vercel.json", "utf8")) as {
+      rewrites: { source: string; destination: string }[]
+    }
+    const thanks = config.rewrites.findIndex(
+      rewrite => rewrite.source === `/${PUBLIC_QUOTE_THANKS_PATH}`
+    )
+    const fallback = config.rewrites.findIndex(rewrite => rewrite.source === "/(.*)")
+
+    expect(thanks).toBeGreaterThanOrEqual(0)
+    expect(config.rewrites[thanks].destination).toBe(`/${PUBLIC_QUOTE_THANKS_PATH}/index.html`)
+    expect(thanks).toBeLessThan(fallback)
+    // The existing public entries and the private client-shell fallback are preserved.
+    expect(config.rewrites.map(rewrite => rewrite.source)).toContain("/quote")
+    expect(config.rewrites[fallback].destination).toBe("/index.csr.html")
+  })
 })
 
 describe("Public landing navigation through the composed routes", () => {
@@ -171,6 +195,7 @@ describe("Public landing navigation through the composed routes", () => {
   it.each([
     ["/", LandingPage],
     ["/quote", LandingQuotePage],
+    ["/quote/thanks", LandingQuoteThanksPage],
     ["/work-with-us", LandingWorkPage],
     ["/faq", LandingFaqPage],
     ["/reviews", LandingReviewsPage]

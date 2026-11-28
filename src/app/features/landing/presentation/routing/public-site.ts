@@ -1,3 +1,6 @@
+/** Path of the post-submission confirmation page, without the leading slash. */
+export const PUBLIC_QUOTE_THANKS_PATH = "quote/thanks"
+
 /**
  * Model of the public marketing site (S1/S2).
  *
@@ -9,7 +12,14 @@
  * Paths are stored without a leading slash because that is the shape the server route table
  * takes. The empty entry is the site root.
  */
-export const PUBLIC_SITE_PATHS = ["", "quote", "work-with-us", "faq", "reviews"] as const
+export const PUBLIC_SITE_PATHS = [
+  "",
+  "quote",
+  PUBLIC_QUOTE_THANKS_PATH,
+  "work-with-us",
+  "faq",
+  "reviews"
+] as const
 
 /** Former public URLs kept as redirects; they lead to public pages, never to a private one. */
 const LEGACY_PUBLIC_PREFIX = "landing"

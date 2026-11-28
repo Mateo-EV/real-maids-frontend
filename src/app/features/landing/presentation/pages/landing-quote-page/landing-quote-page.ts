@@ -7,6 +7,7 @@ import {
 } from "@/app/features/landing/presentation/landing.content"
 import { PublicQuoteHttpSource } from "@/app/features/landing/infrastructure/public-quote/public-quote-http.source"
 import { TurnstileChallenge } from "@/app/features/landing/infrastructure/public-quote/turnstile-challenge"
+import { PUBLIC_QUOTE_THANKS_PATH } from "@/app/features/landing/presentation/routing/public-site"
 import {
   QUOTE_EMAIL_MAX,
   QUOTE_NAME_MAX,
@@ -25,6 +26,7 @@ import {
   viewChild
 } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
+import { Router } from "@angular/router"
 import {
   email,
   form,
@@ -75,6 +77,7 @@ export class LandingQuotePage {
   readonly homeSizes = LANDING_HOME_SIZES
 
   private readonly quote = inject(PublicQuoteHttpSource)
+  private readonly router = inject(Router)
   private readonly destroyRef = inject(DestroyRef)
   readonly challenge = inject(TurnstileChallenge)
   private readonly turnstileHost = viewChild.required<ElementRef<HTMLElement>>("turnstileHost")
@@ -126,6 +129,14 @@ export class LandingQuotePage {
 
   readonly status = signal<QuoteStatus>("idle")
   readonly message = signal("")
+  /**
+   * The request was accepted by this page instance.
+   *
+   * It is set once and never cleared: an accepted submission is spent, so the form can only offer
+   * the confirmation page from then on and no gesture on this page can post the request again.
+   */
+  readonly accepted = signal(false)
+  readonly confirmationHref = `/${PUBLIC_QUOTE_THANKS_PATH}`
   readonly pending = computed(() => this.quoteForm().submitting() || this.status() === "pending")
 
   /** Fail-closed feedback when the challenge cannot run: nothing is sent without verification. */
@@ -149,7 +160,12 @@ export class LandingQuotePage {
   }
 
   submitQuote(): Promise<boolean> {
-    if (this.destroyRef.destroyed || this.quoteForm().submitting() || this.status() === "pending")
+    if (
+      this.destroyRef.destroyed ||
+      this.accepted() ||
+      this.quoteForm().submitting() ||
+      this.status() === "pending"
+    )
       return Promise.resolve(false)
     this.status.set("idle")
     this.message.set("")
@@ -181,8 +197,10 @@ export class LandingQuotePage {
       this.challenge.reset()
 
       if (result.success) {
+        this.accepted.set(true)
         this.status.set("success")
         this.message.set(QUOTE_SUCCESS_MESSAGE)
+        this.goToConfirmation()
         return
       }
       this.fail(quoteFailureMessage(result.error))
@@ -193,4 +211,23 @@ export class LandingQuotePage {
     this.status.set("error")
     this.message.set(message)
   }
+
+  /**
+   * Leaves the submitted form behind exactly once.
+   *
+   * The navigation replaces the current history entry, so going back does not return to a form that
+   * was already sent. It is attempted once per page instance: if the router rejects it, the accepted
+   * block on this page offers the same confirmation page as a plain link, `accepted()` keeps the
+   * form spent and the POST is never repeated.
+   */
+  private goToConfirmation(): void {
+    if (this.confirmationRequested) return
+    this.confirmationRequested = true
+
+    void this.router
+      .navigateByUrl(this.confirmationHref, { replaceUrl: true })
+      .catch(() => undefined)
+  }
+
+  private confirmationRequested = false
 }

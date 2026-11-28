@@ -25,9 +25,18 @@
           (submit)="$event.preventDefault(); submitQuote()"
         >
           @if (status() === "success") {
-            <p role="status" class="mb-8 rounded-2xl bg-[#e9f3ee] p-4 text-sm text-[#2f6b3a]">
-              {{ message() }}
-            </p>
+            <div class="mb-8 rounded-2xl bg-[#e9f3ee] p-4 text-sm text-[#2f6b3a]">
+              <p role="status">{{ message() }}</p>
+              <!--
+                Fallback when the automatic navigation to the confirmation page does not happen: the
+                page is reachable as a plain link, and the form itself stays spent.
+              -->
+              <a
+                [attr.href]="confirmationHref"
+                class="mt-2 inline-block font-semibold text-[#1e2b48] underline underline-offset-2 hover:text-[#f4695c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48]"
+                >Go to the confirmation page</a
+              >
+            </div>
           }
           @if (status() === "error") {
             <p role="alert" class="mb-8 rounded-2xl bg-[#fdecea] p-4 text-sm text-[#b42318]">
@@ -181,10 +190,10 @@
 
           <button
             type="submit"
-            [disabled]="pending()"
+            [disabled]="pending() || accepted()"
             class="mt-8 min-h-12 rounded-full bg-[#f4695c] px-8 text-sm font-semibold text-white transition hover:bg-[#e25a4e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {{ pending() ? "Sending..." : "Request my free quote" }}
+            {{ pending() ? "Sending..." : accepted() ? "Request sent" : "Request my free quote" }}
           </button>
         </form>
 

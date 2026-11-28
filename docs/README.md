@@ -1519,16 +1519,18 @@ how the existing public pages are delivered.
 
 - **One list decides both halves**: `PUBLIC_SITE_PATHS` in
   `src/app/features/landing/presentation/routing/public-site.ts` feeds `app.routes.server.ts`, which
-  marks `/`, `/quote`, `/work-with-us`, `/faq` and `/reviews` as `RenderMode.Prerender` (with `/login`
-  still prerendered and `**` still `Client`), and `isPublicSitePath`, which `app.ts` uses to decide
-  whether the document is public. A page therefore cannot be prerendered without also rendering
-  outside the private boundary, or the reverse.
+  marks `/`, `/quote`, `/quote/thanks`, `/work-with-us`, `/faq` and `/reviews` as `RenderMode.Prerender`
+  (with `/login` still prerendered and `**` still `Client`), and `isPublicSitePath`, which `app.ts`
+  uses to decide whether the document is public. A page therefore cannot be prerendered without also
+  rendering outside the private boundary, or the reverse. `/quote/thanks` joined the list in T5 (see
+  the confirmation-page section below).
 - **S1 — real static HTML**: the build reports `Prerendered 6 static routes` and emits
   `browser/index.html`, `quote/index.html`, `work-with-us/index.html`, `faq/index.html`,
   `reviews/index.html` and `login/index.html`. The five public files contain the page markup
   (`app-landing-page`/`app-landing-header`, per-route `<title>`) and no `Preparando tu espacio`;
   `login/index.html` still contains only the neutral loading view. `index.csr.html` remains the
-  client shell for deep links to routes that have no prerendered file.
+  client shell for deep links to routes that have no prerendered file. (S1 evidence as observed then;
+  T5 later adds `quote/thanks/index.html` and the build reports seven prerendered routes.)
 - **S2 — the loading view belongs to private screens**: for a public document `app.ts` renders
   `<router-outlet />` on the first pass, so the prerendered markup is what the browser starts from and
   no gate can hide it; `/login` and the admin/portal/staff entries keep the exact neutral view and
@@ -1539,9 +1541,10 @@ how the existing public pages are delivered.
   `/faq` → `/quote`) is a document load answered with prerendered HTML: no loading view and no blank
   client shell. The former `/landing*` URLs are treated as public too because they only redirect to
   public pages.
-- **Deployment**: `vercel.json` now maps `/` and the four public paths to their prerendered
-  `index.html` before the existing `/(.*)` → `/index.csr.html` fallback, so the static host answers a
-  public deep link with the prerendered page and a private one with the client shell.
+- **Deployment**: `vercel.json` maps `/`, `/quote`, `/quote/thanks`, `/work-with-us`, `/faq` and
+  `/reviews` to their prerendered `index.html` before the existing `/(.*)` → `/index.csr.html`
+  fallback, so the static host answers a public deep link with the prerendered page and a private one
+  with the client shell.
 - **Evidence**: focused `app.spec.ts` and `app.routes.spec.ts` plus the new `public-site.spec.ts` pass
   51/51 across 3 files. The RED was behavioural: with the previous implementation the public entry
   rendered `Preparando tu espacio` instead of the page (browser and “server” platform) and the server
@@ -1598,3 +1601,53 @@ public capture is claimed.
   redaction check, and no real MySQL/Flyway concurrency evidence were executed; the V16 migration
   incident was not repeated, no SQL was run and no rollback was performed. The feature is not
   complete, deployment is unverified and independent/native review of this slice remains pending.
+
+## Public quote confirmation page (T5/S3, D8)
+
+M03/RF03/HU03 remains the closest traceability context; a dedicated marketing/public-capture RF/HU/P
+identifier is still missing (RNF04/RNF07/RNF08/RNF09/RNF12). No price, quotation, order, scheduling or
+availability commitment is produced, and no behaviour beyond the documented confirmation is claimed.
+
+- **One public leaf, no form**: `/quote/thanks` is its own unguarded public route
+  (`landing-quote-thanks-page`), not a child of the form. It has no `<form>`, no input, no Turnstile
+  host, no read and no submitted value, so nothing on it can post the request again. Its copy stays
+  truthful on a direct visit: it confirms the end of the request, says nothing was sent from there,
+  never repeats personal data and never claims that a lead, a customer, a price or a quote exists.
+  The only action is a plain home link (`/`); the shared landing header is reused and no layout was
+  redesigned.
+- **Prerender and static host**: `PUBLIC_QUOTE_THANKS_PATH` (`quote/thanks`) is part of
+  `PUBLIC_SITE_PATHS`, so the same list feeds `app.routes.server.ts` (now seven prerendered routes:
+  the six public pages plus `/login`) and `isPublicSitePath`, which keeps the private loading boundary
+  away from the document. `vercel.json` answers `/quote/thanks` with `/quote/thanks/index.html`
+  before the `/(.*)` → `/index.csr.html` fallback. Route order, the existing public entries, the
+  legacy `/landing*` redirects, the guards and the wildcard are unchanged; the new leaf is declared
+  right after `/quote` and still matches its own path because `/quote` has no children.
+- **Navigate once, never post twice**: a validated `202` (and only that) sets the page instance as
+  accepted and navigates with `replaceUrl: true` to the confirmation page, so the history entry is
+  replaced and "back" does not return to the submitted form. The accepted instance is spent for the
+  rest of its life: `submitQuote()` returns `false` without dispatching, and the submit control is
+  disabled with the label "Request sent", even while the navigation is pending or after the router
+  rejects it. A failed navigation keeps the visitor on the page with the same confirmation reachable
+  as a plain link and no retry of the POST. Pending, failures, unexpected statuses, Turnstile
+  consumption/reset, draft retention, destruction fencing, SSR and safe error copy are unchanged, and
+  nothing is persisted: a later explicit submission from a new load of `/quote` is still possible and
+  the backend keeps its deduplication.
+- **Evidence (technical, not acceptance)**: RED was 10 failed / 73 passed in 83 tests across 8 files
+  — the confirmation page absent, `quote/thanks` not public, not prerendered, not rewritten and the
+  accepted instance not leaving the form — and the same command is GREEN 85/85 in 8 files
+  (`npx ng test --include=src/app/features/landing --include=src/app/app.routes.spec.ts`). The specs
+  cover the real router call (`replaceUrl: true`, resulting URL `/quote/thanks` and a `replace:`
+  history entry instead of a push), no second POST while the navigation is pending or rejected, no
+  navigation and no draft loss on failure, the unguarded page without a form, the prerender/route
+  pairing and the `vercel.json` rewrite before the fallback. `tsc -p tsconfig.app.json` and
+  `tsc -p tsconfig.spec.json` exit 0; `ng build --configuration production` exits 0 with
+  `Prerendered 7 static routes` and the existing warnings (initial bundle 758.26/500 kB,
+  `agenda-board.css` 7.44/4 kB). The emitted
+  `dist/real-maids-frontend/browser/quote/thanks/index.html` (28,808 bytes) contains the page markup
+  and no `<form`, Turnstile host, `challenges.cloudflare.com` or `Preparando tu espacio`, while
+  `login/index.html` still carries the neutral loading view and `index.csr.html` remains the private
+  client shell.
+- **Not claimed**: no browser, hydration or real history navigation was observed, and no live
+  backend/CORS, Turnstile challenge, authorization or redaction was exercised. Deployment, keyboard
+  and responsive acceptance and independent/native review remain pending, and this slice does not
+  replace T4's live acceptance of the public capture.

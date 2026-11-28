@@ -1,0 +1,54 @@
+<div class="min-h-dvh bg-[#f5f4ee] text-[#1e2b48]">
+  <app-landing-header />
+
+  <main>
+    <section class="bg-[#fff7ee] px-4 pb-12 pt-14 sm:px-6 sm:pt-20">
+      <div class="mx-auto max-w-6xl">
+        <p class="text-xs font-semibold uppercase tracking-[0.18em] text-[#f4695c]">
+          Request confirmation
+        </p>
+        <h1 class="mt-4 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+          Quote request
+          <span class="block font-light text-[#f4695c]">confirmation</span>
+        </h1>
+      </div>
+    </section>
+
+    <section class="px-4 py-14 sm:px-6 lg:py-20">
+      <div
+        class="mx-auto max-w-3xl rounded-3xl bg-white p-6 shadow-sm ring-1 ring-[#1e2b48]/5 sm:p-10"
+      >
+        <p class="text-base leading-7 text-[#5b6578]">
+          If you just sent the quote form, there is nothing else to do. Our team reviews the
+          requests it receives and follows up using the contact details you shared.
+        </p>
+        <p class="mt-4 text-base leading-7 text-[#5b6578]">
+          For your privacy, this page does not show or repeat anything you typed. It is not a price,
+          a quote, a booking or a promise of availability.
+        </p>
+        <p class="mt-4 text-base leading-7 text-[#5b6578]">
+          If you opened this page directly, nothing was sent from here. You can start the request
+          from the quote page whenever you are ready.
+        </p>
+
+        <a
+          [attr.href]="homeHref"
+          class="mt-8 inline-flex min-h-12 items-center rounded-full bg-[#f4695c] px-8 text-sm font-semibold text-white transition hover:bg-[#e25a4e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48]"
+        >
+          Back to home
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-[#1e2b48]/10 bg-white px-4 py-8 sm:px-6">
+    <div
+      class="mx-auto flex max-w-6xl flex-col gap-4 text-sm text-[#5b6578] sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p>© The Real Maids. Family owned since 2012.</p>
+      <a [attr.href]="contactHref" class="font-semibold text-[#1e2b48] hover:text-[#f4695c]"
+        >Call {{ contactPhone }}</a
+      >
+    </div>
+  </footer>
+</div>

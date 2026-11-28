@@ -4,6 +4,7 @@
   "rewrites": [
     { "source": "/", "destination": "/index.html" },
     { "source": "/quote", "destination": "/quote/index.html" },
+    { "source": "/quote/thanks", "destination": "/quote/thanks/index.html" },
     { "source": "/work-with-us", "destination": "/work-with-us/index.html" },
     { "source": "/faq", "destination": "/faq/index.html" },
     { "source": "/reviews", "destination": "/reviews/index.html" },
