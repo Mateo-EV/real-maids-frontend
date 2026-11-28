@@ -14,7 +14,7 @@ const url = `${origin}/api/public/quote-requests`
 
 const valid = (overrides: Partial<PublicQuoteInput> = {}): PublicQuoteInput => ({
   zip: "33572",
-  cleaningType: "VIP Program",
+  serviceTypeId: 4,
   homeSize: "Under 1,000 sq ft",
   preferredDay: "2026-05-08",
   name: "Ada Lovelace",
@@ -65,7 +65,7 @@ describe("PublicQuoteHttpSource", () => {
     expect(request.request.method).toBe("POST")
     expect(request.request.body).toEqual({
       zip: "33572",
-      cleaningType: "VIP_PROGRAM",
+      serviceTypeId: 4,
       homeSize: "UNDER_1000_SQFT",
       preferredDay: "2026-05-08",
       name: "Ada Lovelace",
@@ -125,6 +125,13 @@ describe("PublicQuoteHttpSource", () => {
       Result.failure("VALIDATION")
     )
     expect(await firstValueFrom(source.submit(valid({ zip: "3357" })))).toEqual(
+      Result.failure("VALIDATION")
+    )
+    // The service identity is the canonical numeric id, never a label or a local code.
+    expect(await firstValueFrom(source.submit(valid({ serviceTypeId: 0 })))).toEqual(
+      Result.failure("VALIDATION")
+    )
+    expect(await firstValueFrom(source.submit(valid({ serviceTypeId: 1.5 })))).toEqual(
       Result.failure("VALIDATION")
     )
     http.expectNone(url)

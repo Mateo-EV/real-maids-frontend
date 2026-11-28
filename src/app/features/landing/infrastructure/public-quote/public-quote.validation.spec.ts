@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest"
 import { PublicQuoteInput } from "./public-quote-request"
-import { capturePublicQuote, quoteCalendarDay, quotePhone } from "./public-quote.validation"
+import {
+  capturePublicQuote,
+  quoteCalendarDay,
+  quotePhone,
+  quoteServiceTypeId
+} from "./public-quote.validation"
 
 const valid = (overrides: Partial<PublicQuoteInput> = {}): PublicQuoteInput => ({
   zip: "33572",
-  cleaningType: "VIP Program",
+  serviceTypeId: 4,
   homeSize: "1,000 - 2,000 sq ft",
   preferredDay: "2026-05-08",
   name: "Ada Lovelace",
@@ -15,11 +20,11 @@ const valid = (overrides: Partial<PublicQuoteInput> = {}): PublicQuoteInput => (
 })
 
 describe("capturePublicQuote", () => {
-  it("builds only the documented wire body with mapped codes and trimmed text", () => {
+  it("builds only the documented wire body with the canonical service id and trimmed text", () => {
     const capture = capturePublicQuote(
       valid({
         zip: " 33572 ",
-        cleaningType: " Move In / Out ",
+        serviceTypeId: 9,
         homeSize: " Over 3,000 sq ft ",
         name: "  Ada Lovelace  ",
         phone: " +1 (813) 999-0059 ",
@@ -32,7 +37,7 @@ describe("capturePublicQuote", () => {
       ok: true,
       body: {
         zip: "33572",
-        cleaningType: "MOVE_IN_OUT",
+        serviceTypeId: 9,
         homeSize: "OVER_3000_SQFT",
         preferredDay: "2026-05-08",
         name: "Ada Lovelace",
@@ -48,11 +53,12 @@ describe("capturePublicQuote", () => {
       expect(capturePublicQuote(valid({ zip }))).toEqual({ ok: false, field: "zip" })
   })
 
-  it("refuses labels that do not map to a documented code", () => {
-    expect(capturePublicQuote(valid({ cleaningType: "Deep clean please" }))).toEqual({
-      ok: false,
-      field: "cleaningType"
-    })
+  it("refuses a service id that is not an exact positive int32", () => {
+    for (const serviceTypeId of [0, -1, 1.5, 2147483648, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(capturePublicQuote(valid({ serviceTypeId }))).toEqual({
+        ok: false,
+        field: "serviceTypeId"
+      })
     expect(capturePublicQuote(valid({ homeSize: "" }))).toEqual({ ok: false, field: "homeSize" })
   })
 
@@ -86,6 +92,38 @@ describe("capturePublicQuote", () => {
       ok: false,
       field: "email"
     })
+  })
+})
+
+describe("quoteServiceTypeId", () => {
+  it("accepts exactly the positive int32 identities the catalogue can return", () => {
+    expect(quoteServiceTypeId(1)).toBe(1)
+    expect(quoteServiceTypeId(2147483647)).toBe(2147483647)
+    expect(quoteServiceTypeId("7")).toBe(7)
+  })
+
+  it("refuses text, zero, negatives, decimals and values outside int32", () => {
+    for (const value of [
+      0,
+      -1,
+      1.5,
+      2147483648,
+      "",
+      " ",
+      "0",
+      "-7",
+      "7.0",
+      "0x7",
+      "+7",
+      " 7 ",
+      "7a",
+      "2147483648",
+      null,
+      undefined,
+      true,
+      {}
+    ])
+      expect(quoteServiceTypeId(value)).toBeNull()
   })
 })
 

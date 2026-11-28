@@ -39,9 +39,18 @@
             </div>
           }
           @if (status() === "error") {
-            <p role="alert" class="mb-8 rounded-2xl bg-[#fdecea] p-4 text-sm text-[#b42318]">
-              {{ message() }}
-            </p>
+            <div class="mb-8 rounded-2xl bg-[#fdecea] p-4 text-sm text-[#b42318]">
+              <p role="alert">{{ message() }}</p>
+              @if (offerCatalogRefresh()) {
+                <button
+                  type="button"
+                  (click)="reloadServiceTypes()"
+                  class="mt-2 font-semibold underline underline-offset-2 hover:text-[#1e2b48] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48]"
+                >
+                  Refresh the service options
+                </button>
+              }
+            </div>
           }
 
           <fieldset class="grid gap-6 sm:grid-cols-2">
@@ -73,17 +82,45 @@
               <label for="q-type" class="text-sm font-semibold">Cleaning type *</label>
               <select
                 id="q-type"
-                [formField]="quoteForm.cleaningType"
-                class="min-h-12 rounded-xl border border-[#1e2b48]/20 bg-white px-4 text-sm outline-none focus:border-[#f4695c] focus:ring-2 focus:ring-[#f4695c]/30"
+                [formField]="quoteForm.serviceTypeId"
+                class="min-h-12 rounded-xl border border-[#1e2b48]/20 bg-white px-4 text-sm outline-none focus:border-[#f4695c] focus:ring-2 focus:ring-[#f4695c]/30 disabled:cursor-not-allowed disabled:bg-[#f5f4ee]"
               >
                 <option value="">Select a service</option>
-                @for (option of cleaningTypes; track option) {
-                  <option [value]="option">{{ option }}</option>
+                @for (option of serviceTypes(); track option.id) {
+                  <option [value]="option.id">{{ option.name }}</option>
                 }
               </select>
-              @if (quoteForm.cleaningType().touched() && quoteForm.cleaningType().errors().length) {
+              @if (catalogStatus() === "loading") {
+                <p role="status" class="text-sm text-[#5b6578]">{{ serviceTypesLoading }}</p>
+              }
+              @if (catalogStatus() === "error") {
+                <p role="alert" class="text-sm text-[#b42318]">{{ serviceTypesError }}</p>
+                <button
+                  type="button"
+                  (click)="reloadServiceTypes()"
+                  class="self-start text-sm font-semibold text-[#1e2b48] underline underline-offset-2 hover:text-[#f4695c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48]"
+                >
+                  Refresh the service options
+                </button>
+              }
+              @if (catalogStatus() === "ready" && !serviceTypes().length) {
+                <p role="status" class="text-sm text-[#b42318]">{{ serviceTypesEmpty }}</p>
+                <button
+                  type="button"
+                  (click)="reloadServiceTypes()"
+                  class="self-start text-sm font-semibold text-[#1e2b48] underline underline-offset-2 hover:text-[#f4695c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48]"
+                >
+                  Refresh the service options
+                </button>
+              }
+              @if (selectionMissing()) {
+                <p role="alert" class="text-sm text-[#b42318]">{{ servicePickUnavailable }}</p>
+              }
+              @if (
+                quoteForm.serviceTypeId().touched() && quoteForm.serviceTypeId().errors().length
+              ) {
                 <p class="text-sm text-[#b42318]">
-                  {{ quoteForm.cleaningType().errors()[0].message }}
+                  {{ quoteForm.serviceTypeId().errors()[0].message }}
                 </p>
               }
             </div>
@@ -190,7 +227,7 @@
 
           <button
             type="submit"
-            [disabled]="pending() || accepted()"
+            [disabled]="submitDisabled()"
             class="mt-8 min-h-12 rounded-full bg-[#f4695c] px-8 text-sm font-semibold text-white transition hover:bg-[#e25a4e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e2b48] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {{ pending() ? "Sending..." : accepted() ? "Request sent" : "Request my free quote" }}

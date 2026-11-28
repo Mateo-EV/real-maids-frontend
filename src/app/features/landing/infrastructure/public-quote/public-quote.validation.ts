@@ -1,9 +1,4 @@
-import {
-  PublicQuoteInput,
-  PublicQuoteRequest,
-  quoteCleaningTypeCode,
-  quoteHomeSizeCode
-} from "./public-quote-request"
+import { PublicQuoteInput, PublicQuoteRequest, quoteHomeSizeCode } from "./public-quote-request"
 
 /**
  * Defence in depth for the public payload: the form already validates every field, but the
@@ -14,7 +9,7 @@ import {
  */
 export type PublicQuoteField =
   | "zip"
-  | "cleaningType"
+  | "serviceTypeId"
   | "homeSize"
   | "preferredDay"
   | "name"
@@ -31,6 +26,8 @@ export const QUOTE_PHONE = /^[+0-9(][0-9 ()-]{6,28}$/
 export const QUOTE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export const QUOTE_NAME_MAX = 120
 export const QUOTE_EMAIL_MAX = 120
+/** Same bound the rest of the application uses for a positive Java `int` id. */
+export const QUOTE_SERVICE_TYPE_ID_MAX = 2147483647
 /** Turnstile tokens are opaque and single use; this is a transport bound, not a format. */
 export const QUOTE_TOKEN_MAX = 4096
 
@@ -58,6 +55,22 @@ export function quoteCalendarDay(value: string): string | null {
   return dayOfMonth <= length ? day : null
 }
 
+/**
+ * The service identity the form selected, as an exact positive `int32`.
+ *
+ * The value comes from a verified catalogue read, so it is accepted as a number (or as the plain
+ * digits a `<select>` holds) and nothing else: no labels, no local codes and no numeric coercion
+ * of loose text such as `"7.0"` or `"0x7"`. The caller still has to prove the id belongs to the
+ * current verified list; this function only proves it is a usable identity.
+ */
+export function quoteServiceTypeId(value: unknown): number | null {
+  if (typeof value === "number")
+    return Number.isInteger(value) && value > 0 && value <= QUOTE_SERVICE_TYPE_ID_MAX ? value : null
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) return null
+  const id = Number(value)
+  return id <= QUOTE_SERVICE_TYPE_ID_MAX ? id : null
+}
+
 export function quotePhone(value: string): string | null {
   const phone = text(value).trim()
   if (!QUOTE_PHONE.test(phone)) return null
@@ -69,8 +82,8 @@ export function capturePublicQuote(input: PublicQuoteInput): PublicQuoteCapture 
   const zip = text(input?.zip).trim()
   if (!QUOTE_ZIP.test(zip)) return { ok: false, field: "zip" }
 
-  const cleaningType = quoteCleaningTypeCode(text(input?.cleaningType))
-  if (!cleaningType) return { ok: false, field: "cleaningType" }
+  const serviceTypeId = quoteServiceTypeId(input?.serviceTypeId)
+  if (!serviceTypeId) return { ok: false, field: "serviceTypeId" }
 
   const homeSize = quoteHomeSizeCode(text(input?.homeSize))
   if (!homeSize) return { ok: false, field: "homeSize" }
@@ -94,6 +107,6 @@ export function capturePublicQuote(input: PublicQuoteInput): PublicQuoteCapture 
 
   return {
     ok: true,
-    body: { zip, cleaningType, homeSize, preferredDay, name, phone, email, turnstileToken }
+    body: { zip, serviceTypeId, homeSize, preferredDay, name, phone, email, turnstileToken }
   }
 }

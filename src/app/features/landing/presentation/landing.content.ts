@@ -36,13 +36,6 @@ export const LANDING_SERVICES = [
   }
 ] as const
 
-export const LANDING_CLEANING_TYPES = [
-  "VIP Program",
-  "Move In / Out",
-  "Housekeeping",
-  "Deep clean"
-] as const
-
 export const LANDING_HOME_SIZES = [
   "Under 1,000 sq ft",
   "1,000 - 2,000 sq ft",

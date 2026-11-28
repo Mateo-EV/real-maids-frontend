@@ -17,6 +17,15 @@ import { LandingQuotePage } from "./landing-quote-page"
 
 const origin = "https://api.example.test"
 const url = `${origin}/api/public/quote-requests`
+const typesUrl = `${origin}/api/public/quote-service-types`
+
+/** The verified public catalogue the form offers: supplied order, names and canonical ids. */
+const catalog = [
+  { id: 9, name: "Limpieza profunda" },
+  { id: 4, name: "VIP Program" }
+]
+
+type CatalogReply = "ok" | "empty" | "error" | "malformed" | "network" | "pending"
 
 class FakeChallenge {
   readonly token = signal<string | null>("token-1")
@@ -43,6 +52,245 @@ const settle = async () => {
   await new Promise(resolve => setTimeout(resolve, 0))
 }
 
+describe("LandingQuotePage public service catalogue", () => {
+  let fixture: ComponentFixture<LandingQuotePage>
+  let page: LandingQuotePage
+  let http: HttpTestingController
+  let challenge: FakeChallenge
+
+  const create = async (
+    options: { platform?: "browser" | "server"; catalog?: CatalogReply } = {}
+  ) => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PLATFORM_ID, useValue: options.platform ?? "browser" },
+        { provide: API_URL, useValue: origin }
+      ]
+    })
+    TestBed.overrideComponent(LandingQuotePage, {
+      set: { providers: [{ provide: TurnstileChallenge, useValue: challenge }] }
+    })
+    fixture = TestBed.createComponent(LandingQuotePage)
+    page = fixture.componentInstance
+    http = TestBed.inject(HttpTestingController)
+    fixture.detectChanges()
+    await settle()
+    if ((options.platform ?? "browser") === "browser") await replyCatalog(options.catalog ?? "ok")
+  }
+
+  const replyCatalog = async (reply: CatalogReply) => {
+    if (reply === "pending") return
+    const request = http.expectOne(typesUrl)
+    switch (reply) {
+      case "ok":
+        request.flush(catalog, { status: 200, statusText: "OK" })
+        break
+      case "empty":
+        request.flush([], { status: 200, statusText: "OK" })
+        break
+      case "malformed":
+        request.flush([{ id: "4", name: "VIP Program" }], { status: 200, statusText: "OK" })
+        break
+      case "network":
+        request.flush(null, { status: 0, statusText: "" })
+        break
+      default:
+        request.flush({ mensaje: "texto crudo del backend" }, { status: 503, statusText: "" })
+    }
+    await settle()
+    fixture.detectChanges()
+  }
+
+  const fill = (overrides: Record<string, string> = {}) =>
+    page.quoteModel.set({
+      zip: "33572",
+      serviceTypeId: "4",
+      homeSize: "Under 1,000 sq ft",
+      preferredDay: "2026-05-08",
+      name: "Ada Lovelace",
+      phone: "8139990059",
+      email: "ada@example.com",
+      ...overrides
+    })
+
+  const select = () =>
+    fixture.nativeElement.querySelector("select#q-type") as HTMLSelectElement | null
+
+  const submitButton = () =>
+    fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement | null
+
+  beforeEach(() => {
+    challenge = new FakeChallenge()
+  })
+
+  afterEach(() => {
+    try {
+      http?.verify()
+    } finally {
+      vi.restoreAllMocks()
+      TestBed.resetTestingModule()
+    }
+  })
+
+  it("offers exactly the verified server choices, in order and without ids in the labels", async () => {
+    await create()
+
+    expect(page.catalogStatus()).toBe("ready")
+    expect(page.serviceTypes()).toEqual(catalog)
+
+    const element = select()
+    expect(element?.disabled).toBe(false)
+    expect(Array.from(element?.options ?? []).map(option => option.textContent?.trim())).toEqual([
+      "Select a service",
+      "Limpieza profunda",
+      "VIP Program"
+    ])
+    expect(Array.from(element?.options ?? []).map(option => option.value)).toEqual(["", "9", "4"])
+    expect(submitButton()?.disabled).toBe(false)
+  })
+
+  it("shows a loading state, dispatches nothing and refuses the capture while options are unread", async () => {
+    await create({ catalog: "pending" })
+
+    expect(page.catalogStatus()).toBe("loading")
+    expect(fixture.nativeElement.textContent).toContain("Loading the available services")
+    expect(select()?.disabled).toBe(true)
+    expect(submitButton()?.disabled).toBe(true)
+
+    fill()
+    await page.submitQuote()
+    await settle()
+    http.expectNone(url)
+    expect(page.status()).toBe("error")
+    expect(page.message()).toMatch(/not sent/i)
+    // The draft is untouched by the failed gate.
+    expect(page.quoteModel().email).toBe("ada@example.com")
+
+    await replyCatalog("ok")
+  })
+
+  it("shows a retryable error and reloads only when the visitor asks", async () => {
+    await create({ catalog: "error" })
+
+    expect(page.catalogStatus()).toBe("error")
+    expect(page.serviceTypes()).toEqual([])
+    expect(fixture.nativeElement.textContent).toContain("couldn't load the available services")
+    expect(fixture.nativeElement.textContent).not.toContain("texto crudo del backend")
+    expect(select()?.disabled).toBe(true)
+    expect(submitButton()?.disabled).toBe(true)
+    fill()
+
+    const refresh = Array.from(
+      fixture.nativeElement.querySelectorAll("button[type='button']") as HTMLButtonElement[]
+    ).find(button => (button.textContent ?? "").includes("Refresh the service options"))
+    refresh?.click()
+    await settle()
+
+    // Exactly one new read: the retry never becomes a capture and nothing re-reads on its own.
+    expect(page.catalogStatus()).toBe("loading")
+    http.expectOne(typesUrl).flush(catalog, { status: 200, statusText: "OK" })
+    await settle()
+    fixture.detectChanges()
+
+    expect(page.catalogStatus()).toBe("ready")
+    expect(page.serviceTypes()).toEqual(catalog)
+    expect(select()?.disabled).toBe(false)
+    expect(page.quoteModel().zip).toBe("33572")
+    expect(http.match(url).length).toBe(0)
+  })
+
+  it("renders a verified empty catalogue as empty, without inventing options", async () => {
+    await create({ catalog: "empty" })
+
+    expect(page.catalogStatus()).toBe("ready")
+    expect(page.serviceTypes()).toEqual([])
+    expect(fixture.nativeElement.textContent).toContain("No services are available online")
+    expect(Array.from(select()?.options ?? []).map(option => option.value)).toEqual([""])
+    expect(select()?.disabled).toBe(true)
+    expect(submitButton()?.disabled).toBe(true)
+  })
+
+  it("treats a malformed body as a failed read instead of a partial list", async () => {
+    await create({ catalog: "malformed" })
+
+    expect(page.catalogStatus()).toBe("error")
+    expect(page.serviceTypes()).toEqual([])
+    expect(select()?.disabled).toBe(true)
+  })
+
+  it("refuses a selection that left the verified list and keeps the rest of the draft", async () => {
+    await create()
+    fill()
+
+    page.reloadServiceTypes()
+    await settle()
+    http
+      .expectOne(typesUrl)
+      .flush([{ id: 9, name: "Limpieza profunda" }], { status: 200, statusText: "OK" })
+    await settle()
+    fixture.detectChanges()
+
+    expect(page.catalogStatus()).toBe("ready")
+    expect(page.selectionMissing()).toBe(true)
+    expect(fixture.nativeElement.textContent).toContain("no longer available")
+
+    await page.submitQuote()
+    await settle()
+    http.expectNone(url)
+    expect(page.status()).toBe("error")
+    expect(page.message()).toMatch(/no longer available/i)
+    expect(page.quoteModel()).toEqual({
+      zip: "33572",
+      serviceTypeId: "4",
+      homeSize: "Under 1,000 sq ft",
+      preferredDay: "2026-05-08",
+      name: "Ada Lovelace",
+      phone: "8139990059",
+      email: "ada@example.com"
+    })
+  })
+
+  it("blocks the capture while a failed revalidation has not confirmed the list", async () => {
+    await create()
+    fill()
+
+    page.reloadServiceTypes()
+    await settle()
+    await replyCatalog("network")
+
+    expect(page.catalogStatus()).toBe("error")
+
+    await page.submitQuote()
+    await settle()
+    http.expectNone(url)
+    expect(page.status()).toBe("error")
+    expect(page.message()).toMatch(/not sent/i)
+    expect(page.quoteModel().email).toBe("ada@example.com")
+  })
+
+  it("dispatches no read on the server platform", async () => {
+    await create({ platform: "server" })
+
+    expect(page.catalogStatus()).toBe("loading")
+    expect(page.serviceTypes()).toEqual([])
+    http.expectNone(typesUrl)
+    http.expectNone(url)
+  })
+
+  it("cancels the pending read when the page is destroyed", async () => {
+    await create({ catalog: "pending" })
+
+    const request = http.expectOne(typesUrl)
+    fixture.destroy()
+    await settle()
+
+    expect(request.cancelled).toBe(true)
+    expect(page.serviceTypes()).toEqual([])
+  })
+})
+
 describe("LandingQuotePage submission", () => {
   let fixture: ComponentFixture<LandingQuotePage>
   let page: LandingQuotePage
@@ -66,12 +314,15 @@ describe("LandingQuotePage submission", () => {
     http = TestBed.inject(HttpTestingController)
     fixture.detectChanges()
     await settle()
+    if (platform === "browser")
+      http.expectOne(typesUrl).flush(catalog, { status: 200, statusText: "OK" })
+    await settle()
   }
 
   const fill = (overrides: Record<string, string> = {}) =>
     page.quoteModel.set({
       zip: "33572",
-      cleaningType: "VIP Program",
+      serviceTypeId: "4",
       homeSize: "Under 1,000 sq ft",
       preferredDay: "2026-05-08",
       name: "Ada Lovelace",
@@ -93,7 +344,7 @@ describe("LandingQuotePage submission", () => {
     }
   })
 
-  it("sends the mapped request and reports only that it was received", async () => {
+  it("sends the verified numeric service id and reports only that it was received", async () => {
     await create()
     fill()
 
@@ -105,7 +356,7 @@ describe("LandingQuotePage submission", () => {
     expect(request.request.method).toBe("POST")
     expect(request.request.body).toEqual({
       zip: "33572",
-      cleaningType: "VIP_PROGRAM",
+      serviceTypeId: 4,
       homeSize: "UNDER_1000_SQFT",
       preferredDay: "2026-05-08",
       name: "Ada Lovelace",
@@ -113,6 +364,8 @@ describe("LandingQuotePage submission", () => {
       email: "ada@example.com",
       turnstileToken: "token-1"
     })
+    // The local cleaning literals are gone: the canonical catalogue id travels instead.
+    expect(request.request.body).not.toHaveProperty("cleaningType")
     expect(request.request.headers.has("Authorization")).toBe(false)
 
     request.flush(null, { status: 202, statusText: "Accepted" })
@@ -185,9 +438,10 @@ describe("LandingQuotePage submission", () => {
     expect(page.status()).toBe("error")
     expect(page.message()).toMatch(/temporarily unavailable/i)
     expect(page.message()).not.toMatch(/servicio no disponible/)
+    expect(page.offerCatalogRefresh()).toBe(false)
     expect(page.quoteModel()).toEqual({
       zip: "33572",
-      cleaningType: "VIP Program",
+      serviceTypeId: "4",
       homeSize: "Under 1,000 sq ft",
       preferredDay: "2026-05-08",
       name: "Ada Lovelace",
@@ -195,6 +449,42 @@ describe("LandingQuotePage submission", () => {
       email: "ada@example.com"
     })
     expect(challenge.resets).toBe(2)
+  })
+
+  it("asks the visitor to refresh the choices on a documented 400 without leaking its reason", async () => {
+    await create()
+    fill()
+
+    const pending = page.submitQuote()
+    await settle()
+    http
+      .expectOne(url)
+      .flush({ mensaje: "idTipoServicio no visible en la web" }, { status: 400, statusText: "" })
+    await pending
+    await settle()
+    fixture.detectChanges()
+
+    expect(page.status()).toBe("error")
+    expect(page.message()).toMatch(/refresh the service options/i)
+    expect(page.message()).not.toMatch(/idTipoServicio|no visible en la web/)
+    expect(page.offerCatalogRefresh()).toBe(true)
+    // A 400 is a client outcome, never a licence for an automatic replay or refresh.
+    http.expectNone(url)
+    http.expectNone(typesUrl)
+
+    // The offered action is the read that can fix the choice, never a second capture.
+    const refresh = Array.from(
+      fixture.nativeElement.querySelectorAll("button[type='button']") as HTMLButtonElement[]
+    ).find(button => (button.textContent ?? "").includes("Refresh the service options"))
+    refresh?.click()
+    await settle()
+    http.expectOne(typesUrl).flush(catalog, { status: 200, statusText: "OK" })
+    await settle()
+    fixture.detectChanges()
+
+    expect(page.offerCatalogRefresh()).toBe(false)
+    expect(page.catalogStatus()).toBe("ready")
+    http.expectNone(url)
   })
 
   it("refuses to dispatch without a token and asks for a new challenge", async () => {
@@ -249,8 +539,9 @@ describe("LandingQuotePage submission", () => {
     await settle()
 
     http.expectNone(url)
+    http.expectNone(typesUrl)
     expect(page.status()).toBe("error")
-    expect(page.message()).toMatch(/temporarily unavailable/i)
+    expect(page.message()).toMatch(/not sent/i)
   })
 })
 
@@ -293,12 +584,14 @@ describe("LandingQuotePage confirmation navigation", () => {
     location = TestBed.inject(Location) as SpyLocation
     fixture.detectChanges()
     await settle()
+    http.expectOne(typesUrl).flush(catalog, { status: 200, statusText: "OK" })
+    await settle()
   }
 
   const fill = () =>
     page.quoteModel.set({
       zip: "33572",
-      cleaningType: "VIP Program",
+      serviceTypeId: "4",
       homeSize: "Under 1,000 sq ft",
       preferredDay: "2026-05-08",
       name: "Ada Lovelace",
@@ -396,5 +689,6 @@ describe("LandingQuotePage confirmation navigation", () => {
     expect(location.urlChanges).toEqual([])
     expect(page.status()).toBe("error")
     expect(page.quoteModel().email).toBe("ada@example.com")
+    expect(page.quoteModel().serviceTypeId).toBe("4")
   })
 })

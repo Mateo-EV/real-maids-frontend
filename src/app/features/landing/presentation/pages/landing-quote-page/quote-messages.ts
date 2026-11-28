@@ -22,6 +22,25 @@ export const QUOTE_VERIFICATION_FAILED =
 export const QUOTE_VERIFICATION_EXPIRED =
   "Your verification expired. Complete the challenge again to send your request."
 
+/**
+ * The service list is read from the public catalogue, so every state has its own safe copy and no
+ * local fallback list is ever shown. Reloading the options is a visitor action: nothing retries on
+ * its own, and a failed read never turns into a capture.
+ */
+export const QUOTE_SERVICE_TYPES_LOADING = "Loading the available services…"
+
+export const QUOTE_SERVICE_TYPES_ERROR =
+  "We couldn't load the available services. Refresh the options to try again."
+
+export const QUOTE_SERVICE_TYPES_EMPTY =
+  "No services are available online right now. Refresh the options later, or call us to book."
+
+export const QUOTE_SERVICE_TYPES_NOT_VERIFIED =
+  "We couldn't confirm the available services, so your request was not sent. Refresh the options and try again."
+
+export const QUOTE_SERVICE_PICK_UNAVAILABLE =
+  "The service you chose is no longer available. Choose another service and send your request again."
+
 export const QUOTE_REVIEW_MESSAGE = "Please review your details and try again."
 
 export function quoteFailureMessage(failure: PublicQuoteFailure): string {
@@ -29,7 +48,7 @@ export function quoteFailureMessage(failure: PublicQuoteFailure): string {
     case "VALIDATION":
       return QUOTE_REVIEW_MESSAGE
     case "INVALID":
-      return "We couldn't accept this request. Check your details and the verification, then try again."
+      return "We couldn't accept this request. Check your details and the service you chose, then try again; refresh the service options if they look out of date."
     case "UNAVAILABLE":
       return "The quote form is temporarily unavailable. Please try again in a few minutes or call us."
     case "NETWORK":
