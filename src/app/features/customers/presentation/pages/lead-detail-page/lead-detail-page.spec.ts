@@ -20,7 +20,7 @@ import { CUSTOMERS_ROUTES } from "../../../customers.routes"
 import * as Actions from "../../../application/use-cases/acquisition.use-cases"
 import { ListCustomersUseCase } from "../../../application/use-cases/list-customers.use-case"
 import { GetCustomerStatisticsUseCase } from "../../../application/use-cases/get-customer-statistics.use-case"
-import { Lead } from "../../../domain/entities/lead.entity"
+import { Lead, LeadWebQuote } from "../../../domain/entities/lead.entity"
 import { CustomerError, CustomerErrorCode } from "../../../domain/errors/customer.error"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
 
@@ -1070,5 +1070,141 @@ describe("Stage catalog gaps on the lead edit PUT", () => {
       observation: "<b>Texto literal</b>\nhttps://example.test",
       comentarioSeguimiento: null
     })
+  })
+})
+
+/**
+ * The structured public-quote capture is a detail-only projection: a record that came from the web
+ * form shows its own four labelled fields, and an internal or historical one keeps showing only its
+ * stored observation. Nothing here is derived: labels are presentation, values are supplied.
+ */
+describe("Lead detail structured web quote projection", () => {
+  const captured = (webQuote: LeadWebQuote) =>
+    Lead.create(
+      7,
+      11,
+      12,
+      "Prospecto 7",
+      null,
+      null,
+      null,
+      "Nota libre del CRM",
+      false,
+      new Date("2026-06-01T12:30:00Z"),
+      null,
+      webQuote
+    )
+  const captureSection = (element: HTMLElement) =>
+    element.querySelector<HTMLElement>("[data-lead-web-quote]")
+  const captureValues = (element: HTMLElement) =>
+    Array.from(captureSection(element)!.querySelectorAll("dd")).map(item =>
+      item.textContent?.trim()
+    )
+  const captureLabels = (element: HTMLElement) =>
+    Array.from(captureSection(element)!.querySelectorAll("dt")).map(item =>
+      item.textContent?.trim()
+    )
+
+  it("renders the four capture fields above the unchanged observation", async () => {
+    const s = await setup()
+    await s.respond(
+      Result.success(
+        captured(
+          LeadWebQuote.create(
+            9,
+            "Limpieza profunda",
+            "33602",
+            "BETWEEN_2000_AND_3000_SQFT",
+            "2027-01-05"
+          )
+        )
+      )
+    )
+    expect(captureLabels(s.element())).toEqual([
+      "Tipo de servicio",
+      "Código postal",
+      "Tamaño del hogar",
+      "Día preferido"
+    ])
+    expect(captureValues(s.element())).toEqual([
+      "Limpieza profunda",
+      "33602",
+      "Entre 2.000 y 3.000 pies cuadrados",
+      "2027-01-05"
+    ])
+    const text = s.element().textContent!
+    expect(text).toContain("Cotización web")
+    expect(text).not.toContain("BETWEEN_2000_AND_3000_SQFT")
+    expect(text).not.toMatch(/dormitorios|habitaciones|bedrooms/i)
+    // The capture is rendered before the observation, which stays untouched.
+    expect(text.indexOf("Cotización web")).toBeLessThan(text.indexOf("Observación"))
+    expect(text).toContain("Nota libre del CRM")
+    expect(s.forbiddenAction).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["UNDER_1000_SQFT", "Menos de 1.000 pies cuadrados"],
+    ["BETWEEN_1000_AND_2000_SQFT", "Entre 1.000 y 2.000 pies cuadrados"],
+    ["BETWEEN_2000_AND_3000_SQFT", "Entre 2.000 y 3.000 pies cuadrados"],
+    ["OVER_3000_SQFT", "Más de 3.000 pies cuadrados"]
+  ])("labels the documented %s home size without bedrooms", async (code, label) => {
+    const s = await setup()
+    await s.respond(
+      Result.success(captured(LeadWebQuote.create(9, "Limpieza", "33602", code, "2027-01-05")))
+    )
+    expect(captureValues(s.element())[2]).toBe(label)
+  })
+
+  it("keeps an internal or historical prospect without a capture section", async () => {
+    const s = await setup()
+    await s.respond(Result.success(lead()))
+    expect(s.element().textContent).not.toContain("Cotización web")
+    expect(captureSection(s.element())).toBeNull()
+    // The stored observation of an old record is preserved exactly as it was.
+    expect(s.element().textContent).toContain("<b>Texto literal</b>")
+    expect(s.element().textContent).toContain("https://example.test")
+  })
+
+  it("prints supplied nulls as absent and an unknown home size code literally, never guessing", async () => {
+    const s = await setup()
+    await s.respond(
+      Result.success(captured(LeadWebQuote.create(null, null, null, "OVER_9000_SQFT", null)))
+    )
+    expect(captureValues(s.element())).toEqual([
+      "No registrado",
+      "No registrado",
+      "OVER_9000_SQFT",
+      "No registrado"
+    ])
+    expect(s.element().querySelector("app-catalog-frame")).not.toBeNull()
+  })
+
+  it("drops the capture when the route moves to a record that has none", async () => {
+    const s = await setup()
+    await s.respond(
+      Result.success(
+        captured(LeadWebQuote.create(9, "Limpieza", "33602", "UNDER_1000_SQFT", "2027-01-05"))
+      )
+    )
+    expect(captureSection(s.element())).not.toBeNull()
+    await s.harness.navigateByUrl("/admin/customers/leads/8")
+    await s.settle()
+    // Another owner never borrows the previous capture, not even while the new record loads.
+    expect(captureSection(s.element())).toBeNull()
+    await s.respond(Result.success(lead(8)))
+    expect(captureSection(s.element())).toBeNull()
+    expect(s.element().textContent).not.toContain("Cotización web")
+  })
+
+  it("renders supplied capture text as plain text, never as markup or a link", async () => {
+    const s = await setup()
+    await s.respond(
+      Result.success(
+        captured(LeadWebQuote.create(9, "<b>Limpieza</b>", "33602", "OVER_3000_SQFT", "2027-01-05"))
+      )
+    )
+    const section = captureSection(s.element())!
+    expect(section.textContent).toContain("<b>Limpieza</b>")
+    expect(section.querySelector("b, a")).toBeNull()
   })
 })

@@ -103,6 +103,19 @@
               </div>
             }
           </dl>
+          @if (webQuote().length) {
+            <section aria-labelledby="lead-web-quote-title" class="min-w-0">
+              <h2 id="lead-web-quote-title" class="text-sm font-semibold">Cotización web</h2>
+              <dl class="mt-3 grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2" data-lead-web-quote>
+                @for (field of webQuote(); track field[0]) {
+                  <div class="min-w-0">
+                    <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
+                    <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                  </div>
+                }
+              </dl>
+            </section>
+          }
           <section aria-labelledby="lead-observation-title" class="min-w-0">
             <h2 id="lead-observation-title" class="text-sm font-semibold">Observación</h2>
             <p class="mt-2 max-w-prose text-sm leading-relaxed break-words whitespace-pre-wrap">

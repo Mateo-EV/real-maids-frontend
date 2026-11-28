@@ -30,6 +30,21 @@ import { LeadFollowUps } from "../../components/lead-follow-ups/lead-follow-ups"
 import { CrmNotes } from "@/app/features/communications/presentation/components/crm-notes/crm-notes"
 import { CrmEmails } from "@/app/features/communications/presentation/components/crm-emails/crm-emails"
 
+/**
+ * Presentation labels of the closed home-size wire codes the public form captures. The label reads
+ * the same square-foot range the code names: never bedrooms, never an invented measurement. An
+ * unknown code is printed literally instead of being guessed.
+ */
+const HOME_SIZE_LABELS: Record<string, string> = {
+  UNDER_1000_SQFT: "Menos de 1.000 pies cuadrados",
+  BETWEEN_1000_AND_2000_SQFT: "Entre 1.000 y 2.000 pies cuadrados",
+  BETWEEN_2000_AND_3000_SQFT: "Entre 2.000 y 3.000 pies cuadrados",
+  OVER_3000_SQFT: "Más de 3.000 pies cuadrados"
+}
+function homeSizeLabel(code: string | null): string | null {
+  return code === null ? null : (HOME_SIZE_LABELS[code] ?? code)
+}
+
 @Component({
   selector: "app-lead-detail-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -106,6 +121,21 @@ export class LeadDetailPage {
           ["Dirección de referencia", lead.referenceAddress],
           ["Registro (UTC)", lead.registeredAt.toISOString()],
           ["Registrado por (ID)", lead.registeredByUserId]
+        ]
+      : []
+  })
+  /**
+   * Detail-only capture: the four documented values as their own labelled fields. Every value is
+   * supplied by the server or null, and the preferred day stays the literal calendar string.
+   */
+  readonly webQuote = computed(() => {
+    const capture = this.lead()?.webQuote
+    return capture
+      ? [
+          ["Tipo de servicio", capture.serviceTypeName],
+          ["Código postal", capture.postalCode],
+          ["Tamaño del hogar", homeSizeLabel(capture.homeSize)],
+          ["Día preferido", capture.preferredDay]
         ]
       : []
   })

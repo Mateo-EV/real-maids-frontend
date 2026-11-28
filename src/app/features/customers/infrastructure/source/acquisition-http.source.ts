@@ -6,7 +6,7 @@ import { LeadListQuery } from "../../domain/models/lead-list-query"
 import { ProspectoEstadisticas } from "../../domain/params/prospecto-estadisticas.params"
 import { LeadOrigin } from "../../domain/entities/lead-origin.entity"
 import { FunnelStage } from "../../domain/entities/funnel-stage.entity"
-import { Lead } from "../../domain/entities/lead.entity"
+import { Lead, LeadWebQuote } from "../../domain/entities/lead.entity"
 import { LeadFollowUp } from "../../domain/entities/lead-follow-up.entity"
 import { CustomerType } from "../../domain/entities/customer.entity"
 import {
@@ -64,7 +64,54 @@ export function stageDto(v: unknown): FunnelStage {
     return invalid()
   return FunnelStage.create(readId(p["idEtapa"]), text(p["nombre"], 50), order, flag(p["esFinal"]))
 }
-export function leadDto(v: unknown): Lead {
+/** `YYYY-MM-DD` stays a literal calendar day: no clock, no timezone and no normalization. */
+const CALENDAR_DAY = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+function calendarDay(v: unknown): string {
+  if (typeof v !== "string") return invalid()
+  const match = CALENDAR_DAY.exec(v)
+  if (!match) return invalid()
+  const year = Number(match[1]),
+    month = Number(match[2]),
+    dayOfMonth = Number(match[3]),
+    leapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  if (year < 1 || month < 1 || month > 12 || dayOfMonth < 1) return invalid()
+  if (dayOfMonth > (month === 2 && leapYear ? 29 : MONTH_DAYS[month - 1])) return invalid()
+  return v
+}
+function optionalWebQuoteId(v: unknown): number | null {
+  return v === null || v === undefined ? null : readId(v)
+}
+function optionalWebQuoteText(v: unknown, max: number): string | null {
+  return v === null || v === undefined ? null : text(v, max)
+}
+/**
+ * Structured capture of the public quote form. Only the protected detail (`ProspectoDetalleResponse`)
+ * carries it and the server omits the object for internal and historical records, so absence is the
+ * normal state and never becomes an empty capture. Inside it the legacy columns stay nullable; the
+ * catalogue identity and its supplied name travel together, and nothing is derived from the other.
+ */
+export function leadWebQuoteDto(v: unknown): LeadWebQuote | undefined {
+  if (v === undefined || v === null) return undefined
+  const p = record(v),
+    serviceTypeId = optionalWebQuoteId(p["idTipoServicio"]),
+    serviceTypeName = optionalWebQuoteText(p["tipoServicio"], 100)
+  if ((serviceTypeId === null) !== (serviceTypeName === null)) return invalid()
+  const postalCode = optionalWebQuoteText(p["codigoPostal"], 5),
+    homeSize = optionalWebQuoteText(p["tamanoHogar"], 40),
+    preferredDay =
+      p["diaPreferido"] === null || p["diaPreferido"] === undefined
+        ? null
+        : calendarDay(p["diaPreferido"])
+  if (serviceTypeId === null && postalCode === null && homeSize === null && preferredDay === null)
+    return invalid()
+  return LeadWebQuote.create(serviceTypeId, serviceTypeName, postalCode, homeSize, preferredDay)
+}
+/**
+ * The list and the CRM writes keep `ProspectoResponse`, which has no capture; only the protected
+ * detail opts into the projection instead of loosening the shared shape.
+ */
+export function leadDto(v: unknown, withWebQuote = false): Lead {
   const p = record(v)
   return Lead.create(
     readId(p["idProspecto"]),
@@ -77,7 +124,8 @@ export function leadDto(v: unknown): Lead {
     nullableText(p["observacion"]),
     flag(p["convertido"]),
     date(p["fechaRegistro"]),
-    nullableId(p["usuarioRegistro"])
+    nullableId(p["usuarioRegistro"]),
+    withWebQuote ? leadWebQuoteDto(p["cotizacionWeb"]) : undefined
   )
 }
 function followUpDto(v: unknown, leadId: number): LeadFollowUp {
@@ -281,7 +329,8 @@ export class AcquisitionHttpSource {
           context: apiConflictContext()
         })
       },
-      v => sameId(leadDto(v), leadId),
+      // The only response that adds the structured public-quote capture.
+      v => sameId(leadDto(v, true), leadId),
       "LEAD_NOT_FOUND"
     )
   }

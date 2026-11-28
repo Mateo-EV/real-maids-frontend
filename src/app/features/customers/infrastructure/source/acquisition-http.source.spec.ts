@@ -264,6 +264,189 @@ describe("Acquisition prospect statistics HTTP boundary", () => {
   })
 })
 
+/**
+ * The protected detail (`GET /api/prospectos/{id}`) is the only response that adds the structured
+ * public-quote capture. The list and the CRM writes keep `ProspectoResponse`, so these checks pin
+ * both halves: the detail projection and the surfaces it must leave untouched.
+ */
+const webQuoteWire = {
+  idTipoServicio: 9,
+  tipoServicio: "Limpieza profunda",
+  codigoPostal: "33602",
+  tamanoHogar: "BETWEEN_2000_AND_3000_SQFT",
+  diaPreferido: "2027-01-05"
+}
+const webQuoteFields = {
+  serviceTypeId: 9,
+  serviceTypeName: "Limpieza profunda",
+  postalCode: "33602",
+  homeSize: "BETWEEN_2000_AND_3000_SQFT",
+  preferredDay: "2027-01-05"
+}
+const leadInput = {
+  originId: 11,
+  stageId: 12,
+  name: "Prospecto",
+  email: null,
+  phone: null,
+  referenceAddress: null,
+  observation: null
+}
+const leadBody = {
+  idOrigen: 11,
+  idEtapa: 12,
+  nombre: "Prospecto",
+  correo: null,
+  telefono: null,
+  direccionReferencia: null,
+  observacion: null
+}
+
+describe("Acquisition lead detail web quote HTTP boundary", () => {
+  let repository: AcquisitionRepositoryImpl, http: HttpTestingController
+  const detailUrl = "http://localhost:8080/api/prospectos/7"
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_URL, useValue: "http://localhost:8080" }
+      ]
+    })
+    repository = TestBed.inject(AcquisitionRepositoryImpl)
+    http = TestBed.inject(HttpTestingController)
+  })
+  afterEach(() => http.verify())
+
+  it("maps the detail-only capture literally and keeps the stored observation untouched", async () => {
+    const pending = firstValueFrom(repository.findLead(7))
+    const request = http.expectOne(detailUrl)
+    expect(request.request.method).toBe("GET")
+    expect(request.request.transferCache).toBe(false)
+    request.flush({
+      ...leadWire,
+      observacion: "Nota libre del CRM",
+      cotizacionWeb: webQuoteWire
+    })
+    expect(await pending).toMatchObject({
+      success: true,
+      data: {
+        id: 7,
+        observation: "Nota libre del CRM",
+        webQuote: webQuoteFields
+      }
+    })
+    http.expectNone(() => true)
+  })
+
+  it("treats an omitted or null capture as the normal absence and never fabricates one", async () => {
+    for (const wire of [leadWire, { ...leadWire, cotizacionWeb: null }]) {
+      const pending = firstValueFrom(repository.findLead(7))
+      http.expectOne(detailUrl).flush(wire)
+      const result = await pending
+      expect(result).toMatchObject({ success: true, data: { id: 7 } })
+      expect(result.success && result.data.webQuote).toBeUndefined()
+    }
+    http.expectNone(() => true)
+  })
+
+  it("keeps nullable legacy columns as supplied nulls instead of inventing values", async () => {
+    const pending = firstValueFrom(repository.findLead(7))
+    http.expectOne(detailUrl).flush({
+      ...leadWire,
+      cotizacionWeb: {
+        idTipoServicio: null,
+        tipoServicio: null,
+        codigoPostal: "33602",
+        tamanoHogar: null,
+        diaPreferido: null
+      }
+    })
+    expect(await pending).toMatchObject({
+      success: true,
+      data: {
+        webQuote: {
+          serviceTypeId: null,
+          serviceTypeName: null,
+          postalCode: "33602",
+          homeSize: null,
+          preferredDay: null
+        }
+      }
+    })
+    http.expectNone(() => true)
+  })
+
+  it("leaves the list projection and the CRM write payloads unchanged", async () => {
+    const listed = firstValueFrom(repository.listLeads({}))
+    http
+      .expectOne(url("pagina=0&tamanio=20"))
+      .flush(wirePage([{ ...leadWire, cotizacionWeb: webQuoteWire }]))
+    const listResult = await listed
+    expect(listResult).toMatchObject({ success: true })
+    expect(listResult.success && listResult.data.items[0].webQuote).toBeUndefined()
+
+    const created = firstValueFrom(repository.createLead(leadInput))
+    const post = http.expectOne("http://localhost:8080/api/prospectos")
+    expect(post.request.method).toBe("POST")
+    expect(post.request.body).toEqual(leadBody)
+    post.flush({ ...leadWire, cotizacionWeb: webQuoteWire })
+    const createResult = await created
+    expect(createResult).toMatchObject({ success: true, data: { id: 7 } })
+    expect(createResult.success && createResult.data.webQuote).toBeUndefined()
+
+    const updated = firstValueFrom(
+      repository.updateLead({ id: 7, ...leadInput, comentarioSeguimiento: null })
+    )
+    const put = http.expectOne(detailUrl)
+    expect(put.request.method).toBe("PUT")
+    expect(put.request.body).toEqual({ ...leadBody, comentarioSeguimiento: null })
+    put.flush({ ...leadWire, cotizacionWeb: webQuoteWire })
+    const updateResult = await updated
+    expect(updateResult).toMatchObject({ success: true, data: { id: 7 } })
+    expect(updateResult.success && updateResult.data.webQuote).toBeUndefined()
+    http.expectNone(() => true)
+  })
+
+  it.each([
+    ["a non-object capture", "captura"],
+    ["an array capture", [webQuoteWire]],
+    ["an empty capture", {}],
+    ["an identity without its supplied name", { idTipoServicio: 9, tipoServicio: null }],
+    ["a supplied name without its identity", { idTipoServicio: null, tipoServicio: "Limpieza" }],
+    ["a nonpositive service type id", { idTipoServicio: 0, tipoServicio: "Limpieza" }],
+    ["a fractional service type id", { idTipoServicio: 9.5, tipoServicio: "Limpieza" }],
+    ["an oversized postal code", { codigoPostal: "336022" }],
+    ["a blank postal code", { codigoPostal: " " }],
+    ["a non-text home size", { tamanoHogar: 2000 }],
+    ["an oversized home size", { tamanoHogar: "X".repeat(41) }],
+    ["an impossible calendar day", { diaPreferido: "2027-02-30" }],
+    ["a non-calendar day format", { diaPreferido: "01/05/2027" }],
+    ["a numeric day", { diaPreferido: 20270105 }]
+  ])("rejects %s as an invalid response on the protected detail", async (_label, cotizacionWeb) => {
+    const pending = firstValueFrom(repository.findLead(7))
+    http.expectOne(detailUrl).flush({ ...leadWire, cotizacionWeb })
+    expect(await pending).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } })
+    http.expectNone(() => true)
+  })
+
+  it("fails only the detail read for a malformed capture, leaving list reads and writes unaffected", async () => {
+    for (const cotizacionWeb of [{}, { idTipoServicio: 9, tipoServicio: null }]) {
+      const detail = firstValueFrom(repository.findLead(7))
+      http.expectOne(detailUrl).flush({ ...leadWire, cotizacionWeb })
+      expect(await detail).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } })
+
+      const list = firstValueFrom(repository.listLeads({}))
+      http.expectOne(url("pagina=0&tamanio=20")).flush(wirePage([{ ...leadWire, cotizacionWeb }]))
+      expect(await list).toMatchObject({ success: true, data: { items: [{ id: 7 }] } })
+    }
+    // The next valid read still maps the capture: nothing was cached or poisoned by the failure.
+    const valid = firstValueFrom(repository.findLead(7))
+    http.expectOne(detailUrl).flush({ ...leadWire, cotizacionWeb: webQuoteWire })
+    expect(await valid).toMatchObject({ success: true, data: { webQuote: webQuoteFields } })
+  })
+})
+
 describe("Acquisition conversion account HTTP boundary", () => {
   let repository: AcquisitionRepositoryImpl, http: HttpTestingController
   const conversionUrl = "http://localhost:8080/api/prospectos/7/conversion"
