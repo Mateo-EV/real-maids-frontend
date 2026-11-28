@@ -17,6 +17,11 @@
   >
     @if (lead()) {
       <div catalogControls class="flex flex-wrap gap-2">
+        @if (lead()?.webQuote) {
+          <button hlmBtn type="button" [disabled]="writing()" (click)="createRequest()">
+            Crear solicitud
+          </button>
+        }
         <button hlmBtn type="button" variant="outline" [disabled]="writing()" (click)="edit()">
           Editar prospecto
         </button>
@@ -35,6 +40,23 @@
           [routerLink]="['/admin/customers', customerId]"
           >Ver cliente · ID {{ customerId }}</a
         >
+      </div>
+    }
+    @if (handoffNotice(); as notice) {
+      <div class="px-5 py-3" data-handoff-notice role="status">
+        <div hlmAlert>
+          <p hlmAlertTitle>{{ notice }}</p>
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            class="mt-3"
+            [disabled]="detail()?.loading || detail()?.refreshing"
+            (click)="refreshLead()"
+          >
+            Actualizar prospecto
+          </button>
+        </div>
       </div>
     }
     @if (id() === null) {

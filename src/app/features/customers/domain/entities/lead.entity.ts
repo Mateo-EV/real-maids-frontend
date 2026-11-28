@@ -44,7 +44,14 @@ export class Lead {
      * `undefined` is the normal state: only the protected detail carries the capture, and even there
      * the server omits it when the record did not come from the public form.
      */
-    public readonly webQuote?: LeadWebQuote
+    public readonly webQuote?: LeadWebQuote,
+    /**
+     * Real client the backend links to this prospect (`idClienteVinculado`), and the normal state is
+     * `undefined`: only the protected detail resolves it, and the server omits it when there is no
+     * unique positive link. It is never inferred from the email, the converted flag or a lookup; an
+     * inactive linked client keeps its id and is revalidated through the customer detail read.
+     */
+    public readonly linkedCustomerId?: number
   ) {}
 
   static create(
@@ -59,7 +66,8 @@ export class Lead {
     isConverted: boolean,
     registeredAt: Date,
     registeredByUserId: number | null,
-    webQuote?: LeadWebQuote
+    webQuote?: LeadWebQuote,
+    linkedCustomerId?: number
   ): Lead {
     return new Lead(
       id,
@@ -73,7 +81,8 @@ export class Lead {
       isConverted,
       registeredAt,
       registeredByUserId,
-      webQuote
+      webQuote,
+      linkedCustomerId
     )
   }
 }

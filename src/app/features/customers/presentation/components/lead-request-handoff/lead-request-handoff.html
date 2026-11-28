@@ -1,0 +1,76 @@
+<hlm-dialog-header>
+  <h2 hlmDialogTitle>Crear solicitud desde el prospecto</h2>
+  <p hlmDialogDescription>{{ context.leadName }} · ID {{ context.leadId }}</p>
+</hlm-dialog-header>
+<div class="mt-4 flex flex-col gap-4">
+  <p class="text-sm leading-relaxed" id="handoff-help">
+    La solicitud se crea con el editor existente. Verifica el cliente vinculado y elige una de sus
+    propiedades activas, o créala ahora para este mismo cliente. Los datos de la cotización web solo
+    proponen el tipo de servicio y el día: se pueden cambiar en la solicitud y nada se envía sin tu
+    confirmación.
+  </p>
+  <section aria-labelledby="handoff-customer-title" class="min-w-0" data-handoff-customer>
+    <h3 id="handoff-customer-title" class="text-sm font-semibold">Cliente vinculado</h3>
+    @if (customerName()) {
+      <p class="mt-2 text-sm break-words">
+        Cliente {{ customerName() }} · ID {{ context.customerId }}
+      </p>
+    } @else if (inactive()) {
+      <div hlmAlert variant="destructive" role="alert" class="mt-2">
+        <p hlmAlertTitle>El cliente vinculado está inactivo</p>
+        <p hlmAlertDescription>
+          Una solicitud necesita un cliente activo verificado. Actívalo en el CRM y vuelve a
+          consultar este prospecto.
+        </p>
+      </div>
+    } @else if (failed()) {
+      <div hlmAlert variant="destructive" role="alert" class="mt-2">
+        <p hlmAlertTitle>No se pudo verificar el cliente del prospecto</p>
+        <p hlmAlertDescription>
+          Sin esa verificación no se ofrece crear ni usar propiedades del cliente.
+        </p>
+      </div>
+    } @else {
+      <p role="status" class="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+        <hlm-spinner aria-label="Verificando" />Verificando el cliente…
+      </p>
+    }
+    @if (failed() || inactive()) {
+      <button
+        hlmBtn
+        type="button"
+        variant="outline"
+        class="mt-3"
+        [disabled]="busy()"
+        (click)="retry()"
+      >
+        Reintentar
+      </button>
+    }
+  </section>
+  @if (seeds().length) {
+    <section aria-labelledby="handoff-seeds-title" class="min-w-0">
+      <h3 id="handoff-seeds-title" class="text-sm font-semibold">Datos de la cotización web</h3>
+      <dl class="mt-2 grid min-w-0 gap-x-6 gap-y-2 sm:grid-cols-2" data-handoff-seeds>
+        @for (seed of seeds(); track seed[0]) {
+          <div class="min-w-0">
+            <dt class="text-xs text-muted-foreground">{{ seed[0] }}</dt>
+            <dd class="mt-1 text-sm break-words">{{ seed[1] }}</dd>
+          </div>
+        }
+      </dl>
+      <p class="mt-2 text-xs text-muted-foreground">
+        Se proponen en la solicitud y se pueden cambiar antes de guardarla.
+      </p>
+    </section>
+  }
+  <hlm-dialog-footer class="border-t pt-3">
+    <button hlmBtn type="button" variant="outline" (click)="cancel()">Cancelar</button>
+    <button hlmBtn type="button" variant="outline" [disabled]="!verified()" (click)="addProperty()">
+      Agregar propiedad
+    </button>
+    <button hlmBtn type="button" [disabled]="!verified()" (click)="continueToRequest()">
+      Continuar a la solicitud
+    </button>
+  </hlm-dialog-footer>
+</div>

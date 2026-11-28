@@ -447,6 +447,108 @@ describe("Acquisition lead detail web quote HTTP boundary", () => {
   })
 })
 
+/**
+ * The guided request handoff reads the real client link from the protected detail only. The backend
+ * omits `idClienteVinculado` without a unique positive link, so absence is the normal state and a
+ * malformed value is an invalid response instead of an inferred customer.
+ */
+describe("Acquisition lead detail linked customer HTTP boundary", () => {
+  let repository: AcquisitionRepositoryImpl, http: HttpTestingController
+  const detailUrl = "http://localhost:8080/api/prospectos/7"
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_URL, useValue: "http://localhost:8080" }
+      ]
+    })
+    repository = TestBed.inject(AcquisitionRepositoryImpl)
+    http = TestBed.inject(HttpTestingController)
+  })
+  afterEach(() => http.verify())
+
+  it("maps the detail-only linked customer id and keeps every other surface unchanged", async () => {
+    const detail = firstValueFrom(repository.findLead(7))
+    const request = http.expectOne(detailUrl)
+    expect(request.request.method).toBe("GET")
+    request.flush({ ...leadWire, idClienteVinculado: 9 })
+    expect(await detail).toMatchObject({
+      success: true,
+      data: { id: 7, linkedCustomerId: 9, isConverted: false }
+    })
+
+    const list = firstValueFrom(repository.listLeads({}))
+    http
+      .expectOne(url("pagina=0&tamanio=20"))
+      .flush(wirePage([{ ...leadWire, idClienteVinculado: 9 }]))
+    const listed = await list
+    expect(listed).toMatchObject({ success: true, data: { items: [{ id: 7 }] } })
+    expect(listed.success && listed.data.items[0].linkedCustomerId).toBeUndefined()
+
+    const created = firstValueFrom(repository.createLead(leadInput))
+    const post = http.expectOne("http://localhost:8080/api/prospectos")
+    expect(post.request.body).toEqual(leadBody)
+    post.flush({ ...leadWire, idClienteVinculado: 9 })
+    const createdResult = await created
+    expect(createdResult.success && createdResult.data.linkedCustomerId).toBeUndefined()
+
+    const updated = firstValueFrom(
+      repository.updateLead({ id: 7, ...leadInput, comentarioSeguimiento: null })
+    )
+    const put = http.expectOne(detailUrl)
+    expect(put.request.body).toEqual({ ...leadBody, comentarioSeguimiento: null })
+    put.flush({ ...leadWire, idClienteVinculado: 9 })
+    const updatedResult = await updated
+    expect(updatedResult.success && updatedResult.data.linkedCustomerId).toBeUndefined()
+    http.expectNone(() => true)
+  })
+
+  it("treats an omitted or null link as the normal absence and never infers a customer", async () => {
+    for (const wire of [leadWire, { ...leadWire, idClienteVinculado: null }]) {
+      const pending = firstValueFrom(repository.findLead(7))
+      http.expectOne(detailUrl).flush(wire)
+      const result = await pending
+      expect(result).toMatchObject({ success: true, data: { id: 7 } })
+      expect(result.success && result.data.linkedCustomerId).toBeUndefined()
+    }
+    http.expectNone(() => true)
+  })
+
+  it.each([
+    ["a zero id", 0],
+    ["a negative id", -9],
+    ["a fractional id", 9.5],
+    ["a numeric string", "9"],
+    ["an oversized id", 2147483648],
+    ["a boolean", true],
+    ["an object", { id: 9 }]
+  ])("rejects %s as an invalid protected detail response", async (_label, idClienteVinculado) => {
+    const pending = firstValueFrom(repository.findLead(7))
+    http.expectOne(detailUrl).flush({ ...leadWire, idClienteVinculado })
+    expect(await pending).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } })
+    http.expectNone(() => true)
+  })
+
+  it("fails only the detail for a malformed link and keeps the next verified read", async () => {
+    const malformed = firstValueFrom(repository.findLead(7))
+    http.expectOne(detailUrl).flush({ ...leadWire, idClienteVinculado: 0 })
+    expect(await malformed).toMatchObject({
+      success: false,
+      error: { code: "INVALID_RESPONSE" }
+    })
+    const list = firstValueFrom(repository.listLeads({}))
+    http
+      .expectOne(url("pagina=0&tamanio=20"))
+      .flush(wirePage([{ ...leadWire, idClienteVinculado: 0 }]))
+    expect(await list).toMatchObject({ success: true, data: { items: [{ id: 7 }] } })
+    const valid = firstValueFrom(repository.findLead(7))
+    http.expectOne(detailUrl).flush({ ...leadWire, idClienteVinculado: 9 })
+    expect(await valid).toMatchObject({ success: true, data: { linkedCustomerId: 9 } })
+    http.expectNone(() => true)
+  })
+})
+
 describe("Acquisition conversion account HTTP boundary", () => {
   let repository: AcquisitionRepositoryImpl, http: HttpTestingController
   const conversionUrl = "http://localhost:8080/api/prospectos/7/conversion"

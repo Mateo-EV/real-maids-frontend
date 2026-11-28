@@ -86,6 +86,14 @@ function optionalWebQuoteText(v: unknown, max: number): string | null {
   return v === null || v === undefined ? null : text(v, max)
 }
 /**
+ * Real client link of the protected detail. The server omits the key when there is no unique link
+ * (no customer, an inconsistent one, or a nonpositive id), so absence is the normal state and never
+ * becomes a customer guess. A supplied value must be the documented positive int32 identity.
+ */
+function leadLinkedCustomerIdDto(v: unknown): number | undefined {
+  return v === undefined || v === null ? undefined : readId(v)
+}
+/**
  * Structured capture of the public quote form. Only the protected detail (`ProspectoDetalleResponse`)
  * carries it and the server omits the object for internal and historical records, so absence is the
  * normal state and never becomes an empty capture. Inside it the legacy columns stay nullable; the
@@ -111,7 +119,7 @@ export function leadWebQuoteDto(v: unknown): LeadWebQuote | undefined {
  * The list and the CRM writes keep `ProspectoResponse`, which has no capture; only the protected
  * detail opts into the projection instead of loosening the shared shape.
  */
-export function leadDto(v: unknown, withWebQuote = false): Lead {
+export function leadDto(v: unknown, detail = false): Lead {
   const p = record(v)
   return Lead.create(
     readId(p["idProspecto"]),
@@ -125,7 +133,8 @@ export function leadDto(v: unknown, withWebQuote = false): Lead {
     flag(p["convertido"]),
     date(p["fechaRegistro"]),
     nullableId(p["usuarioRegistro"]),
-    withWebQuote ? leadWebQuoteDto(p["cotizacionWeb"]) : undefined
+    detail ? leadWebQuoteDto(p["cotizacionWeb"]) : undefined,
+    detail ? leadLinkedCustomerIdDto(p["idClienteVinculado"]) : undefined
   )
 }
 function followUpDto(v: unknown, leadId: number): LeadFollowUp {
