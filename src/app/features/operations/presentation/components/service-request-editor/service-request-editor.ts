@@ -33,12 +33,30 @@ import { ServiceRequestsStore } from "../../state/service-requests.store"
 import { OperationsErrorCode } from "../../../domain/errors/operations.error"
 import { ServiceRequestSummary } from "../../../domain/models/operations-read.models"
 
+/**
+ * CREATE-only guided capture supplied in memory by a caller that already identified the customer
+ * (for example a CRM lead handoff). It is neither a write payload nor an authorization claim:
+ * the editor re-verifies that same id through the existing customer detail read before any
+ * dispatch, and the operator can never submit against another owner.
+ */
+export interface ServiceRequestPrefill {
+  /** Fixed customer of the guided capture. Not editable, not inferred from anything else. */
+  readonly customerId: number
+  /** Seeds only: a candidate until a verified active option of the same owner backs it. */
+  readonly propertyId?: number
+  /** Seeds only: a candidate until the verified active service-type catalog carries it. */
+  readonly serviceTypeId?: number
+  /** Literal calendar day (`YYYY-MM-DD`); no timezone or browser-today inference. */
+  readonly desiredDate?: string
+}
 export interface ServiceRequestEditorContext {
   owner: DestroyRef
   current: () => boolean
   onSaved: () => void
   request?: ServiceRequestSummary
   ownerChanged$?: Observable<void>
+  /** Guided CREATE-only seed set; ignored when `request` is present (an edit never changes owner). */
+  prefill?: ServiceRequestPrefill
 }
 /**
  * Customer page the editor observes. The owner-properties list and the active service-type
@@ -77,6 +95,21 @@ const calendar = (value: string) => {
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
   return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]
 }
+/** A supplied identity is only usable when it can be the documented positive int32 id. */
+const seededId = (value: number | undefined): number | null =>
+  value !== undefined && Number.isSafeInteger(value) && value > 0 && value <= 2147483647
+    ? value
+    : null
+/** A seeded choice becomes a model value only through the same int32 rule as a picked one. */
+const seededChoice = (value: number | undefined): string => {
+  const id = seededId(value)
+  return id === null ? "" : String(id)
+}
+/** The preferred day stays the literal calendar day the caller captured. */
+const seededDay = (value: string | undefined): string => {
+  const day = value?.trim() ?? ""
+  return calendar(day) ? day : ""
+}
 
 @Component({
   selector: "app-service-request-editor",
@@ -99,6 +132,13 @@ export class ServiceRequestEditor implements OnInit {
   // The detail consumer captures a legitimately loaded request once. Catalog
   // refreshes never rewrite its owner or the original-reference exception.
   readonly editing = this.context.request ? { ...this.context.request } : undefined
+  /**
+   * Guided CREATE-only capture. The identity below is context, never authority: the existing
+   * customer detail read of that same id must verify it as active and fresh before any dispatch,
+   * so the operator can never submit against another owner.
+   */
+  readonly prefill = this.editing ? undefined : this.context.prefill
+  private readonly prefillCustomerId = seededId(this.prefill?.customerId)
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly customers = inject(CustomersStore)
@@ -123,13 +163,20 @@ export class ServiceRequestEditor implements OnInit {
   private readonly customerAdmissionError = signal(false)
   private readonly propertyAdmissionError = signal(false)
   private readonly typeAdmissionError = signal(false)
+  private readonly guidedCustomerAdmissionError = signal(false)
   readonly error = signal("")
   readonly model = signal({
-    customerId: this.editing ? String(this.editing.customerId) : "",
-    propertyId: this.editing ? String(this.editing.propertyId) : "",
-    serviceTypeId: this.editing ? String(this.editing.serviceTypeId) : "",
+    customerId: this.editing
+      ? String(this.editing.customerId)
+      : seededChoice(this.prefill?.customerId),
+    propertyId: this.editing
+      ? String(this.editing.propertyId)
+      : seededChoice(this.prefill?.propertyId),
+    serviceTypeId: this.editing
+      ? String(this.editing.serviceTypeId)
+      : seededChoice(this.prefill?.serviceTypeId),
     description: this.editing?.description ?? "",
-    desiredDate: this.editing?.desiredDate ?? ""
+    desiredDate: this.editing?.desiredDate ?? seededDay(this.prefill?.desiredDate)
   })
   readonly customerEntry = computed(() => this.customers.selectQuery(this.requested()))
   readonly customerPage = computed(() => this.customerEntry().result)
@@ -174,9 +221,41 @@ export class ServiceRequestEditor implements OnInit {
   readonly customerFailed = computed(
     () => !!this.customerEntry().error || this.customerAdmissionError()
   )
-  readonly propertyEntry = computed(() =>
-    this.properties.selectProperties(this.editing?.customerId ?? this.selectedCustomer()?.id ?? 0)
+  /**
+   * Guided capture: the fixed customer is observed through the existing detail entry, whose
+   * cache/session owner keeps its own freshness, ref-counted flights and fencing. No catalogue
+   * page is read for it and no copied result is trusted.
+   */
+  private readonly guidedCustomerEntry = computed(() =>
+    this.prefillCustomerId === null
+      ? undefined
+      : this.customers.selectCustomer(this.prefillCustomerId)
   )
+  /** Only the active loaded projection of the same id is ever shown as a value. */
+  readonly guidedCustomerName = computed(() => {
+    const id = this.prefillCustomerId
+    const customer = this.guidedCustomerEntry()?.result
+    return id !== null && customer && customer.id === id && customer.isActive ? customer.name : ""
+  })
+  readonly guidedCustomerBusy = computed(() => {
+    const entry = this.guidedCustomerEntry()
+    return !!entry && (entry.loading || entry.refreshing)
+  })
+  readonly guidedCustomerFailed = computed(
+    () => !!this.guidedCustomerEntry()?.error || this.guidedCustomerAdmissionError()
+  )
+  readonly guidedCustomerInactive = computed(() => {
+    const id = this.prefillCustomerId
+    const customer = this.guidedCustomerEntry()?.result
+    return id !== null && !!customer && customer.id === id && !customer.isActive
+  })
+  /** A supplied identity that is not a positive int32 is never turned into a read or a value. */
+  readonly guidedIdentityInvalid = computed(() => !!this.prefill && this.prefillCustomerId === null)
+  /** The owner the property list follows: captured edit, guided capture or picked customer. */
+  private readonly ownerId = computed(
+    () => this.editing?.customerId ?? this.prefillCustomerId ?? this.selectedCustomer()?.id ?? 0
+  )
+  readonly propertyEntry = computed(() => this.properties.selectProperties(this.ownerId()))
   readonly propertyBusy = computed(
     () => (this.propertyEntry().pendingReads ?? 0) > 0 || this.propertyEntry().refreshing
   )
@@ -186,10 +265,7 @@ export class ServiceRequestEditor implements OnInit {
   readonly propertyOptions = computed(
     () =>
       this.propertyEntry()
-        .data?.filter(
-          p =>
-            p.isActive && p.customerId === (this.editing?.customerId ?? this.selectedCustomer()?.id)
-        )
+        .data?.filter(p => p.isActive && p.customerId === this.ownerId())
         .map(p => ({ id: p.id, label: `${p.alias ?? "Sin alias"} · ${p.address}` })) ?? []
   )
   readonly typeEntry = computed(() => this.catalog.selectActiveServiceTypes())
@@ -231,7 +307,7 @@ export class ServiceRequestEditor implements OnInit {
   )
 
   readonly catalogs = computed<readonly CatalogField[]>(() => [
-    ...(this.editing
+    ...(this.editing || this.prefill
       ? []
       : [
           {
@@ -316,6 +392,13 @@ export class ServiceRequestEditor implements OnInit {
 
   private validCustomer(value: string): boolean {
     if (this.editing) return positiveId(value) && Number(value) === this.editing.customerId
+    if (this.prefill)
+      return (
+        positiveId(value) &&
+        this.prefillCustomerId !== null &&
+        Number(value) === this.prefillCustomerId &&
+        this.guidedCustomerVerified()
+      )
     const selected = this.selectedCustomer()
     if (!positiveId(value) || !selected || selected.id !== Number(value)) return false
     const source = this.customers.selectQuery(selected.query)
@@ -332,6 +415,25 @@ export class ServiceRequestEditor implements OnInit {
       !source.error &&
       source.expires > Date.now() &&
       source.result.items.some(c => c.id === selected.id && c.isActive)
+    )
+  }
+  /**
+   * The guided capture is dispatchable only through a fresh, successful, active same-id detail
+   * read. A loaded but expired projection is displayed, never treated as authority.
+   */
+  private guidedCustomerVerified(): boolean {
+    const id = this.prefillCustomerId
+    const entry = this.guidedCustomerEntry()
+    if (id === null || !entry) return false
+    const customer = entry.result
+    return (
+      !!customer &&
+      customer.id === id &&
+      customer.isActive &&
+      !entry.loading &&
+      !entry.refreshing &&
+      !entry.error &&
+      entry.expires > Date.now()
     )
   }
   private validProperty(value: string): boolean {
@@ -372,7 +474,12 @@ export class ServiceRequestEditor implements OnInit {
     validate(path.customerId, ({ value }) =>
       this.validCustomer(value())
         ? undefined
-        : { kind: "choice", message: "Selecciona un cliente activo verificado." }
+        : {
+            kind: "choice",
+            message: this.prefill
+              ? "Vuelve a verificar el cliente del prospecto antes de guardar."
+              : "Selecciona un cliente activo verificado."
+          }
     )
     validate(path.propertyId, ({ value }) =>
       this.validProperty(value())
@@ -416,6 +523,12 @@ export class ServiceRequestEditor implements OnInit {
     })
     if (this.editing) {
       this.loadProperties()
+      this.loadTypes()
+      return
+    }
+    if (this.prefill) {
+      // Guided: the identity is verified through its own profile read, never a catalogue page.
+      this.loadGuidedCustomer()
       this.loadTypes()
       return
     }
@@ -536,13 +649,59 @@ export class ServiceRequestEditor implements OnInit {
     })
     this.loadProperties()
   }
+  /**
+   * Guided capture: the supplied identity is re-verified through the existing customer detail
+   * read (its own cache/session owner, TTL and fencing). Only that verified active profile lets
+   * its owner property list follow, so a stale or absent customer never becomes a write owner.
+   */
+  loadGuidedCustomer(force = false): void {
+    const id = this.prefillCustomerId
+    if (id === null || !this.current() || this.pending()) return
+    this.guidedCustomerAdmissionError.set(false)
+    let propertiesRequested = false
+    this.customers
+      .observeCustomer(id, force)
+      .pipe(
+        takeUntil(this.ownerChanged),
+        takeUntil(this.lifecycle.cancelled$),
+        takeUntilDestroyed(this.destroyRef),
+        takeUntilDestroyed(this.context.owner),
+        catchError(() => {
+          if (this.current() && this.prefillCustomerId === id)
+            this.guidedCustomerAdmissionError.set(true)
+          return EMPTY
+        })
+      )
+      .subscribe(result => {
+        if (!this.current() || this.prefillCustomerId !== id) return
+        if (!result.success) {
+          if (!this.guidedCustomerEntry()?.error) this.guidedCustomerAdmissionError.set(true)
+          return
+        }
+        if (propertiesRequested) return
+        propertiesRequested = true
+        this.loadProperties()
+      })
+  }
+  /** A seeded property is only a candidate, so the operator may drop it and choose again. */
+  clearProperty(): void {
+    if (!this.prefill || !this.current() || this.pending()) return
+    this.propertyAdmissionError.set(false)
+    this.model.update(m => ({ ...m, propertyId: "" }))
+  }
+  /** The property list/feedback only follows the owner that is currently verified. */
+  private sameOwner(id: number): boolean {
+    if (this.editing) return this.editing.customerId === id
+    if (this.prefill) return this.prefillCustomerId === id
+    return this.selectedCustomer()?.id === id
+  }
   loadProperties(force = false): void {
     if (this.editing) {
       this.loadEditProperties(force)
       return
     }
     if (!this.current() || this.pending() || !this.validCustomer(this.model().customerId)) return
-    const owner = this.selectedCustomer()!.id
+    const owner = this.ownerId()
     this.propertyAdmissionError.set(false)
     this.properties
       .loadProperties(owner, force)
@@ -552,8 +711,7 @@ export class ServiceRequestEditor implements OnInit {
         takeUntilDestroyed(this.destroyRef),
         takeUntilDestroyed(this.context.owner),
         catchError(() => {
-          if (this.current() && this.selectedCustomer()?.id === owner)
-            this.propertyAdmissionError.set(true)
+          if (this.current() && this.sameOwner(owner)) this.propertyAdmissionError.set(true)
           return EMPTY
         })
       )
@@ -561,7 +719,7 @@ export class ServiceRequestEditor implements OnInit {
         if (
           !result.success &&
           this.current() &&
-          this.selectedCustomer()?.id === owner &&
+          this.sameOwner(owner) &&
           !this.propertyEntry().error
         )
           this.propertyAdmissionError.set(true)
@@ -643,7 +801,11 @@ export class ServiceRequestEditor implements OnInit {
         !this.validProperty(v.propertyId) ||
         !this.validType(v.serviceTypeId)
       ) {
-        this.error.set("Actualiza los catálogos de las opciones seleccionadas antes de guardar.")
+        this.error.set(
+          this.prefill && !this.validCustomer(v.customerId)
+            ? "Verifica el cliente del prospecto antes de guardar."
+            : "Actualiza los catálogos de las opciones seleccionadas antes de guardar."
+        )
         return
       }
       if (

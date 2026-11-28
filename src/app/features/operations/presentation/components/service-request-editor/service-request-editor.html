@@ -5,6 +5,9 @@
       Solicitud ID {{ editing.id }} · Cliente: {{ editing.customerName }} · ID
       {{ editing.customerId }}. El cliente no cambia. Puedes conservar las referencias originales;
       para cambiarlas selecciona opciones activas verificadas.
+    } @else if (prefill) {
+      Solicitud guiada desde el prospecto: el cliente verificado no cambia. Ajusta la propiedad
+      activa, el tipo de servicio y la fecha si hace falta.
     } @else {
       Selecciona un cliente, su propiedad activa y un tipo de servicio del catálogo.
     }
@@ -19,6 +22,77 @@
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-4" [disabled]="pending()">
     <legend hlmFieldLegend class="sr-only">Datos de la solicitud</legend>
+    @if (prefill; as guided) {
+      <div hlmField class="min-w-0 gap-1.5">
+        <label hlmFieldLabel for="request-guided-customer">Cliente del prospecto</label>
+        <input
+          hlmInput
+          id="request-guided-customer"
+          type="text"
+          readonly
+          [value]="guidedCustomerName()"
+          [attr.aria-describedby]="'request-guided-customer-help request-customerId-errors'"
+        />
+        <p hlmFieldDescription id="request-guided-customer-help">
+          El cliente viene del prospecto y se verifica con su ficha antes de guardar. No se puede
+          elegir otro cliente en esta solicitud.
+        </p>
+        @if (guidedCustomerBusy()) {
+          <p role="status">Verificando el cliente del prospecto…</p>
+        }
+        @if (guidedCustomerName()) {
+          <p hlmFieldDescription>
+            Cliente del prospecto: {{ guidedCustomerName() }} · ID {{ guided.customerId }}
+          </p>
+        }
+        @if (guidedIdentityInvalid()) {
+          <div hlmAlert variant="destructive" role="alert">
+            <p hlmAlertTitle>El cliente del prospecto no es válido</p>
+            <p hlmAlertDescription>
+              Cierra esta solicitud y vuelve al prospecto para reintentar el enlace.
+            </p>
+          </div>
+        } @else if (guidedCustomerInactive()) {
+          <div hlmAlert variant="destructive" role="alert">
+            <p hlmAlertTitle>El cliente del prospecto no está activo</p>
+            <p hlmAlertDescription>
+              No se puede crear una solicitud para un cliente inactivo. Actívalo en CRM y vuelve a
+              verificar el cliente.
+            </p>
+          </div>
+        } @else if (guidedCustomerFailed()) {
+          <div hlmAlert variant="destructive" role="alert">
+            <p hlmAlertTitle>No se pudo verificar el cliente del prospecto</p>
+            <p hlmAlertDescription>
+              Vuelve a verificar el cliente antes de guardar. Tu selección se conserva.
+            </p>
+          </div>
+        }
+        @if (!guidedIdentityInvalid()) {
+          <div>
+            <button
+              hlmBtn
+              type="button"
+              variant="outline"
+              size="sm"
+              (click)="loadGuidedCustomer(true)"
+            >
+              Verificar cliente
+            </button>
+          </div>
+        }
+        <div id="request-customerId-errors">
+          @if (profile.customerId().touched()) {
+            @for (error of profile.customerId().errors(); track error.kind) {
+              <!-- The guided customer is not a picker either: show its message on demand. -->
+              <hlm-field-error [validator]="error.kind" forceShow>{{
+                error.message
+              }}</hlm-field-error>
+            }
+          }
+        </div>
+      </div>
+    }
     @for (catalog of catalogs(); track catalog.key) {
       <div hlmField class="min-w-0 gap-1.5">
         <label hlmFieldLabel [for]="'request-' + catalog.key"
@@ -62,8 +136,22 @@
               No hay {{ catalog.name }}{{ catalog.key === "propertyId" ? " activas" : "" }} en el
               catálogo recibido.
             </p>
-          } @else if (catalog.key === "propertyId" && !selectedCustomer() && !editing) {
-            <p hlmFieldDescription>Selecciona primero un cliente activo verificado.</p>
+          } @else if (catalog.key === "propertyId" && guidedCustomerInactive()) {
+            <p role="status">
+              El cliente del prospecto está inactivo; no hay propiedades para elegir.
+            </p>
+          } @else if (
+            catalog.key === "propertyId" &&
+            !editing &&
+            (prefill ? !guidedCustomerName() : !selectedCustomer())
+          ) {
+            <p hlmFieldDescription>
+              {{
+                prefill
+                  ? "Verifica el cliente del prospecto para cargar sus propiedades."
+                  : "Selecciona primero un cliente activo verificado."
+              }}
+            </p>
           }
         </div>
         <div [id]="'request-' + catalog.key + '-errors'">
@@ -82,6 +170,13 @@
               Cliente seleccionado: {{ selected.name }} · ID {{ selected.id }}
             </p>
           }
+        }
+        @if (prefill && catalog.key === "propertyId" && model().propertyId) {
+          <div>
+            <button hlmBtn type="button" variant="ghost" size="sm" (click)="clearProperty()">
+              Quitar propiedad preseleccionada
+            </button>
+          </div>
         }
       </div>
     }
