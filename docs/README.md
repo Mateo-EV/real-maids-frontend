@@ -1651,3 +1651,54 @@ availability commitment is produced, and no behaviour beyond the documented conf
   backend/CORS, Turnstile challenge, authorization or redaction was exercised. Deployment, keyboard
   and responsive acceptance and independent/native review remain pending, and this slice does not
   replace T4's live acceptance of the public capture.
+
+## Public quote structured fields and the web-visible service catalogue (T2–T3)
+
+M03/RF03/HU03 and RF12/HU12 remain the closest traceability context; a dedicated marketing/public-capture
+RF/HU/P identifier is still missing (RNF04/RNF07/RNF08/RNF09/RNF12). No price, quotation, order,
+scheduling or availability commitment is produced, no catalogue administration screen is added, and no
+behaviour beyond the documented capture and lead projection is claimed.
+
+- **Structured public fields instead of one packed observation (T2a, backend `d35a6f2`)**: the public
+  capture now stores exactly the four values the public form asks for as their own fields — postal code,
+  canonical service type, home size and preferred day — with additive nullable columns instead of the
+  former controlled literal string inside `observacion`. The projection stays public-only: no internal
+  CRM-only column, no caption reused as data.
+- **Web visibility is a backend-managed mark**: the public catalogue requires the existing `activo` state
+  **and** a new web-visible flag, set by seed/data in the backend and never by a screen, a role name or a
+  client-side guess. The flag is default-off, so no service type is publicly visible until it is
+  explicitly marked; the public list is not a second catalogue. The frontend therefore shows what the
+  server returns and never infers visibility.
+- **One canonical service type (T2b, backend `830fca5`)**: the public selector offers the same
+  `tipo_servicio` rows that requests and orders use, and the lead stores that shared identity as a strict
+  `serviceTypeId`; there is no parallel public list, no label matching and no mapping table. Display text
+  may remain public-facing while the stored identity stays the shared one. T2a and T2b landed as one
+  joint release, so the adapter requires the new strict identifier plus the structured optional detail
+  and does **not** parse or guess the old cleaning-type literals; a server still answering the previous
+  shape is an invalid response, not a fallback.
+- **Lead rendering (T3b, frontend `6ffc9e2`)**: the verified prospecto detail prints the structured
+  values as their own fields, and a record captured before the change keeps showing the observation text
+  it actually stored. Nothing is re-derived from that text and no value is invented for older records.
+- **Public form (T3a, frontend `1881551`)**: `/quote` reads the web-visible active catalogue and posts the
+  chosen canonical service type ID together with the structured values, so a new submission no longer
+  packs those facts into a free-text observation.
+- **History untouched**: the additive migrations `V17` (default-off mark) and `V18` (structured columns)
+  were **not** applied here, and no migration, backfill, repair or deletion of existing prospectos was
+  performed. Additive schema is not a data migration; existing records are unchanged and keep rendering
+  their stored observation text. The confirmed duplicate-email rule (server-side, `409` authoritative),
+  the non-enumerable public response, server-side Turnstile verification, the guards and the existing
+  capture path are preserved. No frontend environment change was made: `src/environments/environment.ts`
+  was not modified and no secret was added or read.
+- **Evidence (technical, not acceptance)**: the frontend slices are commits `1881551` (+892/−101) and
+  `6ffc9e2` (+455/−8); the combined parent run passed 292/292 across 15 files and
+  `ng build --configuration production` exited 0 with seven prerendered static routes. The independent
+  source/spec review reported no blocking findings. Both committed-only native review attempts reached
+  START and ended `ETIMEDOUT` in the provider with no lineage and were not retried, so this frontend slice
+  has **no** native approval — a recorded gap, not an approval. Backend review `review-ba76b8b08bd1ac46`
+  (T2a, 14/14 parent and independent, 62-test worker regression) and `review-a6bae1973dd1a0fe` (T2b,
+  117/117 parent and independent, worker 138) covered the backend commits only.
+- **Not claimed / pending**: no live backend/CORS or cross-stack run, no permission or redaction proof, no
+  applied `V17`/`V18` migration, no real Turnstile challenge and no browser keyboard/responsive acceptance
+  were observed, and deployment is unverified. The guided operator handoff from a lead to a service
+  request (T4) is in progress, and T5 verification/documentation remains pending; this section does not
+  claim either.
