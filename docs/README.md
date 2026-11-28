@@ -1652,12 +1652,12 @@ availability commitment is produced, and no behaviour beyond the documented conf
   and responsive acceptance and independent/native review remain pending, and this slice does not
   replace T4's live acceptance of the public capture.
 
-## Public quote structured fields and the web-visible service catalogue (T2–T3)
+## Public quote structured fields, the web-visible catalogue and the guided handoff (T2–T4)
 
 M03/RF03/HU03 and RF12/HU12 remain the closest traceability context; a dedicated marketing/public-capture
 RF/HU/P identifier is still missing (RNF04/RNF07/RNF08/RNF09/RNF12). No price, quotation, order,
 scheduling or availability commitment is produced, no catalogue administration screen is added, and no
-behaviour beyond the documented capture and lead projection is claimed.
+behaviour beyond the documented capture, the lead projection and the guided request start is claimed.
 
 - **Structured public fields instead of one packed observation (T2a, backend `d35a6f2`)**: the public
   capture now stores exactly the four values the public form asks for as their own fields — postal code,
@@ -1682,6 +1682,35 @@ behaviour beyond the documented capture and lead projection is claimed.
 - **Public form (T3a, frontend `1881551`)**: `/quote` reads the web-visible active catalogue and posts the
   chosen canonical service type ID together with the structured values, so a new submission no longer
   packs those facts into a free-text observation.
+- **Guided start only from the real link (T4a, backend `fd8d3b1` and `8e2dac0`)**: the protected lead
+  detail also reports `idClienteVinculado`, the client row that really references the prospect. It is a
+  read by id, without locking and without filtering the client's state, so an inactive client keeps its
+  identity and is revalidated by the existing customer read. The key is omitted when there is no link,
+  when the cardinality is ambiguous (the inconsistent case the conversion itself rejects) and when the
+  only identity is null, zero or negative; ambiguity is decided before the value is looked at. It is
+  never derived from the email, the actor role or the `convertido` flag, no other client field is
+  published, and both the list response and the protected `CLIENTE_LEER` requirement are unchanged.
+- **The request editor accepts a verified guided capture (T4b, frontend `8018a94`)**:
+  `ServiceRequestPrefill` is CREATE-only in-memory context, never a wire payload and never an
+  authorization claim. The customer is immutable in the form and is re-read through the existing customer
+  detail entry, so a dispatch needs a fresh, successful, active projection of that same id; an expired,
+  failed, loading, inactive or non-positive-int32 identity blocks the save with its own message. Property
+  and service type arrive as optional seeds that only become model values through the same
+  positive-int32 rule as a picked choice, and the preferred day stays the literal calendar day. The
+  owner-property list follows the captured owner, the operator can clear a seeded property and choose
+  again, and an edit never accepts a prefill.
+- **The handoff is an explicit, private operator step (T4c, frontend `73f3202`)**: on a verified prospect
+  captured by the public form, `Crear solicitud` opens a guide that shows the prospect, the customer the
+  server linked and the captured service type/preferred day, verifies that customer through the existing
+  detail read, and offers two explicit continuations: continue into the unchanged create-only request
+  editor (which keeps owning the property choice) or create a property for that same customer and then
+  resume the guide. The guide itself sends nothing: no automatic request, no inferred
+  customer/property/price/availability, no customer derived from the email, and no guided editing of an
+  existing property. An unconverted prospect without a published link goes through the existing explicit
+  conversion and resumes only after that confirmed dialog closes; a converted prospect without a link is
+  explained and re-read instead of being forced into another customer. The route owner, its revision, the
+  loaded prospect, the session generation and the open overlay fence every step, so same-session renewal
+  preserves the guide and replacement/removal/destruction closes it.
 - **History untouched**: the additive migrations `V17` (default-off mark) and `V18` (structured columns)
   were **not** applied here, and no migration, backfill, repair or deletion of existing prospectos was
   performed. Additive schema is not a data migration; existing records are unchanged and keep rendering
@@ -1689,16 +1718,50 @@ behaviour beyond the documented capture and lead projection is claimed.
   the non-enumerable public response, server-side Turnstile verification, the guards and the existing
   capture path are preserved. No frontend environment change was made: `src/environments/environment.ts`
   was not modified and no secret was added or read.
-- **Evidence (technical, not acceptance)**: the frontend slices are commits `1881551` (+892/−101) and
-  `6ffc9e2` (+455/−8); the combined parent run passed 292/292 across 15 files and
-  `ng build --configuration production` exited 0 with seven prerendered static routes. The independent
-  source/spec review reported no blocking findings. Both committed-only native review attempts reached
-  START and ended `ETIMEDOUT` in the provider with no lineage and were not retried, so this frontend slice
-  has **no** native approval — a recorded gap, not an approval. Backend review `review-ba76b8b08bd1ac46`
-  (T2a, 14/14 parent and independent, 62-test worker regression) and `review-a6bae1973dd1a0fe` (T2b,
-  117/117 parent and independent, worker 138) covered the backend commits only.
-- **Not claimed / pending**: no live backend/CORS or cross-stack run, no permission or redaction proof, no
-  applied `V17`/`V18` migration, no real Turnstile challenge and no browser keyboard/responsive acceptance
-  were observed, and deployment is unverified. The guided operator handoff from a lead to a service
-  request (T4) is in progress, and T5 verification/documentation remains pending; this section does not
-  claim either.
+- **Evidence (technical, not acceptance)**: commits are backend `d35a6f2`, `830fca5`, `fd8d3b1`,
+  `8e2dac0` and frontend `1881551`, `6ffc9e2`, `8018a94`, `73f3202`. Native review approved
+  `review-ba76b8b08bd1ac46` (T2a, 14/14 parent and independent plus a 62-test worker regression),
+  `review-a6bae1973dd1a0fe` (T2b, 117/117 parent and independent, worker 138),
+  `review-e68f001df1da275c` and `review-156d96580f4b0a00` (T4a, 68 database-free backend parent tests,
+  with the independent source finding corrected) and `review-d74d91f76f490e6d` (T4b, independent source
+  pass). T4c has **no** native approval: its committed-only attempt reached START and ended
+  `candidate-owner-preparation-failed`/`ETIMEDOUT` in the provider with no lineage and was not retried —
+  a recorded gap, not an approval. T2/T3 evidence stays 292/292 across 15 files with seven prerendered
+  routes; T4b and T4c reported 168/168 and 282/282 parent runs. The earlier T3a/T3b attempts ended
+  `ETIMEDOUT` with no lineage and were not retried, so that frontend slice keeps its recorded review gap.
+  The T5 frontend verification was
+  `npx --no-install ng test --watch=false` at 4650/4650 across 260 files and
+  `npx --no-install ng build --configuration production` exit 0 with seven prerendered routes and the
+  existing warnings (initial bundle 759.49/500 kB and `agenda-board.css` 7.44/4 kB). The backend T5
+  verification was one offline selector run,
+  `./mvnw -o -Dtest=PublicQuoteServiceTypeMigracionTest,PublicQuoteServiceTypeServiceTest,PublicQuoteServiceTypeApiTest,PublicQuoteDtosTest,PublicQuoteServiceTest,PublicQuoteApiTest,PublicQuoteCapturaEstructuradaMigracionTest,PublicQuoteMigracionTest,PublicQuotePropiedadesTest,ProspectoApiTest,CaptacionServiceTest test`,
+  148/148; no whole-backend suite, live database, Turnstile challenge or CORS check was executed here.
+- **Not claimed / pending**: no live backend/CORS, no applied `V17`/`V18` migration, no real Turnstile
+  challenge, no permission or redaction proof, no browser keyboard/responsive acceptance and no deployment
+  were observed, and no record was deleted or migrated. The technical pass above does not certify the
+  feature, cross-stack execution of the guided action, the operator profile's real
+  `CLIENTE_LEER`/request-creation permissions, or T4c's missing native review.
+
+### Staging checklist for the single joint release
+
+The additive schema, the strict `serviceTypeId` and the guided handoff are one release: a server holding
+only part of the contract answers a shape these adapters reject, so they must be deployed together.
+
+- Deploy frontend and backend together; the capture needs the structured detail with the strict
+  `serviceTypeId`, and the guided action needs `idClienteVinculado`.
+- Apply `V17` and `V18` on an approved isolated database and verify them there before any deployment.
+  `V17` adds the default-off web mark, so no service type is publicly visible until it is set; `V18` adds
+  the structured columns. Neither was applied by this work.
+- Mark on purpose the active service types that should appear on the web (seed/data, never a screen)
+  before testing the form: an unmarked active type is correctly absent instead of falling back to another
+  catalogue.
+- Send the public form with a new, distinct test contact and a valid Turnstile widget, then confirm the
+  four structured fields arrive in the lead detail.
+- Run the guided action as an operator: confirm the linked customer, convert when the prospect is not
+  converted yet, pick an existing active property of that customer (or add one), confirm an active
+  service type, and submit explicitly. Only that final submit creates the request.
+- Do not expect guided editing of an existing property, an automatic selection of a newly created
+  property, or a customer synthesized from the email. A failed or inactive linked customer and the
+  existing duplicate-email rule must stay visible and unchanged.
+- Keep credentials and environment files out of the staging notes, and do not run the migration SQL by
+  hand outside the approved database.

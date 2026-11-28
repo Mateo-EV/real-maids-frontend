@@ -74,15 +74,17 @@ Read-only inspection only; no build, test, backend, database or service was run.
       structured values, and the lead detail renders them as their own fields (public-only projection) while
       older records still show their stored observation. risk: medium · slice: frontend ·
       commit: `1881551` (T3a) and `6ffc9e2` (T3b), both committed only.
-- [ ] T4 — S1, S3: guided action on the verified lead detail — explicit operator confirmation of the
-      linked customer, chosen property and canonical service type, then the existing request creation; reuse
-      the existing conversion/property/request flows where they already exist, no automatic request and no
-      invented customer, property or price. risk: high (cross-feature write) · slice: frontend · commit:
-      pending (in progress; no candidate yet).
-- [ ] T5 — S1–S6: verification and documentation: focused and full suites in both repositories, production
+- [x] T4 — S1, S3: guided action on the verified lead detail — explicit operator confirmation of the
+      linked customer, chosen property and canonical service type, then the existing request creation;
+      reuse the existing conversion/property/request flows where they already exist, no automatic
+      request and no invented customer, property or price. risk: high (cross-feature write) · slice:
+      frontend, plus the protected backend link read it needs · commit: `fd8d3b1` and `8e2dac0` (T4a
+      backend), `8018a94` (T4b guided prefill) and `73f3202` (T4c handoff), all committed only; T4c has
+      no native approval — a recorded gap, not an approval (L10).
+- [x] T5 — S1–S6: verification and documentation: focused and full suites in both repositories, production
       build, evidence recorded in `README.md`, `docs/README.md` and this log, with live backend/CORS,
       permission and browser acceptance declared as pending unless actually observed. risk: medium ·
-      slice: verification/docs · commit: pending.
+      slice: verification/docs · commit: none (documentation delta only, see L11).
 
 ## Log
 
@@ -143,3 +145,56 @@ Read-only inspection only; no build, test, backend, database or service was run.
   (documentation-only change, no executable behaviour) with no RED/GREEN claimed; verification was
   `npx --no-install prettier --write` and `--check` on both paths plus
   `git diff --check -- docs/README.md`, with formatting kept scoped to the added text.
+- L8: T4a backend `fd8d3b1` (protected prospect customer link) and `8e2dac0` (nonpositive identities
+  omitted) on `feature/quote-lead-handoff`, in `D:/java/sistema_the_real_maids`. The protected detail
+  reports `idClienteVinculado` from the client row that really references the prospect: one read by id,
+  no lock, no state filter, so an inactive client keeps its id and is revalidated by the existing
+  customer read. The key is omitted without a link, with ambiguous cardinality (the case conversion
+  itself rejects) and for a null/zero/negative identity; cardinality is decided before the value is
+  looked at. Nothing is derived from email, actor role or the `convertido` flag, no other client field
+  is published, and the list response plus `CLIENTE_LEER` are unchanged. Native review
+  `review-e68f001df1da275c` and `review-156d96580f4b0a00` approved; 68 backend parent tests that need no
+  database; the independent source review reported one finding, which `8e2dac0` corrected.
+- L9: T4b frontend `8018a94` (+824/−19). `ServiceRequestPrefill` is CREATE-only in-memory context, never
+  a wire payload and never an authorization claim. The customer is immutable and re-read through the
+  existing detail entry, so dispatch needs a fresh, successful, active projection of the same id; an
+  expired/failed/loading/inactive/non-int32 identity blocks the save with its own message. Property and
+  service type are optional seeds that pass the same positive-int32 rule as a picked choice, the
+  preferred day stays the literal calendar day, the owner-property list follows the captured owner and a
+  seeded property can be cleared; an edit never accepts a prefill. Parent run 168/168, independent
+  source pass, native review `review-d74d91f76f490e6d` approved.
+- L10: T4c frontend `73f3202` (+1134/−18). On a verified prospect captured by the public form,
+  `Crear solicitud` opens a private guide that verifies the linked customer through the existing detail
+  read and offers two explicit continuations: the unchanged create-only request editor (owner of the
+  property choice) or creating a property for the same customer and resuming the guide. The guide sends
+  nothing: no automatic request, no inferred customer/property/price/availability, no customer from the
+  email and no guided editing of an existing property. An unconverted prospect without a published link
+  goes through the existing explicit conversion and resumes only after that confirmed dialog closes; a
+  converted one without a link is explained and re-read instead of guessing. Route owner/revision,
+  loaded prospect, session generation and the open overlay fence every step. Parent run 282/282 and
+  independent source pass. The committed-only native attempt reached START and ended
+  `candidate-owner-preparation-failed`/`ETIMEDOUT` with no lineage and was not retried, so T4c has **no**
+  native approval — a recorded gap, not an approval.
+- L11: T5 technical pass and documentation delta; nothing here is acceptance or a rollout approval.
+  Frontend: `npx --no-install ng test --watch=false` → 4650/4650 across 260 files; production
+  `npx --no-install ng build --configuration production` → exit 0, seven prerendered routes, only the
+  existing warnings (initial bundle 759.49/500 kB, `agenda-board.css` 7.44/4 kB). Backend: one offline
+  selector run, `./mvnw -o -Dtest=PublicQuoteServiceTypeMigracionTest,PublicQuoteServiceTypeServiceTest,
+PublicQuoteServiceTypeApiTest,PublicQuoteDtosTest,PublicQuoteServiceTest,PublicQuoteApiTest,
+PublicQuoteCapturaEstructuradaMigracionTest,PublicQuoteMigracionTest,PublicQuotePropiedadesTest,
+ProspectoApiTest,CaptacionServiceTest test` → 148/148, no whole-backend suite. No deployment, no live
+  database, no Turnstile challenge, no CORS, no permission/redaction and no browser keyboard/responsive
+  check was executed; `V17`/`V18` remain unapplied, no web mark was set, no prospecto record was
+  migrated/marked/deleted and no source or environment file changed. `docs/README.md` now carries the
+  T4a/T4b/T4c bullets, the evidence and a minimal staging checklist (release together because of
+  `serviceTypeId`, verify `V17`/`V18` on an approved isolated database before any deployment, mark the
+  intended active service types on purpose, use a new distinct test contact with a valid widget, confirm
+  the four fields, convert/choose/add property, verify active owner and types, submit explicitly, and
+  expect no guided property editing, no automatic property selection and no duplicate-email change);
+  `README.md` got only a concise Spanish operator pointer. `AGENTS.md` was deliberately not edited to
+  avoid unrelated CRLF churn. Test-first is a justified exception (documentation-only change) with no
+  RED/GREEN claimed. No environment file was read, diffed, printed, staged or touched.
+- L12: Final verification of this documentation delta: `npx --no-install prettier --write` and
+  `--check` on `README.md` and `odd/tasks/quote-lead-handoff.md` (clean), `git diff --check` on the three
+  edited paths (clean) and a byte check confirming `docs/README.md` kept its pre-existing CRLF/LF layout
+  (`docs/` is prettier-ignored), so the diff holds only the added text. Nothing was staged or committed.

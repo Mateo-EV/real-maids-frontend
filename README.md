@@ -60,6 +60,14 @@ Evidencia técnica de la página de confirmación (S3/T5), también solo técnic
 
 Estos comandos instalan dependencias, inician el servidor local, compilan y ejecutan las pruebas unitarias, respectivamente. No hay targets de lint configurados. Los workflows CI y Playwright existentes están diferidos y no deben ejecutarse ni modificarse en esta solicitud; el paso opcional de CI `test:ci` no hace nada porque no hay un script con ese nombre en `package.json`.
 
+## Prospecto estructurado y solicitud guiada
+
+El formulario público ya no empaqueta sus datos en `observacion`: guarda código postal, tipo de servicio canónico, tamaño del hogar y día preferido en campos propios, y ofrece los mismos tipos de servicio que solicitudes y órdenes, filtrados por el estado activo **y** una marca de visibilidad web que administra el backend (nunca una pantalla ni un rol). Los registros históricos conservan su observación tal como quedó escrita.
+
+En el detalle verificado de un prospecto captado por la web, «Crear solicitud» abre una acción guiada: muestra el prospecto, el cliente que el servidor informa como realmente vinculado y los datos capturados, y permite continuar al editor de solicitudes existente o crear una propiedad para ese mismo cliente antes de continuar. La acción no crea nada por sí sola: la solicitud nace solo del envío explícito del editor, con cliente verificado, una propiedad activa elegida y un tipo de servicio activo. Un prospecto sin convertir pasa antes por la conversión explícita; uno ya convertido sin vínculo publicado se explica y se relee, sin deducir el cliente por correo.
+
+El despliegue sigue pendiente y exige publicar frontend y backend juntos, porque el contrato requiere el identificador estricto del tipo de servicio: las migraciones `V17`/`V18` no se aplicaron, hay que verificarlas en una base aislada aprobada antes de cualquier despliegue y hay que marcar a propósito los tipos de servicio activos que deban verse en la web. La [guía de producto](docs/README.md) conserva la lista de comprobación de puesta en escena y los límites técnicos: no hay despliegue, base de datos viva, Turnstile real, CORS, permisos ni aceptación de navegadores. Evidencia técnica: suite Angular 4650/4650 en 260 archivos y build de producción con siete rutas prerenderizadas y avisos ya existentes; backend 148/148 con selectores explícitos, sin suite completa.
+
 ## Estructura y feedback de catálogos compartidos
 
 Usuarios y CRM consumen `CatalogFrame` (`src/app/shared/components/catalog-frame/catalog-frame.ts`): comparten jerarquía, encabezado/acciones, presentación tabla/tarjetas y pie. El cambio a tabla depende de 64rem de ancho del contenedor, no del viewport. Usuarios conserva navegación y KPIs fuera del frame y proyecta sus filtros; CRM no inventa filtros ni KPIs. La referencia orienta funcionalidades y contenido, no determina la apariencia visual (M02/RF02/HU02/P03, M03/RF03/HU03/P04; RNF08/RNF09).
