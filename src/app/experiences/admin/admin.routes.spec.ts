@@ -107,8 +107,9 @@ describe("Admin staff route integration", () => {
         ? AuthSession.create("Caller, not staff", "caller@example.test", null, deadline, 19)
         : null
     )
+    const session = signal<AuthSession | null>(currentAuth.value)
     const auth = {
-      session: signal(currentAuth.value),
+      session,
       restoreSession: vi.fn(() => of(currentAuth.value)),
       logout: vi.fn()
     }
@@ -125,6 +126,14 @@ describe("Admin staff route integration", () => {
     })
     return {
       auth,
+      /**
+       * Ends the session outside this app's shell — no logout button is clicked — so the next
+       * route activation is the only thing that can still notice it.
+       */
+      logoutExternally: () => {
+        session.set(null)
+        currentAuth.next(null)
+      },
       http: TestBed.inject(HttpTestingController),
       store: TestBed.inject(FieldStaffStore)
     }
@@ -136,6 +145,75 @@ describe("Admin staff route integration", () => {
     expect(staff, "Missing lazy /admin/staff route").toBeDefined()
     expect(staff!.loadChildren).toBeTypeOf("function")
     return staff!
+  }
+
+  const absenceApi = "http://localhost:8080/api/ausencias"
+  const absenceDto = (status: string) => ({
+    idAusencia: 9,
+    idPersonal: 7,
+    nombrePersonal: "Personal de campo",
+    fechaInicio: "2026-04-06",
+    fechaFin: "2026-04-08",
+    dias: 3,
+    motivo: "Viaje familiar",
+    estado: status,
+    observacionResolucion: null,
+    fechaRegistro: "2026-04-01T10:00:00Z",
+    fechaResolucion: null
+  })
+  /**
+   * The persistent frame reads four one-row module totals next to the routed consumer, so a
+   * `pagina=0&tamanio=20` predicate never matches them and each count key is asserted once.
+   */
+  function flushTotals(http: HttpTestingController): void {
+    const read = (
+      url: string,
+      filter: { active?: boolean; status?: string },
+      totalElementos: number
+    ) => {
+      const request = http.expectOne(
+        r =>
+          r.url === url &&
+          r.params.get("pagina") === "0" &&
+          r.params.get("tamanio") === "1" &&
+          r.params.get("busqueda") === null &&
+          r.params.get("activo") === (filter.active === undefined ? null : String(filter.active)) &&
+          r.params.get("estado") === (filter.status ?? null)
+      )
+      expect(request.request.method).toBe("GET")
+      request.flush({
+        contenido: [
+          url === api
+            ? staffDto
+            : absenceDto(filter.status === "APROBADA" ? "APROBADA" : "PENDIENTE")
+        ],
+        pagina: 0,
+        tamanio: 1,
+        totalElementos,
+        totalPaginas: totalElementos
+      })
+    }
+    // Four independent server totals, never derived from a routed page or from each other.
+    read(api, {}, 3)
+    read(api, { active: true }, 2)
+    read(absenceApi, { status: "PENDIENTE" }, 2)
+    read(absenceApi, { status: "APROBADA" }, 1)
+  }
+
+  function expectTotals(shell: HTMLElement): void {
+    const read = (selector: string) => shell.querySelector(selector)?.textContent?.trim()
+    // T3/S3: the frame owns the four cards, so they render on every RRHH section.
+    expect(read('[data-staff-metric="total"]')).toBe("3")
+    expect(read('[data-staff-metric="active"]')).toBe("2")
+    expect(read('[data-absence-metric="pending"]')).toBe("2")
+    expect(read('[data-absence-metric="approved"]')).toBe("1")
+    // The removed Inactivos card is gone; the directory keeps its own active filter option.
+    const metrics = shell.querySelector('[aria-label="Resumen de RRHH"]')
+    expect(metrics).not.toBeNull()
+    expect(metrics!.querySelector('[data-staff-metric="inactive"]')).toBeNull()
+    expect(metrics!.textContent).not.toContain("Inactivos")
+    // Ownership: the routed directory no longer renders module totals of its own.
+    expect(shell.querySelectorAll("app-staff-page [data-staff-metric]")).toHaveLength(0)
   }
 
   beforeEach(() =>
@@ -169,28 +247,38 @@ describe("Admin staff route integration", () => {
     expect(children.find(route => route.path === "customers")?.loadChildren).toBeDefined()
   })
 
-  it.each([
-    "/admin/staff",
-    "/admin/staff/me?offset=10&limit=5",
-    "/admin/staff/7?offset=10&limit=5"
-  ])("restores and redirects guest deep link %s without any staff reads or shell", async url => {
+  it.each(["/admin/staff", "/admin/staff/7?offset=10&limit=5"])(
+    "restores and redirects guest deep link %s without any staff reads or shell",
+    async url => {
+      const app = setupStaff(false)
+      requireStaffRoute()
+      const harness = await RouterTestingHarness.create(url)
+      expect(app.auth.restoreSession).toHaveBeenCalled()
+      const router = TestBed.inject(Router)
+      expect(router.parseUrl(router.url).queryParams["returnUrl"]).toBe(url)
+      expect(router.url.split("?")[0]).toBe("/login")
+      expect(harness.routeNativeElement?.querySelector("app-admin-sidebar")).toBeNull()
+      app.http.expectNone(() => true)
+      expect(app.store.selectStaff().result).toBeUndefined()
+      expect(app.store.selectStaffById(7).result).toBeUndefined()
+      expect(app.store.selectMyStaffProfile().result).toBeUndefined()
+    }
+  )
+
+  it("keeps the legacy own-profile URL authenticated: a guest reaches login through the redirect", async () => {
     const app = setupStaff(false)
     requireStaffRoute()
-    const harness = await RouterTestingHarness.create(url)
-    expect(app.auth.restoreSession).toHaveBeenCalled()
+    await RouterTestingHarness.create("/admin/staff/me?offset=10&limit=5")
     const router = TestBed.inject(Router)
-    expect(router.parseUrl(router.url).queryParams["returnUrl"]).toBe(url)
+    // The redirect resolves before guards, so the requested destination is the directory it targets.
+    expect(router.parseUrl(router.url).queryParams["returnUrl"]).toBe("/admin/staff")
     expect(router.url.split("?")[0]).toBe("/login")
-    expect(harness.routeNativeElement?.querySelector("app-admin-sidebar")).toBeNull()
     app.http.expectNone(() => true)
-    expect(app.store.selectStaff().result).toBeUndefined()
-    expect(app.store.selectStaffById(7).result).toBeUndefined()
     expect(app.store.selectMyStaffProfile().result).toBeUndefined()
   })
 
   it.each([
     ["/admin/staff", "app-staff-page", api],
-    ["/admin/staff/me", "app-staff-detail-page", `${api}/me`],
     ["/admin/staff/7", "app-staff-detail-page", `${api}/7`]
   ])(
     "opens %s in one shared shell with RRHH active and the real root store",
@@ -199,7 +287,13 @@ describe("Admin staff route integration", () => {
       requireStaffRoute()
       const harness = await RouterTestingHarness.create(url)
       await harness.fixture.whenStable()
-      const request = app.http.expectOne(r => r.url === endpoint)
+      const request = app.http.expectOne(
+        r =>
+          r.url === endpoint &&
+          // The directory page is identified by its own paging, not by the shared URL.
+          (url !== "/admin/staff" ||
+            (r.params.get("pagina") === "0" && r.params.get("tamanio") === "20"))
+      )
       expect(request.request.method).toBe("GET")
       expect(request.request.transferCache).toBe(false)
       if (url === "/admin/staff") {
@@ -209,12 +303,16 @@ describe("Admin staff route integration", () => {
       } else {
         request.flush(staffDto)
       }
+      // The frame mounts with the route, so its four totals resolve even on a detail URL.
+      flushTotals(app.http)
       await harness.fixture.whenStable()
       harness.detectChanges()
       const shell = harness.routeNativeElement!
       expect(shell.tagName.toLowerCase()).toBe("app-admin-shell")
       expect(shell.querySelectorAll("app-admin-sidebar")).toHaveLength(1)
       expect(shell.querySelectorAll(".shell-body > header")).toHaveLength(1)
+      // T1/S2: every RRHH consumer renders inside the persistent section frame.
+      expect(shell.querySelectorAll("app-rrhh-shell")).toHaveLength(1)
       expect(shell.querySelectorAll(selector)).toHaveLength(1)
       expect(shell.querySelectorAll(`${selector} app-catalog-frame`)).toHaveLength(1)
       expect(harness.routeDebugElement!.injector.get(FieldStaffStore)).toBe(app.store)
@@ -228,19 +326,17 @@ describe("Admin staff route integration", () => {
           sidebar.querySelector(`a[href="/admin/${path}"]`)?.hasAttribute("aria-current")
         ).toBe(false)
       }
+      expectTotals(shell)
+      app.http.expectNone(r => r.url === `${api}/me`)
+      expect(app.store.selectMyStaffProfile().result).toBeUndefined()
       app.http.expectNone(() => true)
-      if (url === "/admin/staff/me") {
-        expect(app.store.selectMyStaffProfile().result?.id).toBe(7)
-        // The public authentication ID is 19; it is never treated as a staff ID.
-        expect(app.store.selectStaffById(19).result).toBeUndefined()
-      }
       rrhh!.click()
       await harness.fixture.whenStable()
       harness.detectChanges()
       expect(TestBed.inject(Router).url).toBe("/admin/staff")
       if (url !== "/admin/staff") {
         app.http
-          .expectOne(r => r.url === api)
+          .expectOne(r => r.url === api && r.params.get("tamanio") === "20")
           .flush({
             contenido: [],
             pagina: 0,
@@ -251,10 +347,131 @@ describe("Admin staff route integration", () => {
         await harness.fixture.whenStable()
         harness.detectChanges()
       }
+      // A retained section never re-reads the frame's totals.
+      app.http.expectNone(r => r.params.get("tamanio") === "1")
+      expectTotals(shell)
       expect(shell.querySelectorAll("app-admin-sidebar")).toHaveLength(1)
       expect(shell.querySelector("app-staff-page")).not.toBeNull()
     }
   )
+
+  it("redirects the legacy own-profile URL into the directory with no own-profile read", async () => {
+    const app = setupStaff(true)
+    requireStaffRoute()
+    const harness = await RouterTestingHarness.create("/admin/staff/me")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    expect(TestBed.inject(Router).url).toBe("/admin/staff")
+    const shell = harness.routeNativeElement!
+    // The own-profile consumer is not reachable from the admin routes any more.
+    expect(shell.querySelectorAll("app-staff-detail-page")).toHaveLength(0)
+    expect(shell.querySelectorAll("app-rrhh-shell")).toHaveLength(1)
+    expect(shell.querySelectorAll("app-staff-page")).toHaveLength(1)
+    app.http.expectNone(r => r.url === `${api}/me`)
+    app.http
+      .expectOne(
+        r => r.url === api && r.params.get("pagina") === "0" && r.params.get("tamanio") === "20"
+      )
+      .flush({ contenido: [], pagina: 0, tamanio: 20, totalElementos: 0, totalPaginas: 0 })
+    flushTotals(app.http)
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    // The legacy link keeps working without establishing an own-profile read or session.
+    expect(app.store.selectMyStaffProfile().result).toBeUndefined()
+    expect(app.store.selectMyStaffProfile().loading).toBe(false)
+    app.http.expectNone(r => r.url === `${api}/me`)
+  })
+
+  it("switches between the RRHH tabs without remounting the frame or reading the own profile", async () => {
+    const app = setupStaff(true)
+    requireStaffRoute()
+    const harness = await RouterTestingHarness.create("/admin/staff")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const shell = harness.routeNativeElement!
+    const frame = shell.querySelector("app-rrhh-shell")
+    const nav = () =>
+      shell.querySelector('app-rrhh-section-navigation nav[aria-label="Secciones de RRHH"]')!
+    expect(frame).not.toBeNull()
+    expect(
+      [...nav().querySelectorAll<HTMLAnchorElement>("a")].map(link => link.textContent?.trim())
+    ).toEqual(["Personal", "Ausencias"])
+    expect(nav().querySelector('[aria-current="page"]')?.textContent?.trim()).toBe("Personal")
+    app.http
+      .expectOne(r => r.url === api && r.params.get("tamanio") === "20")
+      .flush({ contenido: [], pagina: 0, tamanio: 20, totalElementos: 0, totalPaginas: 0 })
+    flushTotals(app.http)
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    nav().querySelector<HTMLAnchorElement>('a[href="/admin/staff/absences"]')!.click()
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    expect(TestBed.inject(Router).url).toBe("/admin/staff/absences")
+    // One shell instance: only the routed consumer below the outlet changed.
+    expect(shell.querySelector("app-rrhh-shell")).toBe(frame)
+    expect(shell.querySelectorAll("app-staff-absences-review-page")).toHaveLength(1)
+    expect(nav().querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+    expect(nav().querySelector('[aria-current="page"]')?.textContent?.trim()).toBe("Ausencias")
+    // The four module totals are siblings of the outlet: the transition re-reads none of them.
+    expectTotals(shell)
+    app.http.expectNone(r => r.url === `${api}/me`)
+    app.http
+      .expectOne(
+        r =>
+          r.url === "http://localhost:8080/api/ausencias" &&
+          r.params.get("estado") === null &&
+          r.params.get("pagina") === "0" &&
+          r.params.get("tamanio") === "20"
+      )
+      .flush({ contenido: [], pagina: 0, tamanio: 20, totalElementos: 0, totalPaginas: 0 })
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    nav().querySelector<HTMLAnchorElement>('a[href="/admin/staff"]')!.click()
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    expect(TestBed.inject(Router).url).toBe("/admin/staff")
+    expect(nav().querySelector('[aria-current="page"]')?.textContent?.trim()).toBe("Personal")
+    expect(shell.querySelector("app-staff-page")).not.toBeNull()
+    expectTotals(shell)
+    app.http.expectNone(r => r.params.get("tamanio") === "1")
+    app.http.expectNone(r => r.url === `${api}/me`)
+  })
+
+  it("re-checks the existing guard when a sibling RRHH tab is opened after an external logout", async () => {
+    const app = setupStaff(true)
+    requireStaffRoute()
+    const harness = await RouterTestingHarness.create("/admin/staff")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const shell = harness.routeNativeElement!
+    app.http
+      .expectOne(
+        r => r.url === api && r.params.get("pagina") === "0" && r.params.get("tamanio") === "20"
+      )
+      .flush({ contenido: [], pagina: 0, tamanio: 20, totalElementos: 0, totalPaginas: 0 })
+    flushTotals(app.http)
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const nav = () =>
+      shell.querySelector('app-rrhh-section-navigation nav[aria-label="Secciones de RRHH"]')!
+    expect(nav()).not.toBeNull()
+    // The session ends elsewhere: this navigation is the only remaining check.
+    app.logoutExternally()
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    nav().querySelector<HTMLAnchorElement>('a[href="/admin/staff/absences"]')!.click()
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const router = TestBed.inject(Router)
+    // Every RRHH destination keeps re-checking the existing guard, so a reused frame cannot
+    // carry a signed-out visitor into a sibling section.
+    expect(router.url.split("?")[0]).toBe("/login")
+    expect(router.parseUrl(router.url).queryParams["returnUrl"]).toBe("/admin/staff/absences")
+    expect(harness.routeNativeElement?.textContent).toContain("Login destination")
+    // No unauthorized child consumer and no child read are reached.
+    expect(harness.routeNativeElement?.querySelector("app-staff-absences-review-page")).toBeNull()
+    app.http.expectNone(r => r.url === absenceApi)
+  })
 })
 
 describe("Admin users navigation", () => {

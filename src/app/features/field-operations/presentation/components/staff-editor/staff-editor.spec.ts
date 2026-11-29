@@ -154,6 +154,8 @@ describe("WP11 employee registration from the directory", () => {
     expect(reread.request.method).toBe("GET")
     reread.flush(page([dto(9, "Colaboradora Nueva")], 0, 20, 1))
     await app.settle()
+    // T3: the module totals left the directory, so this consumer reads no one-row count itself.
+    app.http.expectNone(r => r.url === api && r.params.get("tamanio") === "1")
     expect(app.dialog()).toBeNull()
     expect(app.element().textContent).toContain("Colaboradora Nueva")
     app.http.expectNone(() => true)
@@ -226,6 +228,7 @@ describe("WP11 employee registration from the directory", () => {
     await app.settle()
     app.http.expectOne(`${api}?pagina=0&tamanio=20`).flush(page([dto(9, "Colaboradora Nueva")]))
     await app.settle()
+    app.http.expectNone(r => r.url === api && r.params.get("tamanio") === "1")
     expect(app.dialog()).toBeNull()
     expect(app.success).toHaveBeenCalledTimes(1)
   })

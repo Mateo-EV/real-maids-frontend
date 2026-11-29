@@ -13,22 +13,27 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { ActivatedRoute, RouterLink } from "@angular/router"
 import { BrnDialogRef } from "@spartan-ng/brain/dialog"
 import { HlmDialogService } from "@spartan-ng/helm/dialog"
+import { NgIcon, provideIcons } from "@ng-icons/core"
+import { lucidePlus } from "@ng-icons/lucide"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { catchError, debounceTime, EMPTY, Subject, switchMap, takeUntil, tap } from "rxjs"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmBadgeImports } from "@spartan-ng/helm/badge"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
-import { HlmInputImports } from "@spartan-ng/helm/input"
-import { HlmLabelImports } from "@spartan-ng/helm/label"
-import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTableImports } from "@spartan-ng/helm/table"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
+import {
+  CatalogFilters,
+  CatalogFilterSelect
+} from "@/app/shared/components/catalog-filters/catalog-filters"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import { FieldOperationsError } from "../../../domain/errors/field-operations.error"
+import { FieldStaffSummary } from "../../../domain/models/field-staff-summary"
 import { FieldStaffQuery } from "../../../domain/params/field-operations.params"
 import {
   staffPageContext,
@@ -39,25 +44,27 @@ import {
 } from "../../navigation/staff-page-context"
 import { FieldStaffStore } from "../../state/field-staff.store"
 import { StaffEditor } from "../../components/staff-editor/staff-editor"
+import { RRHH_METRICS_REFRESH } from "../rrhh-shell/rrhh-metrics-refresh"
 
 type Query = FieldStaffQuery & { offset: number; limit: number }
+type Page = PaginationResponse<FieldStaffSummary>
 
 @Component({
   selector: "app-staff-page",
   imports: [
     RouterLink,
     CatalogFrame,
+    CatalogFilters,
     TablePagination,
     HlmAlertImports,
     HlmBadgeImports,
     HlmButtonImports,
     HlmEmptyImports,
-    HlmInputImports,
-    HlmLabelImports,
-    HlmNativeSelectImports,
     HlmSpinnerImports,
-    HlmTableImports
+    HlmTableImports,
+    NgIcon
   ],
+  providers: [provideIcons({ lucidePlus })],
   templateUrl: "./staff-page.html"
 })
 export class StaffPage implements OnInit {
@@ -70,12 +77,27 @@ export class StaffPage implements OnInit {
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
   private editor: BrnDialogRef | undefined
+  /** The frame that owns the moved module totals; absent when this page is rendered standalone. */
+  private readonly metrics = inject(RRHH_METRICS_REFRESH, { optional: true })
   private readonly requested = signal<Query>(staffPageContext(this.route.snapshot.queryParamMap))
   private readonly navigationOwner = signal<StaffNavigationOwner | null>(null)
   // Only controls and admission failures are local; verified read state stays in the root store.
   readonly searchDraft = signal("")
   readonly active = signal<boolean | null>(null)
   private readonly admissionError = signal<FieldOperationsError | undefined>(undefined)
+  /** Shared filter row (CRM/Operations/IAM parity): only the directory query consumes it. */
+  readonly statusFilters = computed<readonly CatalogFilterSelect[]>(() => [
+    {
+      id: "staff-active",
+      label: "Estado",
+      allLabel: "Todos",
+      value: this.active() === null ? "" : this.active() ? "true" : "false",
+      options: [
+        { value: "true", label: "Activos" },
+        { value: "false", label: "Inactivos" }
+      ]
+    }
+  ])
   readonly list = computed(() => this.staff.selectStaff(this.requested()))
   readonly result = computed(() => this.list().result)
   readonly rows = computed(() => this.result()?.items ?? [])
@@ -152,6 +174,9 @@ export class StaffPage implements OnInit {
           this.toast.success("Empleado creado correctamente.")
           // Confirmed success only: one fresh read of the page this consumer is showing.
           if (current()) this.load(this.query(), true)
+          // T3: the frame owns the module totals now, so this page only reports the confirmed
+          // write. It never reads a one-row count itself and a standalone page does nothing here.
+          if (current()) this.metrics?.requestStaffTotalsRefresh()
         }
       },
       showCloseButton: false,
@@ -256,21 +281,21 @@ export class StaffPage implements OnInit {
     this.queries.next({ query, force })
   }
 
-  search(event: Event): void {
+  search(value: string): void {
     if (this.destroyRef.destroyed || !this.scope.check()) return
-    const text = (event.target as HTMLInputElement).value
-    this.searchDraft.set(text)
-    this.searches.next({ text, generation: this.scope.generation() })
+    this.searchDraft.set(value)
+    this.searches.next({ text: value, generation: this.scope.generation() })
   }
 
+  /** The shared filter row emits `""` for its "all" option; the query keeps `isActive` absent. */
   filterActive(value: string | null | undefined): void {
     if (
       this.destroyRef.destroyed ||
       !this.scope.check() ||
-      !["all", "true", "false"].includes(value ?? "")
+      !["", "all", "true", "false"].includes(value ?? "")
     )
       return
-    const active = value === "all" ? null : value === "true"
+    const active = value === "true" ? true : value === "false" ? false : null
     if (active === this.active()) return
     this.active.set(active)
     this.recoveryUsed = false

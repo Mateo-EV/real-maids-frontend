@@ -5,6 +5,7 @@ import { TestBed } from "@angular/core/testing"
 import { By } from "@angular/platform-browser"
 import { provideRouter, Router, RouterLink } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
+import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { BehaviorSubject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
@@ -13,6 +14,7 @@ import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.en
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { provideFieldOperationsReads } from "../../../field-operations.providers"
 import { FieldStaffStore } from "../../state/field-staff.store"
+import { RRHH_METRICS_REFRESH } from "../rrhh-shell/rrhh-metrics-refresh"
 import { StaffPage } from "./staff-page"
 
 const api = "http://localhost:8080/api/personal"
@@ -49,7 +51,28 @@ const page = (records = [dto()], pagina = 0, tamanio = 20, totalElementos = 45) 
 @Component({ template: "" })
 class NavigationTarget {}
 
-async function setup(options: { url?: string; state?: object; server?: boolean } = {}) {
+/** Captures the dialog the page opens so the confirmed-save hook can be replayed without the editor. */
+interface DialogStub {
+  open: (
+    component: unknown,
+    options?: { context?: { onSaved?: () => void } }
+  ) => { open: boolean; close: () => void }
+}
+
+interface SeamStub {
+  requestStaffTotalsRefresh: () => void
+}
+
+async function setup(
+  options: {
+    url?: string
+    state?: object
+    server?: boolean
+    /** The frame that would own the moved module totals; absent for a standalone directory. */
+    seam?: SeamStub
+    dialog?: DialogStub
+  } = {}
+) {
   const session = new BehaviorSubject<AuthSession | null>(
     AuthSession.create("Caller", "caller@example.test", null, deadline, owner.userId)
   )
@@ -60,15 +83,16 @@ async function setup(options: { url?: string; state?: object; server?: boolean }
       provideFieldOperationsReads(),
       provideRouter([
         { path: "admin/staff", component: StaffPage },
-        { path: "admin/staff/me", component: NavigationTarget },
         { path: "admin/staff/:id", component: NavigationTarget }
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session.asObservable() } },
-      ...(options.server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
+      ...(options.server ? [{ provide: PLATFORM_ID, useValue: "server" }] : []),
+      ...(options.seam ? [{ provide: RRHH_METRICS_REFRESH, useValue: options.seam }] : [])
     ]
   })
+  if (options.dialog) TestBed.overrideProvider(HlmDialogService, { useValue: options.dialog })
   const harness = await RouterTestingHarness.create()
   await TestBed.inject(Router).navigateByUrl(options.url ?? "/admin/staff", {
     state: options.state
@@ -127,7 +151,63 @@ describe("StaffPage read-only directory", () => {
     expect(pending.length).toBeLessThanOrEqual(1)
     pending.forEach(r => r.flush(page([], 0, 20, 0)))
     await s.settle()
-    expect(s.element.textContent).not.toMatch(/Crear personal|Editar personal|Eliminar|KPI/)
+    expect(s.element.textContent).not.toMatch(/Crear personal|Editar personal|Eliminar/)
+    // T3: the module totals are the persistent frame's, never this directory's own surface.
+    expect(s.element.querySelector('[aria-label="Resumen de personal"]')).toBeNull()
+    expect(s.element.querySelectorAll("[data-staff-metric]")).toHaveLength(0)
+  })
+
+  it("refreshes its own page once after a confirmed creation and hands the totals to the frame", async () => {
+    let confirmed: (() => void) | undefined
+    let opened = 0
+    const seam: SeamStub = { requestStaffTotalsRefresh: vi.fn() }
+    const s = await setup({
+      seam,
+      dialog: {
+        open: (_component, options) => {
+          opened++
+          confirmed = options?.context?.onSaved
+          return { open: true, close: () => undefined }
+        }
+      }
+    })
+    s.request().flush(page())
+    await s.settle()
+    await s.click("Crear empleado")
+    expect(opened).toBe(1)
+    expect(confirmed).toBeTypeOf("function")
+    confirmed!()
+    await s.settle()
+    // Confirmed write only: one forced directory read, and one seam notification for the frame.
+    s.request().flush(page([], 0, 20, 46))
+    await s.settle()
+    expect(s.element.textContent).toContain("1–20 de 46")
+    expect(seam.requestStaffTotalsRefresh).toHaveBeenCalledTimes(1)
+    // The directory reads no one-row total itself any more.
+    s.http.expectNone(r => r.url === api && r.params.get("tamanio") === "1")
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps its standalone behavior when no frame owns the moved totals", async () => {
+    let confirmed: (() => void) | undefined
+    const s = await setup({
+      dialog: {
+        open: (_component, options) => {
+          confirmed = options?.context?.onSaved
+          return { open: true, close: () => undefined }
+        }
+      }
+    })
+    s.request().flush(page())
+    await s.settle()
+    await s.click("Crear empleado")
+    confirmed!()
+    await s.settle()
+    // No frame, no seam: the page still refreshes its own page and dispatches nothing else.
+    s.request().flush(page([], 0, 20, 46))
+    await s.settle()
+    expect(s.element.textContent).toContain("1–20 de 46")
+    s.http.expectNone(() => true)
   })
 
   it("dispatches no staff HTTP during server rendering", async () => {
@@ -158,9 +238,13 @@ describe("StaffPage read-only directory", () => {
       expect(records!.textContent).toContain("DOC-7")
       expect(records!.textContent).toMatch(/Inactivo/)
       expect(records!.textContent).toMatch(/Activo/)
-      const link = records!.querySelector<HTMLAnchorElement>('a[href^="/admin/staff/7?"]')
-      expect(link?.textContent?.trim()).toBe("Nombre real")
-      expect(link?.getAttribute("href")).toBe("/admin/staff/7?page=2&size=5")
+      // One explicit action owns the detail; the name is plain text, not a second focus stop.
+      const links = records!.querySelectorAll<HTMLAnchorElement>('a[href^="/admin/staff/7?"]')
+      expect(links).toHaveLength(1)
+      expect(links[0].textContent?.trim()).toBe("Ver detalle")
+      expect(links[0].getAttribute("aria-label")).toBe("Ver detalle de Nombre real")
+      expect(links[0].getAttribute("href")).toBe("/admin/staff/7?page=2&size=5")
+      expect(records!.textContent).toContain("Nombre real")
     }
     expect(s.element.querySelectorAll("[catalogDesktop] tbody tr")).toHaveLength(5)
     expect(s.element.querySelectorAll("[catalogMobile] > li")).toHaveLength(5)
@@ -183,6 +267,8 @@ describe("StaffPage read-only directory", () => {
     await s.settle()
     const input = s.element.querySelector<HTMLInputElement>('input[type="search"]')
     expect(input).not.toBeNull()
+    // Reuse the shared catalog filter row so this page matches CRM/Operations/IAM.
+    expect(s.element.querySelector("app-catalog-filters")).not.toBeNull()
     const label = Array.from(input!.labels ?? [])
       .map(l => l.textContent)
       .join(" ")
@@ -221,29 +307,34 @@ describe("StaffPage read-only directory", () => {
     expect(s.element.textContent).not.toMatch(/Crear personal|Editar personal|Eliminar/)
   })
 
-  it("carries owner-bound search/false only in link state, with effective page/size in detail and own URLs", async () => {
+  it("carries owner-bound search/false only in the detail link state, with effective page/size in its URL", async () => {
     const s = await setup({
       url: "/admin/staff?page=2&size=20",
       state: { staffReturn: { ...owner, search: " DOC-7 ", isActive: false } }
     })
     s.request(2, 20, "DOC-7", false).flush(page([dto()], 2, 5, 45))
     await s.settle()
-    const links = s.harness.routeDebugElement!.queryAll(By.directive(RouterLink))
-    for (const path of ["/admin/staff/7", "/admin/staff/me"]) {
-      const matching = links.filter(link =>
-        (link.nativeElement as HTMLAnchorElement).getAttribute("href")?.startsWith(`${path}?`)
+    const links = s.harness
+      .routeDebugElement!.queryAll(By.directive(RouterLink))
+      .filter(link =>
+        (link.nativeElement as HTMLAnchorElement)
+          .getAttribute("href")
+          ?.startsWith("/admin/staff/7?")
       )
-      expect(matching.length, path).toBeGreaterThanOrEqual(path.endsWith("/7") ? 2 : 1)
-      for (const link of matching) {
-        expect((link.nativeElement as HTMLAnchorElement).getAttribute("href")).toBe(
-          `${path}?page=2&size=5`
-        )
-        expect(link.injector.get(RouterLink).state).toEqual({
-          staffReturn: { ...owner, search: "DOC-7", isActive: false }
-        })
-      }
+    // The desktop column and the mobile card expose the same single detail action.
+    expect(links).toHaveLength(2)
+    for (const link of links) {
+      expect((link.nativeElement as HTMLAnchorElement).getAttribute("href")).toBe(
+        "/admin/staff/7?page=2&size=5"
+      )
+      expect(link.injector.get(RouterLink).state).toEqual({
+        staffReturn: { ...owner, search: "DOC-7", isActive: false }
+      })
     }
-    expect(s.element.querySelector('a[href^="/admin/staff/me"]')?.textContent).toMatch(/Mi ficha/)
+    // T1/S1–S2: the section tabs and the own-profile affordance are no longer page actions.
+    expect(s.element.querySelector('a[href^="/admin/staff/me"]')).toBeNull()
+    expect(s.element.querySelector('a[href="/admin/staff/absences"]')).toBeNull()
+    expect(s.element.textContent).not.toMatch(/Mi ficha|Ausencias/)
   })
 
   it("ignores another owner's navigation filters before its first read", async () => {
@@ -379,14 +470,14 @@ describe("StaffPage read-only directory", () => {
     await s.settle()
     expect(s.element.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe("DOC-7")
     expect(s.element.querySelector<HTMLSelectElement>("select")?.value).toBe("false")
-    const own = s.harness
+    const detail = s.harness
       .routeDebugElement!.queryAll(By.directive(RouterLink))
       .find(link =>
-        (link.nativeElement as HTMLAnchorElement)
-          .getAttribute("href")
-          ?.startsWith("/admin/staff/me?")
+        /^\/admin\/staff\/\d+\?/.test(
+          (link.nativeElement as HTMLAnchorElement).getAttribute("href") ?? ""
+        )
       )!
-    expect(own.injector.get(RouterLink).state).toEqual({
+    expect(detail.injector.get(RouterLink).state).toEqual({
       staffReturn: { ...owner, search: "DOC-7", isActive: false }
     })
   })
@@ -405,9 +496,8 @@ describe("StaffPage read-only directory", () => {
     await s.settle()
     expect(pending.cancelled).toBe(true)
     expect(input.value).toBe("")
-    expect(s.element.querySelector<HTMLSelectElement>("select")?.value).toBe("all")
+    expect(s.element.querySelector<HTMLSelectElement>("select")?.value).toBe("")
     s.request().flush(page([dto(8, "Replacement record")]))
-    await s.settle()
     await new Promise(resolve => setTimeout(resolve, 300))
     await s.settle()
     s.http.expectNone(() => true)
@@ -416,14 +506,14 @@ describe("StaffPage read-only directory", () => {
     expect(
       TestBed.inject(FieldStaffStore).selectStaff({ search: "DOC-7", isActive: false }).result
     ).toBeUndefined()
-    const own = s.harness
+    const detail = s.harness
       .routeDebugElement!.queryAll(By.directive(RouterLink))
       .find(link =>
-        (link.nativeElement as HTMLAnchorElement)
-          .getAttribute("href")
-          ?.startsWith("/admin/staff/me?")
+        /^\/admin\/staff\/\d+\?/.test(
+          (link.nativeElement as HTMLAnchorElement).getAttribute("href") ?? ""
+        )
       )!
-    expect(own.injector.get(RouterLink).state).toEqual({
+    expect(detail.injector.get(RouterLink).state).toEqual({
       staffReturn: { userId: 20, sessionDeadline: deadline + 1, search: "", isActive: null }
     })
   })
@@ -499,11 +589,12 @@ describe("StaffPage read-only directory", () => {
     s.request().flush(page())
     await s.settle()
     const store = TestBed.inject(FieldStaffStore)
+    // The directory page owns one of the twenty view slots now that the totals left it.
     const pins = Array.from({ length: 19 }, (_, i) =>
       store.observeStaff({ search: `Pinned-${i}` }).subscribe()
     )
     for (let i = 0; i < 19; i++) s.request(0, 20, `Pinned-${i}`).flush(page())
-    // Keep the original key pinned when this page switches to its twenty-first key.
+    // Keep the original key pinned when this page switches to a key beyond the capacity.
     const original = store.observeStaff().subscribe()
     const originalResult = store.selectStaff().result
     const input = s.element.querySelector<HTMLInputElement>('input[type="search"]')!
