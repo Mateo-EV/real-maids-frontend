@@ -15,9 +15,36 @@ import { provideFieldOperationsReads } from "../../../field-operations.providers
 import { StaffAbsencesReviewPage } from "./staff-absences-review-page"
 
 const api = "http://localhost:8080/api/ausencias"
+const staffApi = "http://localhost:8080/api/personal"
 const stamp = "2026-04-01T10:00:00Z"
 const hr = () =>
   AuthSession.create("Administrativa RRHH", "rrhh@example.test", "ADMINISTRATIVO", null, 5)
+/** The employee picker reads the documented `GET /api/personal` page, exactly like the directory. */
+const staffDto = (id = 21, name = `Personal ${id}`, active = true) => ({
+  idPersonal: id,
+  nombre: name,
+  documento: `DOC-${id}`,
+  telefono: null,
+  correo: null,
+  idioma: "es",
+  fechaIngreso: null,
+  activo: active,
+  idUsuario: null,
+  disponibilidad: [],
+  fechaCreacion: "2026-01-01T12:00:00-05:00"
+})
+const staffPage = (
+  contenido: unknown[] = [staffDto()],
+  pagina = 0,
+  tamanio = 20,
+  totalElementos = contenido.length
+) => ({
+  contenido,
+  pagina,
+  tamanio,
+  totalElementos,
+  totalPaginas: Math.ceil(totalElementos / tamanio)
+})
 
 function dto(id = 9, estado = "PENDIENTE", others: Record<string, unknown> = {}) {
   return {
@@ -51,7 +78,7 @@ function page(
   }
 }
 
-async function setup() {
+async function setup(options: { server?: boolean } = {}) {
   TestBed.resetTestingModule()
   const session = signal(hr())
   const toast = { success: vi.fn(), error: vi.fn() }
@@ -65,7 +92,7 @@ async function setup() {
       { provide: AuthStore, useValue: { session } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => EMPTY } },
       { provide: HotToastService, useValue: toast },
-      { provide: PLATFORM_ID, useValue: "browser" }
+      { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" }
     ]
   })
   const harness = await RouterTestingHarness.create("/admin/staff/absences")
@@ -78,6 +105,40 @@ async function setup() {
   }
   await settle()
   const element = () => harness.routeNativeElement as HTMLElement
+  /**
+   * One exact public absence query: the expected keys are the whole key set, so an unexpected
+   * `estado`/`idPersonal`/`desde`/`hasta` (or a missing one) fails synchronously.
+   */
+  const queryRequest = (expected: Record<string, string>) => {
+    const keys = Object.keys(expected).sort()
+    const pending = http.expectOne(candidate => {
+      if (candidate.url !== api) return false
+      const present = candidate.params.keys().sort()
+      return (
+        present.join(",") === keys.join(",") &&
+        keys.every(key => candidate.params.get(key) === expected[key])
+      )
+    })
+    expect(pending.request.method).toBe("GET")
+    expect(pending.request.transferCache).toBe(false)
+    return pending
+  }
+  /** The employee picker page: `activo` is never sent, so inactive staff stay selectable. */
+  const staffRequest = (search?: string) => {
+    const pending = http.expectOne(
+      candidate =>
+        candidate.url === staffApi &&
+        candidate.params.get("pagina") === "0" &&
+        candidate.params.get("tamanio") === "20" &&
+        candidate.params.get("activo") === null &&
+        (search === undefined
+          ? candidate.params.get("busqueda") === null
+          : candidate.params.get("busqueda") === search)
+    )
+    expect(pending.request.method).toBe("GET")
+    expect(pending.request.transferCache).toBe(false)
+    return pending
+  }
   /** The HR queue is a server query: an optional state filter plus shared paging, nothing else. */
   const listRequest = (pagina = 0, tamanio = 20, estado?: string) => {
     const pending = http.expectOne(
@@ -104,14 +165,99 @@ async function setup() {
     await settle()
   }
   const filter = async (value: string) => {
-    const select = element().querySelector<HTMLSelectElement>(
-      "[data-absence-status-filter] select"
-    )!
-    select.value = value
+    const select = element().querySelector<HTMLSelectElement>("#absence-status-filter")!
+    select.value = value === "all" ? "" : value
     select.dispatchEvent(new Event("change"))
     await settle()
   }
-  return { harness, http, router, settle, element, listRequest, button, click, filter, toast }
+  /** Native calendar day: the filter row owns the `YYYY-MM-DD` string the input produced. */
+  const date = async (id: "from" | "until", value: string) => {
+    const field = element().querySelector<HTMLInputElement>(`#absence-filter-${id}`)!
+    expect(field.type, id).toBe("date")
+    field.value = value
+    field.dispatchEvent(new Event("input"))
+    await settle()
+  }
+  const openPicker = async () => {
+    const trigger = element().querySelector<HTMLButtonElement>("button#absence-filter-staff")
+    expect(trigger, "employee trigger").not.toBeNull()
+    trigger!.click()
+    await settle()
+    const search = document.querySelector<HTMLInputElement>("input#absence-filter-staff-search")
+    expect(search, "employee search").not.toBeNull()
+    const panel = search!.closest("hlm-combobox-content") as HTMLElement
+    expect(panel, "employee panel").not.toBeNull()
+    const options = () => Array.from(panel.querySelectorAll<HTMLElement>('[role="option"]'))
+    const values = () =>
+      options().map(option => [option.getAttribute("data-value"), option.textContent?.trim()])
+    const type = async (value: string) => {
+      search!.value = value
+      search!.dispatchEvent(new Event("input"))
+      await settle()
+    }
+    return { search: search!, panel, options, values, type }
+  }
+  const closePicker = async (search: HTMLInputElement) => {
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    await settle()
+  }
+  const chooseOption = async (value: string) => {
+    const picker = await openPicker()
+    const options = picker.options()
+    options.forEach(option => (option.scrollIntoView = vi.fn()))
+    const option = options.find(item => item.getAttribute("data-value") === value)
+    expect(option, `employee option ${value}`).toBeDefined()
+    option!.click()
+    await settle()
+  }
+  const staffTrigger = () =>
+    element().querySelector<HTMLButtonElement>("button#absence-filter-staff")!
+  // The employee page is a filter control, not a second result store: without a browser platform
+  // nothing is read at all.
+  if (options.server)
+    return {
+      harness,
+      http,
+      router,
+      settle,
+      element,
+      listRequest,
+      queryRequest,
+      staffRequest,
+      button,
+      click,
+      filter,
+      date,
+      session,
+      openPicker,
+      closePicker,
+      chooseOption,
+      staffTrigger,
+      toast
+    }
+  // The picker's first page is admitted on entry exactly like the other modules' pickers.
+  staffRequest().flush(staffPage([staffDto(21, "Personal 21"), staffDto(22, "Personal 22", false)]))
+  await settle()
+  return {
+    harness,
+    http,
+    router,
+    settle,
+    element,
+    listRequest,
+    queryRequest,
+    staffRequest,
+    button,
+    click,
+    filter,
+    date,
+    session,
+    openPicker,
+    closePicker,
+    chooseOption,
+    staffTrigger,
+    toast
+  }
 }
 
 const decisionHost = () => document.querySelector<HTMLElement>("app-staff-absence-decision-dialog")
@@ -503,6 +649,331 @@ describe("StaffAbsencesReviewPage", () => {
     s.listRequest().flush(page([dto()]))
     await s.settle()
     expect(s.element().querySelector('[role="alert"]')).toBeNull()
+    s.http.expectNone(() => true)
+  })
+
+  // T2/S4: the HR queue now carries the same filter treatment as the other modules.
+  it("renders the improved filter row: estado, fechas and the employee picker", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+
+    const row = s.element().querySelector("app-catalog-filters")
+    expect(row).not.toBeNull()
+    const status = s.element().querySelector<HTMLSelectElement>("#absence-status-filter")!
+    expect(
+      Array.from(status.options).map(option => [option.value, option.textContent?.trim()])
+    ).toEqual([
+      ["", "Todos"],
+      ["PENDIENTE", "Pendiente"],
+      ["APROBADA", "Aprobada"],
+      ["RECHAZADA", "Rechazada"],
+      ["CANCELADA", "Cancelada"],
+      ["RETIRADA", "Retirada"]
+    ])
+    expect(s.element().querySelector<HTMLInputElement>("#absence-filter-from")!.type).toBe("date")
+    expect(s.element().querySelector<HTMLInputElement>("#absence-filter-until")!.type).toBe("date")
+    const employee = s.staffTrigger()
+    expect(employee.getAttribute("aria-label")).toBe("Empleado")
+    expect(employee.textContent?.trim()).toBe("Todo el personal")
+    expect(s.element().querySelector("label[for='absence-filter-staff']")?.textContent).toBe(
+      "Empleado"
+    )
+    // The previous standalone control is gone; one shared row owns the whole filter surface.
+    expect(s.element().querySelector("[data-absence-status-filter]")).toBeNull()
+    s.http.expectNone(() => true)
+  })
+
+  /**
+   * S4/L9-L10: every accepted filter is one documented server query — `estado`/`idPersonal`/
+   * `desde`/`hasta` plus paging — and no filter value ever reaches the address bar.
+   */
+  it("sends the chosen employee and the date range as one exact 0-based server query", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+
+    const picker = await s.openPicker()
+    // Both active and inactive records are offered: the picker never sends `activo`.
+    expect(picker.values()).toEqual([
+      ["21", "Personal 21"],
+      ["22", "Personal 22 · Inactivo"]
+    ])
+    await s.closePicker(picker.search)
+    s.http.expectNone(r => r.url === api)
+
+    await s.chooseOption("22")
+    s.queryRequest({ pagina: "0", tamanio: "20", idPersonal: "22" }).flush(page([dto()]))
+    await s.settle()
+    expect(s.staffTrigger().textContent?.trim()).toBe("Personal 22 · Inactivo")
+
+    await s.date("from", "2026-04-01")
+    s.queryRequest({ pagina: "0", tamanio: "20", idPersonal: "22", desde: "2026-04-01" }).flush(
+      page([dto()])
+    )
+    await s.settle()
+
+    await s.date("until", "2026-04-30")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "20",
+      idPersonal: "22",
+      desde: "2026-04-01",
+      hasta: "2026-04-30"
+    }).flush(page([dto()]))
+    await s.settle()
+
+    // Clearing the chosen identity is the only way to drop it, and it keeps the dates.
+    await s.chooseOption("")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "20",
+      desde: "2026-04-01",
+      hasta: "2026-04-30"
+    }).flush(page([dto()]))
+    await s.settle()
+
+    expect(s.router.url).toBe("/admin/staff/absences")
+    s.http.expectNone(() => true)
+  })
+
+  /**
+   * L10: a filter change restarts at the first page while the effective size survives, and page
+   * navigation, recovery and an explicit retry all reuse the accepted filters.
+   */
+  it("resets to the first page, keeps the effective size and reuses the filters on paging and retry", async () => {
+    const s = await setup()
+    const records = (count: number) => Array.from({ length: count }, (_, index) => dto(index + 1))
+    // The backend answers with an effective size of 10, so that is the limit worth preserving.
+    s.listRequest(0, 20).flush(page(records(10), 0, 10, 30))
+    await s.settle()
+    expect(s.element().textContent).toContain("de 30 registros")
+
+    await s.filter("APROBADA")
+    s.queryRequest({ pagina: "0", tamanio: "10", estado: "APROBADA" }).flush(
+      page(records(10), 0, 10, 30)
+    )
+    await s.settle()
+
+    await s.click(s.button("Página 2"), "Página 2")
+    s.queryRequest({ pagina: "1", tamanio: "10", estado: "APROBADA" }).flush(
+      page(records(10), 1, 10, 30)
+    )
+    await s.settle()
+
+    // A chosen employee resets the page but keeps the effective size and the state filter.
+    await s.chooseOption("21")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "10",
+      estado: "APROBADA",
+      idPersonal: "21"
+    }).flush({}, { status: 500, statusText: "Server Error" })
+    await s.settle()
+    expect(s.element().querySelector('[role="alert"]')).not.toBeNull()
+
+    // The mounted retry re-reads exactly that accepted query, filters included.
+    await s.click(s.button("Reintentar"), "Reintentar")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "10",
+      estado: "APROBADA",
+      idPersonal: "21"
+    }).flush(page(records(10), 0, 10, 30))
+    await s.settle()
+    expect(s.element().querySelector('[role="alert"]')).toBeNull()
+    expect(s.element().querySelectorAll("[catalogDesktop] [data-absence]").length).toBe(10)
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps a chosen employee visible and dispatchable after the loaded page stops offering it", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+    await s.chooseOption("21")
+    s.queryRequest({ pagina: "0", tamanio: "20", idPersonal: "21" }).flush(page([dto()]))
+    await s.settle()
+    expect(s.staffTrigger().textContent?.trim()).toBe("Personal 21")
+
+    const picker = await s.openPicker()
+    const reload = picker.search.nextElementSibling as HTMLButtonElement
+    expect(reload.getAttribute("aria-label")).toBe("Recargar opciones")
+    reload.click()
+    await s.settle()
+    s.staffRequest().flush(staffPage([staffDto(22, "Personal 22", false)]))
+    await s.settle()
+
+    // The retained identity stays visible with an explicit unavailable label, never silently cleared.
+    expect(s.staffTrigger().textContent?.trim()).toBe("Personal 21 · no disponible en esta página")
+    // The same open panel reflects the reloaded page plus the retained selection, in that order.
+    expect(picker.values()).toEqual([
+      ["", "Todo el personal"],
+      ["21", "Personal 21 · no disponible en esta página"],
+      ["22", "Personal 22 · Inactivo"]
+    ])
+    await s.closePicker(picker.search)
+
+    await s.filter("APROBADA")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "20",
+      estado: "APROBADA",
+      idPersonal: "21"
+    }).flush(page([dto()]))
+    await s.settle()
+    expect(s.staffTrigger().textContent?.trim()).toBe("Personal 21 · no disponible en esta página")
+    s.http.expectNone(() => true)
+  })
+
+  // S4/L9: the employee catalog is a searched server page — one active key, debounced, never local.
+  it("searches the employee catalog on the server, debounced, without touching the queue", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+    const picker = await s.openPicker()
+    await picker.type("  Personal  ")
+    await picker.type("Personal 22")
+    s.http.expectNone(r => r.url === staffApi)
+    await new Promise(resolve => setTimeout(resolve, 275))
+    await s.settle()
+    s.staffRequest("Personal 22").flush(staffPage([staffDto(22, "Personal 22", false)]))
+    await s.settle()
+    expect(picker.values()).toEqual([["22", "Personal 22 · Inactivo"]])
+    // A search never applies, clears or re-reads the absence filter.
+    expect(s.staffTrigger().textContent?.trim()).toBe("Todo el personal")
+    s.http.expectNone(r => r.url === api)
+
+    const reload = picker.search.nextElementSibling as HTMLButtonElement
+    reload.click()
+    await s.settle()
+    s.staffRequest("Personal 22").flush(staffPage([staffDto(22, "Personal 22", false)]))
+    await s.settle()
+    s.http.expectNone(() => true)
+  })
+
+  /**
+   * L9/L10: the transport refuses a reversed range as `INVALID_DATA`, so the page must never ask.
+   * The guidance stays visible, the verified rows stay put, and correcting or clearing recovers.
+   */
+  it("never dispatches a reversed date range and clears the guidance when corrected", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+
+    await s.date("from", "2026-04-10")
+    s.queryRequest({ pagina: "0", tamanio: "20", desde: "2026-04-10" }).flush(page([dto()]))
+    await s.settle()
+
+    await s.date("until", "2026-04-05")
+    s.http.expectNone(r => r.url === api)
+    const guidance = s.element().querySelector("[data-absence-range-error]")
+    expect(guidance?.textContent).toMatch(/posterior/i)
+    // The previously verified page is still what the reviewer sees.
+    expect(s.element().textContent).toContain("Motivo reservado 9")
+
+    await s.date("until", "2026-04-12")
+    expect(s.element().querySelector("[data-absence-range-error]")).toBeNull()
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "20",
+      desde: "2026-04-10",
+      hasta: "2026-04-12"
+    }).flush(page([dto()]))
+    await s.settle()
+
+    // Clearing one side is allowed again: that exact range was verified moments ago, so the store
+    // serves it without another read while the control keeps the cleared value.
+    await s.date("until", "")
+    expect(s.element().querySelector<HTMLInputElement>("#absence-filter-until")!.value).toBe("")
+    expect(s.element().querySelector("[data-absence-range-error]")).toBeNull()
+    expect(s.element().textContent).toContain("Motivo reservado 9")
+    expect(s.router.url).toBe("/admin/staff/absences")
+    s.http.expectNone(() => true)
+  })
+
+  it("applies the filters to a denied queue and only re-reads that query through the server", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+    await s.filter("APROBADA")
+    s.queryRequest({ pagina: "0", tamanio: "20", estado: "APROBADA" }).flush(
+      {},
+      { status: 403, statusText: "Forbidden" }
+    )
+    await s.settle()
+    expect(s.element().textContent).toMatch(/permiso/i)
+    expect(s.element().querySelectorAll("[data-absence]").length).toBe(0)
+
+    // A transient failure cannot resurrect the denied rows, and every retry is a real server read.
+    await s.click(s.button("Reintentar"), "Reintentar")
+    s.queryRequest({ pagina: "0", tamanio: "20", estado: "APROBADA" }).flush(
+      {},
+      { status: 500, statusText: "Server Error" }
+    )
+    await s.settle()
+    expect(s.element().textContent).toMatch(/permiso/i)
+    expect(s.element().querySelectorAll("[data-absence]").length).toBe(0)
+
+    await s.click(s.button("Reintentar"), "Reintentar")
+    s.queryRequest({ pagina: "0", tamanio: "20", estado: "APROBADA" }).flush(
+      page([dto(9, "APROBADA")])
+    )
+    await s.settle()
+    expect(s.element().textContent).toContain("Motivo reservado 9")
+    expect(s.element().querySelector('[role="alert"]')).toBeNull()
+    expect(s.router.url).toBe("/admin/staff/absences")
+    s.http.expectNone(() => true)
+  })
+
+  it("resets every filter control and re-reads the unfiltered first page on session replacement", async () => {
+    const s = await setup()
+    s.listRequest().flush(page([dto()]))
+    await s.settle()
+    await s.filter("APROBADA")
+    s.queryRequest({ pagina: "0", tamanio: "20", estado: "APROBADA" }).flush(
+      page([dto(9, "APROBADA")])
+    )
+    await s.settle()
+    await s.chooseOption("21")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "20",
+      estado: "APROBADA",
+      idPersonal: "21"
+    }).flush(page([dto(9, "APROBADA")]))
+    await s.settle()
+    await s.date("from", "2026-04-01")
+    s.queryRequest({
+      pagina: "0",
+      tamanio: "20",
+      estado: "APROBADA",
+      idPersonal: "21",
+      desde: "2026-04-01"
+    }).flush(page([dto(9, "APROBADA")]))
+    await s.settle()
+
+    s.session.set(
+      AuthSession.create("Otra administrativa", "otra@example.test", "ADMINISTRATIVO", null, 6)
+    )
+    await s.settle()
+    // Any guarded interaction fences the replaced session and resets the whole filter draft.
+    await s.filter("")
+    s.staffRequest().flush(staffPage())
+    await s.settle()
+    s.queryRequest({ pagina: "0", tamanio: "20" }).flush(page([dto()]))
+    await s.settle()
+
+    expect(s.element().querySelector<HTMLSelectElement>("#absence-status-filter")!.value).toBe("")
+    expect(s.element().querySelector<HTMLInputElement>("#absence-filter-from")!.value).toBe("")
+    expect(s.element().querySelector<HTMLInputElement>("#absence-filter-until")!.value).toBe("")
+    expect(s.staffTrigger().textContent?.trim()).toBe("Todo el personal")
+    expect(s.element().textContent).toContain("Motivo reservado 9")
+    s.http.expectNone(() => true)
+  })
+
+  it("dispatches no absence or employee read on the server platform", async () => {
+    const s = await setup({ server: true })
+    expect(s.element().querySelector("app-catalog-filters")).not.toBeNull()
     s.http.expectNone(() => true)
   })
 })

@@ -5,21 +5,40 @@
     description="Solicitudes de ausencia del personal de campo y su resolución"
     [busy]="list().loading || list().refreshing"
   >
-    <div class="catalog-filter-row flex flex-wrap items-end gap-3 border-b p-4">
-      <div class="flex flex-col gap-2">
-        <label hlmLabel for="absence-status-filter">Estado</label>
-        <hlm-native-select
-          selectId="absence-status-filter"
-          data-absence-status-filter
-          [value]="selectedStatus() === '' ? 'all' : selectedStatus()"
-          (valueChange)="filterStatus($event ?? '')"
-        >
-          <option hlmNativeSelectOption value="all">Todos</option>
-          @for (status of statuses; track status) {
-            <option hlmNativeSelectOption [value]="status">{{ statusName(status) }}</option>
-          }
-        </hlm-native-select>
-      </div>
+    <div catalogControls class="flex min-w-0 flex-col gap-2">
+      <app-catalog-filters
+        [selects]="filterSelects()"
+        [dates]="filterDates()"
+        (selectChange)="setSelect($event.id, $event.value)"
+        (dateChange)="setDate($event.id, $event.value)"
+      >
+        <div class="flex flex-col gap-1">
+          <label for="absence-filter-staff" class="text-xs font-medium">Empleado</label>
+          <app-catalog-combobox
+            [id]="'absence-filter-staff'"
+            label="Empleado"
+            placeholder="Todo el personal"
+            emptyLabel="Sin personal para esta búsqueda."
+            searchPlaceholder="Buscar por nombre o documento…"
+            [selectedLabel]="staffLabel()"
+            [options]="staffOptions()"
+            [loading]="staffEntry().loading || staffEntry().refreshing"
+            [errorLabel]="staffError()"
+            (searchChange)="searchStaff($event)"
+            (selectChange)="setStaff($event)"
+            (reload)="reloadStaff()"
+          />
+        </div>
+        @if (rangeError()) {
+          <p
+            data-absence-range-error
+            role="alert"
+            class="w-full text-xs font-medium text-destructive"
+          >
+            {{ rangeError() }}
+          </p>
+        }
+      </app-catalog-filters>
     </div>
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
@@ -179,7 +198,7 @@
             <p hlmEmptyDescription>
               {{
                 page.total === 0
-                  ? "Ninguna solicitud coincide con el estado seleccionado."
+                  ? "Ninguna solicitud coincide con los filtros aplicados."
                   : "La lista cambió. Vuelve a la primera página o reintenta."
               }}
             </p>
