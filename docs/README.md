@@ -1477,6 +1477,30 @@ for these candidates. The weekly projection was not built because the assigned-o
 support it. WP11 is delivered as implementation, not as an accepted package, and no role-aware API
 authorization is claimed: the backend remains authoritative on scope, transitions and permissions.
 
+## Order photo evidence — staff start and completion (T3)
+
+M05/RF05–RF06/HU05–HU06/P06 with M05/RF10/HU10/P09 context (RNF09/RNF10/RNF12). Starting and
+completing a service require one photo each; the photo is a condition of the transition, so the same
+request carries the state change and the image instead of a separate upload.
+
+| Topic              | Decision                                                                                                                                                                                                                                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Transition request | The documented multipart variant of `PATCH /api/ordenes/{id}/estado`: one `datos` part (`application/json` Blob with the unchanged `{ estado, observacion }`) plus one `foto` part. Without a photo the JSON body is unchanged.                                                                                        |
+| Multipart framing  | Angular never sets `Content-Type`; the browser owns the boundary. `transferCache` stays `false` and the existing origin/auth interceptor is untouched.                                                                                                                                                               |
+| Documented limits  | JPEG or PNG only, at most 5 MB and 4096 pixels per side. The picker refuses an unsupported, empty or oversized file before any request exists and explains it inline; the server still verifies the real bytes and re-encodes the image.                                                                            |
+| Write coordination | The confirmation dispatches through the root `ServiceOrdersStore` write gate, which validates the returned order and customer identity, then expires the order pages, that order's detail and the owner history once. A refusal invalidates nothing, nothing is patched optimistically and no write is replayed.       |
+| Confirmation UX    | Neither move can be submitted without a chosen file; the image is previewed locally through an object URL revoked on replace, removal, cancel, success, owner change and destruction, can be replaced or removed before sending, and is uploaded only on explicit confirm. The picker is `image/jpeg,image/png` with no forced `capture`, so a phone still offers both camera and gallery. |
+| Failure handling   | A server refusal keeps the same dialog, the same observation draft and the same photo for an explicit retry with project-owned copy. `NOT_FOUND` remains a refusal, never proof of absence. No filename, byte, path or object URL is rendered, logged, cached or routed.                                                |
+| Unchanged          | The JSON transition, `ChangeOrderStatusUseCase`, the 30000 ms success-only freshness, the bounded registries, session/SSR fencing and every other repository contract.                                                                                                                                                |
+
+Evidence: transport specs over the real public source method (multipart parts, `datos` JSON, original
+bytes, missing `Content-Type`, byte-cap boundary, unsupported/empty/non-file refusals before HTTP,
+error mapping, identity rejection, cancellation, SSR), store specs for the gate and the one-shot
+invalidation, and page/dialog specs for required-photo blocking, preview revocation, draft
+preservation, confirmed success and the preserved write-`404` behaviour. Technical only: no live
+backend/CORS run, no Railway volume, no cross-profile permission or redaction proof, and no
+Chrome/Edge/Firefox camera, keyboard or responsive acceptance.
+
 ## Staff absences — frontend T3 (S2–S7, S9–S11)
 
 M06/RF07/HU07/P07 context (RNF09/RNF10/RNF12). The frontend now consumes the documented absence

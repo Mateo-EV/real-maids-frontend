@@ -26,10 +26,12 @@ import {
   CreateServiceOrderUseCase,
   ScheduleServiceOrderUseCase
 } from "../../application/use-cases/service-order-write.use-cases"
+import { ChangeOrderStatusWithEvidenceUseCase } from "../../application/use-cases/service-order-status-evidence.use-case"
 import { ReplaceServiceAssignmentsUseCase } from "../../application/use-cases/replace-service-assignments.use-case"
 import { OperationsError, OperationsErrorCode } from "../../domain/errors/operations.error"
 import { ServiceOrderDetail, ServiceOrderSummary } from "../../domain/models/operations-read.models"
 import {
+  ChangeOrderStatusParams,
   CreateServiceOrderParams,
   ServiceOrderQuery,
   ScheduleServiceOrderParams,
@@ -57,6 +59,8 @@ const error = (code: OperationsErrorCode) =>
   new OperationsError(code, "No se pudieron consultar las órdenes de servicio.")
 const failure = <T>(code: OperationsErrorCode): Observable<Result<T, OperationsError>> =>
   defer(() => of(Result.failure(error(code))))
+const statusWriteError = (code: OperationsErrorCode) =>
+  new OperationsError(code, "No se pudo confirmar el cambio de estado de la orden.")
 const positiveId = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2147483647
 const calendar = (value: unknown): value is string => {
@@ -222,6 +226,54 @@ export const ServiceOrdersStore = signalStore(
         )
       })
     }
+    // A status change answers with the order detail, so it keeps its own response identity checks
+    // while sharing the same per-store gate and the same confirmed-success invalidation contract.
+    function detailWrite(
+      id: number,
+      expectedCustomerId: number,
+      request: () => Observable<Result<ServiceOrderDetail, OperationsError>>
+    ): Observable<Result<ServiceOrderDetail, OperationsError>> {
+      const failed = (code: OperationsErrorCode) =>
+        Result.failure<OperationsError>(statusWriteError(code))
+      return defer(() => {
+        if (!scope.check()) return EMPTY
+        if (!positiveId(id) || !positiveId(expectedCustomerId)) return of(failed("INVALID_DATA"))
+        if (store._pendingWrites()) return of(failed("CONFLICT"))
+        const generation = scope.generation()
+        const current = () => scope.check() && generation === scope.generation()
+        patchState(store, { _pendingWrites: store._pendingWrites() + 1 })
+        return defer(request).pipe(
+          take(1),
+          defaultIfEmpty(failed("INVALID_RESPONSE")),
+          map(result =>
+            result.success &&
+            (result.data.order.id !== id || result.data.order.customerId !== expectedCustomerId)
+              ? failed("INVALID_RESPONSE")
+              : result
+          ),
+          catchError((value: unknown) =>
+            of(
+              Result.failure<OperationsError>(
+                value instanceof OperationsError ? value : statusWriteError("UNKNOWN")
+              )
+            )
+          ),
+          tap(result => {
+            if (!result.success || !current()) return
+            pages.markMutated()
+            if (!current()) return
+            details.markMutated(entry => entry.query === id)
+            if (!current()) return
+            injector.get(CustomerHistoryStore).invalidateCustomer(result.data.order.customerId)
+          }),
+          takeUntil(scope.cancelled$),
+          finalize(() => {
+            if (generation === scope.generation())
+              patchState(store, { _pendingWrites: store._pendingWrites() - 1 })
+          })
+        )
+      })
+    }
     return {
       scheduleOrder(id: number, params: ScheduleServiceOrderParams, expectedCustomerId: number) {
         let snapshot: ScheduleServiceOrderParams
@@ -322,6 +374,32 @@ export const ServiceOrdersStore = signalStore(
             })
           )
         })
+      },
+      /**
+       * T3/S2 — the transition that carries the mandatory evidence photo.
+       *
+       * It shares the store's single pending gate and, only after a confirmed current-generation
+       * success naming the expected order and customer, expires the order pages, that order's detail
+       * and its owner history once. Active observations re-read themselves; nothing is patched
+       * optimistically, no write is replayed and a refusal invalidates nothing. The photo is opaque
+       * here: it is forwarded untouched and never inspected, named or retained.
+       */
+      changeOrderStatus(
+        id: number,
+        params: ChangeOrderStatusParams,
+        evidence: File | null,
+        expectedCustomerId: number
+      ): Observable<Result<ServiceOrderDetail, OperationsError>> {
+        // Capture only the documented payload; the photo stays caller-owned and is never read here.
+        let snapshot: ChangeOrderStatusParams
+        try {
+          snapshot = { status: params.status, observation: params.observation }
+        } catch {
+          return defer(() => of(Result.failure(statusWriteError("INVALID_DATA"))))
+        }
+        return detailWrite(id, expectedCustomerId, () =>
+          injector.get(ChangeOrderStatusWithEvidenceUseCase).execute(id, snapshot, evidence)
+        )
       },
       selectOrders(query: ServiceOrderQuery = {}): ServiceOrdersReadEntry<Page> {
         const snapshot = normalize(query)

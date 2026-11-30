@@ -434,3 +434,183 @@ describe("WP11 S1/S2 cold order-status PATCH", () => {
     }
   })
 })
+
+/**
+ * T3/S2 — the documented multipart variant of the same transition: the mandatory photo travels in the
+ * same request as the state change, so a client can never start or complete a service without evidence.
+ * The browser owns the multipart framing (no manual `Content-Type`), the `datos` part is the documented
+ * JSON body with its own content type, and the `foto` part is the chosen image file.
+ */
+describe("T3 order evidence photo on the documented multipart transition", () => {
+  const maxBytes = 5242880
+  const photo = (bytes = 2048, type = "image/jpeg", name = "llegada.jpg") =>
+    new File([new Uint8Array(bytes)], name, { type })
+  const formEntries = (request: { request: { body: unknown } }) => {
+    const body = request.request.body
+    expect(body instanceof FormData).toBe(true)
+    return body as FormData
+  }
+
+  it("sends the transition and the photo as one multipart PATCH the browser can frame", async () => {
+    const s = setup()
+    const chosen = photo()
+    const pending = firstValueFrom(s.source.changeOrderStatus(17, params(), chosen))
+    const request = s.http.expectOne(statusUrl)
+    expect(request.request.method).toBe("PATCH")
+    expect(request.request.transferCache).toBe(false)
+    expect(request.request.params.keys()).toEqual([])
+    // The boundary belongs to the browser: a manual Content-Type would corrupt the framing.
+    expect(request.request.headers.has("Content-Type")).toBe(false)
+    const form = formEntries(request)
+    expect([...form.keys()]).toEqual(["datos", "foto"])
+    const datos = form.get("datos") as Blob
+    expect(datos.type).toBe("application/json")
+    expect(JSON.parse(await datos.text())).toEqual({ estado: "EN_PROCESO", observacion: null })
+    const foto = form.get("foto") as File
+    expect(foto.size).toBe(chosen.size)
+    expect(foto.type).toBe("image/jpeg")
+    expect(await foto.text()).toBe(await chosen.text())
+    s.http.expectNone(() => true)
+    request.flush(detailDto())
+    const result = await pending
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.order.id).toBe(17)
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the documented JSON transition unchanged when no photo is supplied", async () => {
+    const s = setup()
+    // Differential PRESERVE: the legacy non-photo call keeps its exact wire body.
+    const pending = firstValueFrom(s.source.changeOrderStatus(17, params()))
+    const request = s.http.expectOne(statusUrl)
+    expect(request.request.body instanceof FormData).toBe(false)
+    expect(request.request.body).toEqual({ estado: "EN_PROCESO", observacion: null })
+    request.flush(detailDto())
+    expect((await pending).success).toBe(true)
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the observation literal inside the JSON datos part", async () => {
+    const s = setup()
+    const pending = firstValueFrom(
+      s.source.changeOrderStatus(
+        17,
+        { status: "COMPLETADA", observation: "  <b>Done</b>  " },
+        photo()
+      )
+    )
+    const request = s.http.expectOne(statusUrl)
+    const datos = formEntries(request).get("datos") as Blob
+    expect(JSON.parse(await datos.text())).toEqual({
+      estado: "COMPLETADA",
+      observacion: "  <b>Done</b>  "
+    })
+    request.flush(detailDto())
+    await pending
+    s.http.expectNone(() => true)
+  })
+
+  it("accepts a photo of exactly the documented byte cap", async () => {
+    const s = setup()
+    const pending = firstValueFrom(s.source.changeOrderStatus(17, params(), photo(maxBytes)))
+    const request = s.http.expectOne(statusUrl)
+    const form = formEntries(request)
+    expect((form.get("foto") as File).size).toBe(maxBytes)
+    request.flush(detailDto())
+    expect((await pending).success).toBe(true)
+    s.http.expectNone(() => true)
+  })
+
+  it.each([
+    ["an unsupported media type", () => photo(2048, "image/gif", "llegada.gif")],
+    ["a media type the server does not store", () => photo(2048, "application/pdf", "a.pdf")],
+    ["a byte size above the documented cap", () => photo(maxBytes + 1)],
+    ["an empty file", () => photo(0)]
+  ])("refuses %s before any HTTP request", async (_label, build) => {
+    const s = setup()
+    const result = await firstValueFrom(s.source.changeOrderStatus(17, params(), build()))
+    expect(result).toMatchObject({ success: false, error: { code: "INVALID_DATA" } })
+    if (!result.success) expect(result.error.message).not.toMatch(/llegada|foto\/|a\.pdf/)
+    s.http.expectNone(() => true)
+  })
+
+  it("refuses a non-file photo argument without a synchronous exception or HTTP", async () => {
+    const s = setup()
+    const hostile = {
+      get name(): string {
+        throw Error(raw)
+      }
+    } as unknown as File
+    let operation: ReturnType<ServiceOrdersHttpSource["changeOrderStatus"]> | undefined
+    expect(() => {
+      operation = s.source.changeOrderStatus(17, params(), hostile)
+    }).not.toThrow()
+    if (!operation) throw Error("Missing status observable")
+    const result = await firstValueFrom(operation)
+    expect(result).toMatchObject({ success: false, error: { code: "INVALID_DATA" } })
+    if (!result.success) expect(result.error.message).not.toContain(raw)
+    s.http.expectNone(() => true)
+  })
+
+  it.each([
+    [400, "INVALID_DATA", "Para iniciar el servicio adjunte la foto de llegada al lugar"],
+    [403, "FORBIDDEN", "No se pudo cambiar el estado de la orden."],
+    [404, "NOT_FOUND", "No se pudo cambiar el estado de la orden."],
+    [409, "CONFLICT", "No se pudo cambiar el estado de la orden."],
+    [500, "UNAVAILABLE", "No se pudo cambiar el estado de la orden."]
+  ] as const)("maps a multipart HTTP %s to %s", async (status, code, message) => {
+    const s = setup()
+    const pending = firstValueFrom(s.source.changeOrderStatus(17, params(), photo()))
+    s.http
+      .expectOne(statusUrl)
+      .flush(
+        { codigo: status, mensaje: status === 400 ? message : "BODY MESSAGE MUST NOT LEAK" },
+        { status, statusText: "Failure" }
+      )
+    const result = await pending
+    expect(result).toMatchObject({ success: false, error: { code } })
+    if (!result.success) {
+      expect(result.error.message).toBe(message)
+      expect(result.error.message).not.toContain("BODY MESSAGE MUST NOT LEAK")
+    }
+    s.http.expectNone(() => true)
+  })
+
+  it.each([
+    [{ ...detailDto(), orden: { ...orderDto(), idOrden: 18 } }, "INVALID_RESPONSE"],
+    [{ ...detailDto(), orden: { ...orderDto(), idCliente: 9 } }, "INVALID_RESPONSE"],
+    [null, "INVALID_RESPONSE"]
+  ])("rejects malformed multipart detail %j as %s", async (body, code) => {
+    const s = setup()
+    const pending = firstValueFrom(s.source.changeOrderStatus(17, params(), photo()))
+    s.http.expectOne(statusUrl).flush(body)
+    const result = await pending
+    expect(result).toMatchObject({ success: false, error: { code } })
+    s.http.expectNone(() => true)
+  })
+
+  it.each([
+    ["server", true, "https://api.example.test"],
+    ["unconfigured", false, null]
+  ] as const)("dispatches no %s multipart request", async (_label, server, api) => {
+    const s = setup(server, api)
+    const result = await firstValueFrom(s.source.changeOrderStatus(17, params(), photo()))
+    expect(result).toMatchObject({ success: false, error: { code: "UNCONFIGURED" } })
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the photo cancellable with no synthetic completion or replay", () => {
+    const s = setup()
+    const delivered = vi.fn()
+    const subscription = s.source.changeOrderStatus(17, params(), photo()).subscribe(delivered)
+    try {
+      const request = s.http.expectOne(statusUrl)
+      subscription.unsubscribe()
+      expect(request.cancelled).toBe(true)
+      expect(delivered).not.toHaveBeenCalled()
+      s.http.expectNone(() => true)
+    } finally {
+      subscription.unsubscribe()
+    }
+  })
+})

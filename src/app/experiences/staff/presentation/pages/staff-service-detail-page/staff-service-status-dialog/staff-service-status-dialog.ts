@@ -1,4 +1,12 @@
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core"
+import {
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  signal,
+  viewChild
+} from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
@@ -19,11 +27,19 @@ import {
   HlmFieldLegend,
   HlmFieldSet
 } from "@spartan-ng/helm/field"
+import { HlmInput } from "@spartan-ng/helm/input"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
 import { HlmTextarea } from "@spartan-ng/helm/textarea"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
-import { ChangeOrderStatusUseCase } from "@/app/features/operations/application/use-cases/service-order-write.use-cases"
+import { ServiceOrdersStore } from "@/app/features/operations/presentation/state/service-orders.store"
 import { OperationsErrorCode } from "@/app/features/operations/domain/errors/operations.error"
+import {
+  releaseStaffEvidencePreview,
+  staffEvidenceAccept,
+  staffEvidenceCheck,
+  staffEvidenceOversized,
+  staffEvidencePreview
+} from "../staff-service-evidence"
 
 /**
  * The only two moves an assigned collaborator can make, offered by the state the server supplied.
@@ -36,6 +52,8 @@ export type StaffServiceStatusTarget = "EN_PROCESO" | "COMPLETADA"
 /** Captured, non-sensitive context of the verified record; nothing is re-read from the store here. */
 export interface StaffServiceStatusOrder {
   readonly id: number
+  /** The verified owner, used only to fence the response identity of the confirmed write. */
+  readonly customerId: number
   readonly code: string
   readonly propertyName: string
   readonly status: string
@@ -48,7 +66,7 @@ export interface StaffServiceStatusDialogContext {
   owner: DestroyRef
   ownerChanged$: Observable<void>
   current: () => boolean
-  /** Confirmed success: the owner emits one confirmation and forces exactly one fresh read. */
+  /** Confirmed success: the owner emits one confirmation and the store revalidates the record. */
   onChanged: () => void
   /**
    * The write answered 404. That is a refusal, not proof of absence: the owner keeps the verified
@@ -59,6 +77,8 @@ export interface StaffServiceStatusDialogContext {
 }
 
 const maxObservation = 250
+const missingPhoto = "Adjunta la foto de evidencia para confirmar el cambio de estado."
+const oversizedPhoto = "La foto no puede superar los 4096 píxeles por lado. Elige otra imagen."
 
 /**
  * Project-owned copy per failure code. `detail` is the message the transport already validated for
@@ -92,16 +112,25 @@ function statusWriteError(
 }
 
 /**
- * WP11 T4 / S1–S2 — confirmation for the two execution moves of an assigned service.
+ * WP11 T4 / S1–S2 confirmation, extended by T3/S2 with the mandatory evidence photo.
  *
  * The dialog names the service (code and property) and the current → desired state, takes the
- * documented optional observation (250 characters, trimmed, blank becomes `null`) and dispatches
- * only `ChangeOrderStatusUseCase`. It never builds a URL, never retries on its own, never patches
- * the record optimistically and never presents a cancellation as an undo. Pending state blocks a
- * duplicate submit and every user dismissal; a server refusal (400 business rule, 403 not assigned,
- * 409, network) keeps the same confirmation open for an explicit retry with safe, project-owned
- * copy instead of raw backend text. A `404` is a refusal as well: the dialog closes and the owner
- * refreshes the read, because the write does not establish whether the service is still visible.
+ * documented optional observation (250 characters, trimmed, blank becomes `null`) and requires one
+ * JPEG/PNG photo of at most 5 MB and 4096 pixels per side: starting and completing a service are
+ * conditions of the transition, so there is no way to submit without a file. The chosen image is
+ * previewed locally, replaced or removed before sending, and travels as the multipart `foto` part of
+ * the same request — through the root store's write coordination, never as a separate upload.
+ *
+ * Nothing is uploaded before the explicit confirmation, no write is retried automatically, nothing
+ * is patched optimistically and no cancellation is presented as an undo. Pending state blocks a
+ * duplicate submit and every user dismissal; a refusal (missing/invalid evidence, 400 business rule,
+ * 403 not assigned, 409, network) keeps the same confirmation, the same draft and the same photo for
+ * an explicit retry, with project-owned copy instead of raw backend text. A `404` remains a refusal:
+ * the dialog closes and the owner refreshes the read, because the write does not establish whether
+ * the service is still visible.
+ *
+ * The image itself is never rendered as text, logged or persisted: only an object URL preview exists,
+ * revoked on replace, removal, cancel, confirmed success, owner replacement and destruction.
  */
 @Component({
   selector: "app-staff-service-status-dialog",
@@ -122,6 +151,7 @@ function statusWriteError(
     HlmFieldLabel,
     HlmFieldLegend,
     HlmFieldSet,
+    HlmInput,
     HlmSpinner,
     HlmTextarea
   ],
@@ -131,8 +161,17 @@ export class StaffServiceStatusDialog {
   readonly context = injectBrnDialogContext<StaffServiceStatusDialogContext>()
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
-  private readonly changeStatus = inject(ChangeOrderStatusUseCase)
+  private readonly orders = inject(ServiceOrdersStore)
+  private readonly photoInput = viewChild<ElementRef<HTMLInputElement>>("photoInput")
+  readonly accept = staffEvidenceAccept
   readonly error = signal("")
+  readonly evidenceError = signal("")
+  /** The chosen file lives only in memory; it is never persisted or re-read from anywhere. */
+  readonly evidence = signal<File | null>(null)
+  /** Revocable object URL of the local preview, or `null` when this engine cannot build one. */
+  readonly preview = signal<string | null>(null)
+  readonly checking = signal(false)
+  private evidenceGeneration = 0
   readonly model = signal({ observation: "" })
   readonly profile = form(this.model, path => {
     validate(path.observation, ({ value }) =>
@@ -152,10 +191,26 @@ export class StaffServiceStatusDialog {
   )
   /** Local pending gate: a staged submission already blocks every other action of this dialog. */
   readonly pending = computed(() => this.profile().submitting())
+  /** Reading the chosen file locally is not a write, but it must not overlap one either. */
+  readonly busy = computed(() => this.pending() || this.checking())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
     () => this.error.set("La sesión no está disponible. Vuelve a iniciar sesión.")
   )
+
+  constructor() {
+    // An owner/session/route replacement drops the personal image at once, before the overlay closes,
+    // and invalidates any local check still in flight so it cannot acquire a new one afterwards.
+    this.context.ownerChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.dropEvidence())
+    this.destroyRef.onDestroy(() => {
+      this.evidenceGeneration++
+      this.evidence.set(null)
+      this.releasePreview()
+    })
+  }
+
   private current(): boolean {
     return (
       !this.context.owner.destroyed &&
@@ -164,21 +219,76 @@ export class StaffServiceStatusDialog {
       this.dialog.open
     )
   }
+
+  /** Local selection only: no request exists until the user confirms the transition. */
+  async choosePhoto(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null
+    const file = input?.files?.[0] ?? null
+    // Allows re-picking the same file and never keeps a stale FileList around.
+    if (input) input.value = ""
+    // A cancelled picker keeps the current draft instead of clearing it.
+    if (!file) return
+    // Any check still in flight belongs to a previous selection and can no longer decide anything.
+    this.evidenceGeneration++
+    this.checking.set(false)
+    if (this.pending()) return
+    const generation = this.evidenceGeneration
+    this.evidenceError.set("")
+    const checked = staffEvidenceCheck(file)
+    if (!checked.ok) {
+      this.dropEvidence()
+      this.evidenceError.set(checked.message)
+      return
+    }
+    this.checking.set(true)
+    const oversized = await staffEvidenceOversized(file)
+    // A superseded selection owns the state now; a dismissed overlay, a replaced owner or an expired
+    // session must acquire nothing, even while the component is still alive during its close.
+    if (generation !== this.evidenceGeneration) return
+    this.checking.set(false)
+    if (!this.current()) return
+    if (oversized) {
+      this.dropEvidence()
+      this.evidenceError.set(oversizedPhoto)
+      return
+    }
+    this.adoptEvidence(file)
+  }
+
+  /** Explicit removal before sending: the previous preview URL is revoked immediately. */
+  removePhoto(): void {
+    if (this.busy()) return
+    this.evidenceError.set("")
+    this.dropEvidence()
+  }
+
   save(): Promise<boolean> {
-    if (!this.current() || this.pending()) return Promise.resolve(false)
+    if (!this.current() || this.busy()) return Promise.resolve(false)
     this.error.set("")
     return submit(this.profile, async () => {
       const observation = this.model().observation.trim()
       // Never dispatch an out-of-bounds body; the form validation already blocks it.
       if (observation.length > maxObservation || !this.current()) return
+      const photo = this.evidence()
+      if (!photo) {
+        // The photo is a condition of both moves, never an optional attachment.
+        this.evidenceError.set(missingPhoto)
+        this.photoInput()?.nativeElement.focus()
+        return
+      }
       try {
         const result = await firstValueFrom(
-          this.changeStatus
-            .execute(this.context.order.id, {
-              // The desired code travels untouched: the transition stays server-owned.
-              status: this.context.target,
-              observation: observation || null
-            })
+          this.orders
+            .changeOrderStatus(
+              this.context.order.id,
+              {
+                // The desired code travels untouched: the transition stays server-owned.
+                status: this.context.target,
+                observation: observation || null
+              },
+              photo,
+              this.context.order.customerId
+            )
             .pipe(
               takeUntil(this.context.ownerChanged$),
               takeUntil(this.lifecycle.cancelled$),
@@ -192,15 +302,19 @@ export class StaffServiceStatusDialog {
           if (result.error.code === "NOT_FOUND") {
             // A write 404 means the change was refused — the assignment may have changed. It is not
             // proof of absence: the owner keeps the displayed record and refreshes the read.
+            this.dropEvidence()
             this.context.onNotAvailable()
             if (this.current()) this.dialog.close()
             return
           }
+          // The draft, the photo and its preview stay for an explicit retry.
           this.error.set(
             statusWriteError(result.error.code, this.context.target, result.error.message)
           )
           return
         }
+        // Confirmed success alone: the image is no longer needed on screen.
+        this.dropEvidence()
         this.context.onChanged()
         if (this.current()) this.dialog.close()
       } catch {
@@ -208,7 +322,31 @@ export class StaffServiceStatusDialog {
       }
     })
   }
+
   cancel(): void {
-    if (!this.destroyRef.destroyed && !this.pending() && this.dialog.open) this.dialog.close()
+    if (this.destroyRef.destroyed || this.pending() || !this.dialog.open) return
+    // Dismissal stays allowed while the local check runs, and it invalidates that check: the closing
+    // overlay must not acquire a preview, a file or a request after the user walked away.
+    this.dropEvidence()
+    this.dialog.close()
+  }
+
+  private adoptEvidence(file: File): void {
+    this.releasePreview()
+    this.evidence.set(file)
+    this.preview.set(staffEvidencePreview(file))
+  }
+
+  private dropEvidence(): void {
+    this.evidenceGeneration++
+    this.checking.set(false)
+    this.evidence.set(null)
+    this.releasePreview()
+  }
+
+  private releasePreview(): void {
+    const url = this.preview()
+    this.preview.set(null)
+    releaseStaffEvidencePreview(url)
   }
 }

@@ -20,6 +20,56 @@
   <fieldset hlmFieldSet class="min-w-0" [disabled]="pending()">
     <legend hlmFieldLegend class="sr-only">Confirmación del cambio de estado</legend>
     <div hlmField class="gap-1.5">
+      <label hlmFieldLabel for="staff-status-photo">Foto de evidencia (obligatoria)</label>
+      <input
+        hlmInput
+        #photoInput
+        id="staff-status-photo"
+        type="file"
+        accept="image/jpeg,image/png"
+        aria-describedby="staff-status-photo-help staff-status-photo-error"
+        [disabled]="busy()"
+        (change)="choosePhoto($event)"
+      />
+      <p hlmFieldDescription id="staff-status-photo-help">
+        Adjunta una foto del lugar al iniciar y del trabajo terminado al completar. JPEG o PNG,
+        máximo 5 MB y 4096 píxeles por lado. En el teléfono puedes tomarla en el momento o elegirla
+        de la galería: se envía una sola vez, al confirmar.
+      </p>
+      <div id="staff-status-photo-error">
+        @if (evidenceError()) {
+          <hlm-field-error [forceShow]="true">{{ evidenceError() }}</hlm-field-error>
+        }
+      </div>
+      @if (checking()) {
+        <p class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <hlm-spinner aria-label="Revisando la foto elegida" />
+          Revisando la foto…
+        </p>
+      }
+      @if (preview()) {
+        <div class="flex flex-col gap-2">
+          <img
+            data-evidence-preview
+            [src]="preview()"
+            alt="Vista previa de la foto de evidencia"
+            class="max-h-48 w-auto self-start rounded-lg border object-contain"
+          />
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            size="sm"
+            class="self-start"
+            [disabled]="busy()"
+            (click)="removePhoto()"
+          >
+            Quitar foto
+          </button>
+        </div>
+      }
+    </div>
+    <div hlmField class="gap-1.5">
       <label hlmFieldLabel for="staff-status-observation">Observación (opcional)</label>
       <textarea
         hlmTextarea
@@ -45,11 +95,11 @@
     <button hlmBtn type="button" variant="outline" [disabled]="pending()" (click)="cancel()">
       Cancelar
     </button>
-    <button hlmBtn type="submit" [disabled]="pending()" [attr.aria-busy]="pending()">
-      @if (pending()) {
+    <button hlmBtn type="submit" [disabled]="busy()" [attr.aria-busy]="busy()">
+      @if (busy()) {
         <hlm-spinner aria-label="Confirmando el cambio de estado" />
       }
-      {{ pending() ? "Confirmando…" : "Confirmar" }}
+      {{ busy() ? "Confirmando…" : "Confirmar" }}
     </button>
   </hlm-dialog-footer>
 </form>

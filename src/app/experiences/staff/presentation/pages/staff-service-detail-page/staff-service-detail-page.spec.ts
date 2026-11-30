@@ -6,11 +6,12 @@ import { TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { EMPTY } from "rxjs"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { CustomerHistoryStore } from "@/app/features/customers/presentation/state/customer-history.store"
 import { provideOperationsRequestReads } from "@/app/features/operations/operations.providers"
 import { StaffServicesPage } from "../staff-services-page/staff-services-page"
 import { StaffServiceDetailPage } from "./staff-service-detail-page"
@@ -120,6 +121,7 @@ function listPage(pagina: number, tamanio: number, total: number, first = order(
 async function setup(url = "/staff/services/17", options: { server?: boolean } = {}) {
   TestBed.resetTestingModule()
   const session = signal(fieldStaff())
+  const history = { invalidateCustomer: vi.fn() }
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -131,6 +133,8 @@ async function setup(url = "/staff/services/17", options: { server?: boolean } =
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: AuthStore, useValue: { session } },
+      // The root order store invalidates the owner's history after a confirmed write.
+      { provide: CustomerHistoryStore, useValue: history },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => EMPTY } },
       { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" }
     ]
@@ -196,7 +200,8 @@ async function setup(url = "/staff/services/17", options: { server?: boolean } =
     listRequest,
     button,
     link,
-    click
+    click,
+    history
   }
 }
 
@@ -409,6 +414,27 @@ describe("StaffServiceDetailPage status actions", () => {
     confirm!.click()
     await settleDialog(s)
   }
+  /** The evidence photo the two execution moves now require; nothing is uploaded on selection. */
+  const photoFile = (bytes = 4096, type = "image/jpeg", name = "llegada.jpg") =>
+    new File([new Uint8Array(bytes)], name, { type })
+  const photoInput = () => dialogHost()!.querySelector<HTMLInputElement>("#staff-status-photo")!
+  const attachPhoto = async (s: DetailHarness, file = photoFile()) => {
+    const input = photoInput()
+    expect(input, "photo input").not.toBeNull()
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: { 0: file, length: 1, item: (index: number) => (index === 0 ? file : null) }
+    })
+    input.dispatchEvent(new Event("change"))
+    await settleDialog(s)
+    return file
+  }
+  const formBody = (request: { request: { body: unknown } }) => {
+    expect(request.request.body instanceof FormData).toBe(true)
+    return request.request.body as FormData
+  }
+  const datos = async (request: { request: { body: unknown } }) =>
+    JSON.parse(await (formBody(request).get("datos") as Blob).text())
   const loaded = async (status = "PROGRAMADA", statusName = "Programada") => {
     const s = await setup()
     s.detailRequest().flush(detailInState(status, statusName))
@@ -446,6 +472,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("confirms the named service and the current→desired state, then refreshes it exactly once", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     const text = dialogText()
     expect(text).toContain("OS-2026-000017")
     expect(text).toContain("Casa centro")
@@ -461,10 +488,14 @@ describe("StaffServiceDetailPage status actions", () => {
     await fillObservation(s, "  Llegué al domicilio  ")
     await submitDialog(s)
     const patch = statusPatch(s)
-    expect(patch.request.body).toEqual({
+    expect(await datos(patch)).toEqual({
       estado: "EN_PROCESO",
       observacion: "Llegué al domicilio"
     })
+    // The photo travels in the same request, as the documented `foto` part.
+    const sent = formBody(patch).get("foto") as File
+    expect(sent).toBeInstanceOf(File)
+    expect(sent.size).toBe(photoFile().size)
     expect(patch.request.transferCache).toBe(false)
     // No optimistic state and no feedback before the server confirms.
     expect(s.element().textContent).toContain("Programada")
@@ -472,10 +503,12 @@ describe("StaffServiceDetailPage status actions", () => {
 
     patch.flush(detailInState("EN_PROCESO", "En proceso"))
     await settleDialog(s)
-    // One confirmation and exactly one fresh read of that order.
+    // One confirmation and exactly one fresh read of that order, plus its owner's history once.
     expect(s.element().querySelector("[data-detail-confirmation]")?.textContent).toContain(
       "Servicio iniciado"
     )
+    expect(s.history.invalidateCustomer).toHaveBeenCalledTimes(1)
+    expect(s.history.invalidateCustomer).toHaveBeenCalledWith(88)
     s.detailRequest().flush(detailInState("EN_PROCESO", "En proceso"))
     await s.settle()
     expect(s.element().textContent).toContain("En proceso")
@@ -489,6 +522,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("blocks a second submit while the first one is pending", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     const first = statusPatch(s)
     // Pending: the dialog is still open and a repeated click cannot dispatch again.
@@ -512,6 +546,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("never dispatches an observation over 250 characters", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await fillObservation(s, "a".repeat(251))
     await submitDialog(s)
     s.http.expectNone(r => r.method === "PATCH")
@@ -520,12 +555,13 @@ describe("StaffServiceDetailPage status actions", () => {
     // The same dialog still works with a bounded observation.
     await fillObservation(s, "a".repeat(250))
     await submitDialog(s)
-    expect(statusPatch(s).request.body.estado).toBe("EN_PROCESO")
+    expect((await datos(statusPatch(s))).estado).toBe("EN_PROCESO")
   })
 
   it("keeps the dialog and the record usable when the server refuses the change", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).flush(
       { mensaje: "RAW BACKEND RULE TEXT" },
@@ -543,12 +579,16 @@ describe("StaffServiceDetailPage status actions", () => {
     expect(s.element().querySelector("[data-detail-confirmation]")).toBeNull()
     // The failure stays actionable: the same confirmation can be retried explicitly.
     await submitDialog(s)
-    expect(statusPatch(s).request.body.estado).toBe("EN_PROCESO")
+    const retry = statusPatch(s)
+    expect((await datos(retry)).estado).toBe("EN_PROCESO")
+    // The chosen photo survived the refusal: the retry reuses the same draft.
+    expect((formBody(retry).get("foto") as File).size).toBe(photoFile().size)
   })
 
   it("renders the server's business reason for a documented 400 refusal as plain text", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     const business = "No puede iniciar el servicio antes de la fecha programada: 2026-12-15."
     statusPatch(s).flush(
@@ -599,6 +639,7 @@ describe("StaffServiceDetailPage status actions", () => {
   ])("falls back to the safe copy for %s on a 400", async (_label, body) => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).flush(body, { status: 400, statusText: "Bad Request" })
     await settleDialog(s)
@@ -615,6 +656,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("never leaks a business body carried by a 403 refusal", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).flush(
       { codigo: 400, mensaje: "BODY MESSAGE MUST NOT LEAK" },
@@ -635,6 +677,7 @@ describe("StaffServiceDetailPage status actions", () => {
     async (status, statusText, copy) => {
       const s = await loaded()
       await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
       await submitDialog(s)
       statusPatch(s).flush({ mensaje: "RAW BACKEND TEXT" }, { status, statusText })
       await settleDialog(s)
@@ -652,6 +695,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("keeps the dialog and the record usable after a network failure", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).error(new ProgressEvent("error"))
     await settleDialog(s)
@@ -666,6 +710,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("refuses Escape and outside dismissal while the write is pending", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     const patch = statusPatch(s)
     const cdk = getDebugNode(dialogHost()!)!.injector.get(CdkDialogRef)
@@ -688,10 +733,12 @@ describe("StaffServiceDetailPage status actions", () => {
   it("does not open a second confirmation while one is already open", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
-    await s.click(s.button("Iniciar servicio"), "Iniciar servicio")
+    await attachPhoto(s)
     expect(document.querySelectorAll("app-staff-service-status-dialog").length).toBe(1)
     await submitDialog(s)
     statusPatch(s)
+    // While the write is pending the confirmation is still the only overlay, and the page action
+    // cannot stack a second one on top of it.
     await s.click(s.button("Iniciar servicio"), "Iniciar servicio")
     expect(document.querySelectorAll("app-staff-service-status-dialog").length).toBe(1)
     // Neither the second page action nor a repeated confirmation dispatched another write.
@@ -701,20 +748,23 @@ describe("StaffServiceDetailPage status actions", () => {
   it("sends a blank observation as null and the same payload shape for the completed move", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await fillObservation(s, "   ")
     await submitDialog(s)
     const start = statusPatch(s)
-    expect(start.request.body).toEqual({ estado: "EN_PROCESO", observacion: null })
+    expect(await datos(start)).toEqual({ estado: "EN_PROCESO", observacion: null })
     start.flush(detailInState("EN_PROCESO", "En proceso"))
     await settleDialog(s)
     s.detailRequest().flush(detailInState("EN_PROCESO", "En proceso"))
     await s.settle()
 
     await openDialog(s, "Completar servicio")
+
+    await attachPhoto(s)
     await submitDialog(s)
     const complete = statusPatch(s)
-    // The desired code travels untouched and the payload shape is identical.
-    expect(complete.request.body).toEqual({ estado: "COMPLETADA", observacion: null })
+    // The desired code travels untouched and the multipart shape is identical.
+    expect(await datos(complete)).toEqual({ estado: "COMPLETADA", observacion: null })
     complete.flush(detailInState("COMPLETADA", "Completada"))
     await settleDialog(s)
     s.detailRequest().flush(detailInState("COMPLETADA", "Completada"))
@@ -729,6 +779,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("treats a write 404 as a refusal: record kept, safe notice, one forced read, no resend", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).flush(
       { mensaje: "RAW INTERNAL DETAIL" },
@@ -756,6 +807,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("renders the definitive absence only when the forced read itself answers 404", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).flush({}, { status: 404, statusText: "Not Found" })
     await settleDialog(s)
@@ -780,6 +832,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("keeps the record and asks for a refresh when the forced read itself fails transiently", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     statusPatch(s).flush({}, { status: 404, statusText: "Not Found" })
     await settleDialog(s)
@@ -800,6 +853,7 @@ describe("StaffServiceDetailPage status actions", () => {
   it("delivers no late feedback and reads nothing for the old order after a route change", async () => {
     const s = await loaded()
     await openDialog(s, "Iniciar servicio")
+    await attachPhoto(s)
     await submitDialog(s)
     const patch = statusPatch(s)
     await s.navigate("/staff/services/18")
@@ -813,5 +867,261 @@ describe("StaffServiceDetailPage status actions", () => {
     // No forced read of the abandoned order and no write of any kind.
     s.http.expectNone(candidate => candidate.url === `${api}/17`)
     s.http.expectNone(r => r.method === "PATCH")
+  })
+
+  /**
+   * T3/S2 — the evidence photo is a condition of both transitions, so the confirmation owns the
+   * selection, the local preview, the documented limits and the revocation of every object URL it
+   * created. Nothing is uploaded before the explicit confirmation, an unsupported or oversized file
+   * never reaches the network, and no filename is ever rendered.
+   */
+  describe("photo evidence", () => {
+    const created: string[] = []
+    const revoked: string[] = []
+    let counter = 0
+    const objectUrls = URL as unknown as {
+      createObjectURL?: (file: Blob) => string
+      revokeObjectURL?: (url: string) => void
+    }
+    const previewImage = () =>
+      dialogHost()?.querySelector<HTMLImageElement>("img[data-evidence-preview]") ?? null
+
+    beforeEach(() => {
+      counter = 0
+      created.length = 0
+      revoked.length = 0
+      objectUrls.createObjectURL = () => {
+        const url = `blob:staff-evidence-${++counter}`
+        created.push(url)
+        return url
+      }
+      objectUrls.revokeObjectURL = url => revoked.push(url)
+    })
+
+    const globals = globalThis as { createImageBitmap?: unknown }
+    const decodeWith = (implementation: () => Promise<{ width: number; height: number }>) =>
+      Object.defineProperty(globalThis, "createImageBitmap", {
+        configurable: true,
+        writable: true,
+        value: vi.fn(implementation)
+      })
+    const submitButton = () =>
+      dialogHost()!.querySelector<HTMLButtonElement>("button[type=submit]")!
+
+    afterEach(() => {
+      delete objectUrls.createObjectURL
+      delete objectUrls.revokeObjectURL
+      delete globals.createImageBitmap
+    })
+
+    it("blocks both execution moves until a photo is actually selected", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await submitDialog(s)
+      // No photo means no upload and no transition, with the requirement explained inline.
+      s.http.expectNone(() => true)
+      expect(dialogHost()).not.toBeNull()
+      expect(dialogText()).toContain(
+        "Adjunta la foto de evidencia para confirmar el cambio de estado."
+      )
+      expect(dialogHost()!.querySelector("#staff-status-photo-error")?.textContent).toContain(
+        "Adjunta la foto de evidencia"
+      )
+      // A selected photo unlocks that same confirmation; still nothing is uploaded yet.
+      await attachPhoto(s)
+      s.http.expectNone(() => true)
+      await submitDialog(s)
+      statusPatch(s)
+    })
+
+    it("offers an image-only picker that keeps the gallery reachable", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      const input = photoInput()
+      expect(input.getAttribute("type")).toBe("file")
+      expect(input.getAttribute("accept")).toBe("image/jpeg,image/png")
+      // Forcing `capture` would remove the gallery fallback on mobile.
+      expect(input.hasAttribute("capture")).toBe(false)
+      expect(input.getAttribute("aria-describedby")).toMatch(/staff-status-photo-help/)
+    })
+
+    it("refuses an unsupported or oversized file before any dispatch", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s, photoFile(4096, "image/gif", "llegada.gif"))
+      expect(dialogHost()!.querySelector("#staff-status-photo-error")?.textContent).toContain(
+        "La foto debe ser una imagen JPEG o PNG."
+      )
+      // Neither the filename nor the rejected bytes are rendered or uploaded.
+      expect(dialogText()).not.toContain("llegada.gif")
+      expect(previewImage()).toBeNull()
+      await submitDialog(s)
+      s.http.expectNone(() => true)
+
+      await attachPhoto(s, photoFile(5242881))
+      expect(dialogHost()!.querySelector("#staff-status-photo-error")?.textContent).toMatch(
+        /no puede superar los 5 MB/
+      )
+      expect(previewImage()).toBeNull()
+      await submitDialog(s)
+      s.http.expectNone(() => true)
+      expect(created).toEqual([])
+    })
+
+    it("previews the chosen photo, revokes it on replace and on explicit removal", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      expect(previewImage()?.getAttribute("src")).toBe("blob:staff-evidence-1")
+      expect(previewImage()?.getAttribute("alt")).not.toContain("llegada.jpg")
+      await attachPhoto(s)
+      // Replacing the photo revokes the URL it replaced, never leaks it.
+      expect(revoked).toEqual(["blob:staff-evidence-1"])
+      expect(previewImage()?.getAttribute("src")).toBe("blob:staff-evidence-2")
+      await s.click(dialogButton("Quitar foto"), "Quitar foto")
+      await settleDialog(s)
+      expect(revoked).toEqual(["blob:staff-evidence-1", "blob:staff-evidence-2"])
+      expect(previewImage()).toBeNull()
+      // Without a photo the confirmation is blocked again.
+      await submitDialog(s)
+      s.http.expectNone(() => true)
+    })
+
+    it("refuses an image whose sides exceed the documented pixel cap", async () => {
+      decodeWith(async () => ({ width: 5000, height: 100 }))
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      expect(dialogHost()!.querySelector("#staff-status-photo-error")?.textContent).toMatch(
+        /4096 píxeles por lado/
+      )
+      expect(created).toEqual([])
+      expect(previewImage()).toBeNull()
+      await submitDialog(s)
+      s.http.expectNone(() => true)
+    })
+
+    it("never latches the local check when the selection is replaced", async () => {
+      let release: (() => void) | undefined
+      const pendingDecode = new Promise<{ width: number; height: number }>(resolve => {
+        release = () => resolve({ width: 100, height: 100 })
+      })
+      decodeWith(() => pendingDecode)
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      // A check is in flight: the confirmation cannot be submitted meanwhile.
+      await attachPhoto(s)
+      expect(submitButton().disabled).toBe(true)
+      // A second, invalid selection supersedes it instead of leaving the gate latched.
+      await attachPhoto(s, photoFile(4096, "image/gif", "llegada.gif"))
+      expect(submitButton().disabled).toBe(false)
+      expect(dialogHost()!.querySelector("#staff-status-photo-error")?.textContent).toContain(
+        "La foto debe ser una imagen JPEG o PNG."
+      )
+      release?.()
+      await settleDialog(s)
+      // The stale check never adopted the superseded file.
+      expect(dialogText()).not.toContain("Revisando la foto")
+      await submitDialog(s)
+      s.http.expectNone(() => true)
+    })
+
+    it("acquires nothing when the confirmation is cancelled while the photo is being checked", async () => {
+      let release: (() => void) | undefined
+      decodeWith(
+        () =>
+          new Promise<{ width: number; height: number }>(resolve => {
+            release = () => resolve({ width: 100, height: 100 })
+          })
+      )
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      // The local check is not a write: it must not block the dismissal the dialog allows.
+      expect(submitButton().disabled).toBe(true)
+      expect(dialogButton("Cancelar")!.disabled).toBe(false)
+      dialogButton("Cancelar")!.click()
+      // Closing window: the overlay is still alive, so a stale callback could still acquire state.
+      expect(release).toBeDefined()
+      expect(dialogHost()).not.toBeNull()
+      release!()
+      await settleDialog(s)
+      expect(dialogHost()).toBeNull()
+      // No object URL was created after the dismissal, so none had to be revoked either.
+      expect(created).toEqual([])
+      expect(revoked).toEqual([])
+      s.http.expectNone(() => true)
+    })
+
+    it("acquires nothing when the owner replaces the confirmation while the photo is being checked", async () => {
+      let release: (() => void) | undefined
+      decodeWith(
+        () =>
+          new Promise<{ width: number; height: number }>(resolve => {
+            release = () => resolve({ width: 100, height: 100 })
+          })
+      )
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      // Navigation runs the owner's replacement synchronously; the overlay is still closing here.
+      await s.router.navigateByUrl("/staff/services/18")
+      expect(release).toBeDefined()
+      // The overlay is still closing: the awaited check can still resume inside this window.
+      expect(dialogHost()).not.toBeNull()
+      release!()
+      await new Promise(resolve => setTimeout(resolve))
+      // The replaced owner acquired no preview, even before the overlay was torn down.
+      expect(created).toEqual([])
+      await s.settle()
+      s.detailRequest(18).flush(detail(18))
+      await s.settle()
+      expect(dialogHost()).toBeNull()
+      expect(created).toEqual([])
+      expect(revoked).toEqual([])
+      s.http.expectNone(r => r.method === "PATCH")
+    })
+
+    it("revokes the preview when the confirmation is cancelled", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      await s.click(dialogButton("Cancelar"), "Cancelar")
+      await settleDialog(s)
+      expect(dialogHost()).toBeNull()
+      expect(revoked).toEqual(["blob:staff-evidence-1"])
+      s.http.expectNone(() => true)
+    })
+
+    it("revokes the preview when the confirmed transition closes the confirmation", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      await submitDialog(s)
+      const patch = statusPatch(s)
+      // Still pending: the draft and its preview stay on screen.
+      expect(previewImage()).not.toBeNull()
+      expect(revoked).toEqual([])
+      patch.flush(detailInState("EN_PROCESO", "En proceso"))
+      await settleDialog(s)
+      expect(dialogHost()).toBeNull()
+      expect(revoked).toEqual(["blob:staff-evidence-1"])
+      s.detailRequest().flush(detailInState("EN_PROCESO", "En proceso"))
+      await s.settle()
+      expect(s.element().textContent).toContain("En proceso")
+      s.http.expectNone(() => true)
+    })
+
+    it("revokes the preview when the owner route replaces the confirmation", async () => {
+      const s = await loaded()
+      await openDialog(s, "Iniciar servicio")
+      await attachPhoto(s)
+      await s.navigate("/staff/services/18")
+      expect(dialogHost()).toBeNull()
+      expect(revoked).toEqual(["blob:staff-evidence-1"])
+      s.detailRequest(18).flush(detail(18))
+      await s.settle()
+      s.http.expectNone(() => true)
+    })
   })
 })

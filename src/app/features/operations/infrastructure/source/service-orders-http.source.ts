@@ -28,6 +28,8 @@ import { assignmentsBody, captureAssignments } from "./service-orders-assignment
 import {
   changeOrderStatusBody,
   changedOrderDetail,
+  evidencePhoto,
+  multipartStatusBody,
   orderStatusRefusalMessage
 } from "./service-orders-status.validation"
 
@@ -127,7 +129,8 @@ export class ServiceOrdersHttpSource {
 
   changeOrderStatus(
     id: number,
-    params: ChangeOrderStatusParams
+    params: ChangeOrderStatusParams,
+    evidence: File | null = null
   ): Observable<Result<ServiceOrderDetail, OperationsError>> {
     let snapshot: unknown = null
     try {
@@ -136,6 +139,9 @@ export class ServiceOrdersHttpSource {
     } catch {
       snapshot = null
     }
+    // Captured once, before the request exists: a later replacement of the chosen file cannot alter
+    // an already dispatched upload.
+    const photo = evidence
     // A 400 answers with the documented uniform body whose `mensaje` is the business reason (for
     // example "not before the programmed date"). Only this write surfaces it, it is captured per
     // subscription, and every other status keeps the source's own copy untouched.
@@ -145,8 +151,11 @@ export class ServiceOrdersHttpSource {
         if (!positiveId(id))
           throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
         const body = changeOrderStatusBody(snapshot)
+        // The documented multipart variant is chosen by the presence of the evidence photo: the two
+        // photo-required destinations cannot be reached through the JSON body.
+        const payload = photo == null ? body : multipartStatusBody(body, evidencePhoto(photo))
         return this.http
-          .patch<unknown>(`${this.url}/${id}/estado`, body, {
+          .patch<unknown>(`${this.url}/${id}/estado`, payload, {
             transferCache: false,
             // Same 404-aware context as the detail GET: an out-of-scope order stays NOT_FOUND.
             context: apiConflictContext()

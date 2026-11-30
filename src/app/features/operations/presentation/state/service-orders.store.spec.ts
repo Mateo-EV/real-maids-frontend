@@ -10,17 +10,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { CustomerHistoryStore } from "@/app/features/customers/presentation/state/customer-history.store"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
 import { Result } from "@/app/shared/utils/result"
 import {
   GetServiceOrderByIdUseCase,
   ListServiceOrdersUseCase
 } from "../../application/use-cases/service-order-read.use-cases"
+import { ChangeOrderStatusWithEvidenceUseCase } from "../../application/use-cases/service-order-status-evidence.use-case"
 import { OperationsError } from "../../domain/errors/operations.error"
 import { ServiceOrderDetail, ServiceOrderSummary } from "../../domain/models/operations-read.models"
-import { ServiceOrderQuery } from "../../domain/params/operations.params"
+import { ChangeOrderStatusParams, ServiceOrderQuery } from "../../domain/params/operations.params"
 import { ServiceOrdersStore } from "./service-orders.store"
-import { ControlledOrderReads, orderDetail, orderPage } from "./service-orders.store.testing"
+import {
+  ControlledOrderReads,
+  ControlledOrderStatusWrites,
+  orderDetail,
+  orderPage
+} from "./service-orders.store.testing"
 
 type Page = PaginationResponse<ServiceOrderSummary>
 type ReadResult = Result<Page | ServiceOrderDetail, OperationsError>
@@ -35,6 +42,8 @@ describe("ServiceOrdersStore root consumer-owned order reads", () => {
   let store: InstanceType<typeof ServiceOrdersStore>
   let lists: ControlledOrderReads<ServiceOrderQuery, Page>
   let details: ControlledOrderReads<number, ServiceOrderDetail>
+  let statusWrites: ControlledOrderStatusWrites
+  let customerHistory: { invalidateCustomer: ReturnType<typeof vi.fn> }
   let session: BehaviorSubject<AuthSession | null>
   let subscriptions: Subscription[]
   let authFactory: ReturnType<typeof vi.fn>
@@ -44,6 +53,8 @@ describe("ServiceOrdersStore root consumer-owned order reads", () => {
     subscriptions = []
     lists = new ControlledOrderReads()
     details = new ControlledOrderReads()
+    statusWrites = new ControlledOrderStatusWrites()
+    customerHistory = { invalidateCustomer: vi.fn() }
     session = new BehaviorSubject<AuthSession | null>(caller())
     authFactory = vi.fn(() => ({ session: () => session.value }))
     sessionFactory = vi.fn(() => ({ execute: () => session.asObservable() }))
@@ -53,7 +64,9 @@ describe("ServiceOrdersStore root consumer-owned order reads", () => {
         { provide: AuthStore, useFactory: authFactory },
         { provide: ObserveAuthSessionUseCase, useFactory: sessionFactory },
         { provide: ListServiceOrdersUseCase, useValue: lists },
-        { provide: GetServiceOrderByIdUseCase, useValue: details }
+        { provide: GetServiceOrderByIdUseCase, useValue: details },
+        { provide: ChangeOrderStatusWithEvidenceUseCase, useValue: statusWrites },
+        { provide: CustomerHistoryStore, useValue: customerHistory }
       ]
     })
   })
@@ -563,5 +576,129 @@ describe("ServiceOrdersStore root consumer-owned order reads", () => {
         }
       }
     )
+  })
+
+  // T3/S2: the mandatory photo travels inside the same confirmed transition, so this action keeps
+  // the store's single pending gate and its invalidation contract instead of opening a second
+  // upload path, a second cache or an optimistic state.
+  describe("T3 order evidence status write coordination", () => {
+    const photo = () => new File([new Uint8Array(8)], "llegada.jpg", { type: "image/jpeg" })
+    const payload = (): ChangeOrderStatusParams => ({ status: "EN_PROCESO", observation: null })
+    const write = (id = 17, customerId = 8, evidence: File | null = photo()) =>
+      store.changeOrderStatus(id, payload(), evidence, customerId)
+
+    it("forwards the documented payload and the chosen photo through one pending gate", () => {
+      setup()
+      const evidence = photo()
+      track(write(17, 8, evidence))
+      expect(statusWrites.calls).toHaveLength(1)
+      expect(statusWrites.latest().id).toBe(17)
+      expect(statusWrites.latest().params).toEqual({ status: "EN_PROCESO", observation: null })
+      expect(statusWrites.latest().evidence).toBe(evidence)
+      expect(store.writing()).toBe(true)
+      // A concurrent write is refused before dispatch: one gate per order store.
+      let refused: ReadResult | undefined
+      track(write(), value => (refused = value))
+      expect(statusWrites.calls).toHaveLength(1)
+      expect(refused).toMatchObject({ success: false, error: { code: "CONFLICT" } })
+      statusWrites.latest().succeed(orderDetail(17))
+      expect(store.writing()).toBe(false)
+    })
+
+    it("refuses malformed identity or a throwing payload before any dispatch", () => {
+      setup()
+      let invalidId: ReadResult | undefined
+      track(write(0), value => (invalidId = value))
+      expect(invalidId).toMatchObject({ success: false, error: { code: "INVALID_DATA" } })
+      let invalidOwner: ReadResult | undefined
+      track(write(17, 0), value => (invalidOwner = value))
+      expect(invalidOwner).toMatchObject({ success: false, error: { code: "INVALID_DATA" } })
+      const hostile = {
+        get status(): string {
+          throw new Error("hostile payload")
+        },
+        observation: null
+      } as unknown as ChangeOrderStatusParams
+      let refused: ReadResult | undefined
+      expect(() =>
+        track(store.changeOrderStatus(17, hostile, null, 8), value => (refused = value))
+      ).not.toThrow()
+      expect(refused).toMatchObject({ success: false, error: { code: "INVALID_DATA" } })
+      expect(statusWrites.calls).toHaveLength(0)
+      expect(store.writing()).toBe(false)
+    })
+
+    it("invalidates the observed order and its pages exactly once on confirmed success", () => {
+      setup()
+      track(observe("detail", 17))
+      succeed("detail", 17)
+      track(observe("list", 17))
+      succeed("list", 17)
+      expect(details.calls).toHaveLength(1)
+      expect(lists.calls).toHaveLength(1)
+      track(write())
+      statusWrites.latest().succeed(orderDetail(17))
+      // One lazy refresh flight per affected key; the verified result stays until it settles.
+      expect(details.calls).toHaveLength(2)
+      expect(lists.calls).toHaveLength(2)
+      expect(store.selectOrder(17).result?.order.id).toBe(17)
+      details.latest().succeed(orderDetail(17))
+      lists.latest().succeed(orderPage([17]))
+      expect(store.selectOrder(17).result?.order.id).toBe(17)
+      // The owner's history is invalidated once, from the confirmed response identity.
+      expect(customerHistory.invalidateCustomer).toHaveBeenCalledTimes(1)
+      expect(customerHistory.invalidateCustomer).toHaveBeenCalledWith(8)
+      expect(store.writing()).toBe(false)
+    })
+
+    it("rejects a response for another order or customer without invalidating anything", () => {
+      setup()
+      track(observe("detail", 17))
+      succeed("detail", 17)
+      let wrongOrder: ReadResult | undefined
+      track(write(), value => (wrongOrder = value))
+      statusWrites.latest().succeed(orderDetail(18))
+      expect(wrongOrder).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } })
+      let wrongCustomer: ReadResult | undefined
+      track(write(17, 9), value => (wrongCustomer = value))
+      statusWrites.latest().succeed(orderDetail(17))
+      expect(wrongCustomer).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } })
+      expect(details.calls).toHaveLength(1)
+      expect(lists.calls).toHaveLength(0)
+    })
+
+    it("passes a server refusal through unchanged and invalidates nothing", () => {
+      setup()
+      track(observe("detail", 17))
+      succeed("detail", 17)
+      let refused: ReadResult | undefined
+      track(write(), value => (refused = value))
+      statusWrites.latest().fail("NOT_FOUND")
+      expect(refused).toMatchObject({ success: false, error: { code: "NOT_FOUND" } })
+      if (refused && !refused.success)
+        expect(refused.error.message).toBe("Safe order write failure.")
+      expect(details.calls).toHaveLength(1)
+      expect(lists.calls).toHaveLength(0)
+      expect(store.writing()).toBe(false)
+    })
+
+    it("cancels the in-flight write and clears the gate on session replacement", () => {
+      setup()
+      track(write())
+      expect(store.writing()).toBe(true)
+      session.next(null)
+      expect(statusWrites.latest().cancelled).toBe(true)
+      expect(store.writing()).toBe(false)
+    })
+
+    it("dispatches no write on the server platform", () => {
+      TestBed.overrideProvider(PLATFORM_ID, { useValue: "server" })
+      setup()
+      const delivered = vi.fn()
+      track(write(), delivered)
+      expect(statusWrites.calls).toHaveLength(0)
+      expect(delivered).not.toHaveBeenCalled()
+      expect(store.writing()).toBe(false)
+    })
   })
 })

@@ -3,6 +3,7 @@ import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
 import { Result } from "@/app/shared/utils/result"
 import { OperationsError, OperationsErrorCode } from "../../domain/errors/operations.error"
 import { ServiceOrderDetail, ServiceOrderSummary } from "../../domain/models/operations-read.models"
+import { ChangeOrderStatusParams } from "../../domain/params/operations.params"
 
 /** A controlled public use-case response, including observable teardown evidence. */
 export class OrderReadCall<K, T> {
@@ -113,3 +114,64 @@ export const orderPage = (
   offset,
   limit
 })
+
+/** One controlled status write, including the photo the caller chose and teardown evidence. */
+export class OrderStatusWriteCall {
+  cancelled = false
+  settled = false
+
+  constructor(
+    readonly id: number,
+    readonly params: ChangeOrderStatusParams,
+    readonly evidence: File | null,
+    private readonly subscriber: Subscriber<Result<ServiceOrderDetail, OperationsError>>
+  ) {}
+
+  succeed(value: ServiceOrderDetail) {
+    this.settled = true
+    this.subscriber.next(Result.success(value))
+    this.subscriber.complete()
+  }
+
+  fail(code: OperationsErrorCode = "NOT_FOUND") {
+    this.settled = true
+    this.subscriber.next(Result.failure(new OperationsError(code, "Safe order write failure.")))
+    this.subscriber.complete()
+  }
+
+  throwError(value: unknown) {
+    this.settled = true
+    this.subscriber.error(value)
+  }
+
+  /** Settles cancelled by the caller before delivery, with no result. */
+  completeEmpty() {
+    this.settled = true
+    this.subscriber.complete()
+  }
+}
+
+/** Calls are recorded on subscription, never by inspecting production state. */
+export class ControlledOrderStatusWrites {
+  readonly calls: OrderStatusWriteCall[] = []
+
+  execute(
+    id: number,
+    params: ChangeOrderStatusParams,
+    evidence: File | null
+  ): Observable<Result<ServiceOrderDetail, OperationsError>> {
+    return new Observable(subscriber => {
+      const call = new OrderStatusWriteCall(id, params, evidence, subscriber)
+      this.calls.push(call)
+      return () => {
+        if (!call.settled) call.cancelled = true
+      }
+    })
+  }
+
+  latest(): OrderStatusWriteCall {
+    const call = this.calls.at(-1)
+    if (!call) throw new Error("Expected a subscribed order status write.")
+    return call
+  }
+}

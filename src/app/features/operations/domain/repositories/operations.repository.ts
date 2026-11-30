@@ -71,7 +71,8 @@ export interface OperationsRepository {
   ): Observable<Result<ServiceOrderDetail, OperationsError>>
   changeOrderStatus(
     id: number,
-    params: ChangeOrderStatusParams
+    params: ChangeOrderStatusParams,
+    evidence?: File | null
   ): Observable<Result<ServiceOrderDetail, OperationsError>>
   scheduleOrder(
     id: number,

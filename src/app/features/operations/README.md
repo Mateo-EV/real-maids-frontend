@@ -279,3 +279,35 @@ Both list tabs own a shared [`CatalogFilters`](../../shared/components/catalog-f
 - `Crear solicitud` now matches `Crear cliente`/`Crear prospecto`: projected into the filter row as `catalog-action-with-plus`, `size="sm"`, plus icon.
 
 `CatalogFilters` gained optional `dates`/`dateChange` and an optional search block that renders only when `searchInputId` is supplied, so a list whose contract has no text search shows no dead input; its customers/leads consumers keep their previous behavior.
+
+## T3 order photo evidence — the multipart transition
+
+M05/RF05–RF06/HU05–HU06/P06 with M05/RF10/HU10/P09 context (RNF09/RNF10/RNF12). Starting and
+completing a service require one photo each, and the photo is a condition of the transition, not an
+optional attachment a separate upload precedes. The staff confirmation therefore uses the documented
+multipart variant of the same resource; the JSON variant stays for any caller without evidence.
+
+| Piece                            | Decision                                                                                                                                                                                                                                                                                                            |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PATCH /api/ordenes/{id}/estado` | Same URL, same method, same `apiConflictContext`. With a photo the body is `multipart/form-data`; without one it is the unchanged JSON `{ estado, observacion }`.                                                                                                                                                   |
+| `datos` part                     | A `Blob` with its own `application/json` content type, carrying exactly the documented `{ estado, observacion }` the JSON body carries.                                                                                                                                                                             |
+| `foto` part                      | The chosen browser `File`, forwarded untouched. A plain blob would not bind as `MultipartFile` server-side, so the part keeps its name even though nothing in this app renders or logs it.                                                                                                                          |
+| Framing                          | No `Content-Type` is ever set by hand: the browser owns the boundary, and Angular's own detection returns `null` for `FormData`. `transferCache` stays `false`; the global origin/auth interceptor is untouched.                                                                                                    |
+| Wire preconditions               | `evidencePhoto()` refuses a non-file, an empty file, a type other than `image/jpeg`/`image/png` and anything above the documented 5 MB cap before the request exists, as `INVALID_DATA`. The server still verifies the real magic bytes, re-encodes the image and enforces 4096 px per side.                        |
+| Write coordination               | `ServiceOrdersStore.changeOrderStatus(id, params, evidence, expectedCustomerId)` shares the store's single pending gate and, only on a confirmed current-generation success naming that order and customer, expires the order pages, that order's detail and the owner history once. A refusal invalidates nothing. |
+| Responses                        | The multipart answer is the same order-detail envelope, decoded with the same guards as the `GET`, so identity, `INVALID_RESPONSE` and the documented 400 business sentence behave exactly as in the JSON variant. `NOT_FOUND` is still a refusal, never proof of absence.                                          |
+
+`ChangeOrderStatusWithEvidenceUseCase` is the stateless application action
+([service-order-status-evidence.use-case.ts](application/use-cases/service-order-status-evidence.use-case.ts));
+`ChangeOrderStatusUseCase` and the JSON transport remain for callers without evidence. No store,
+cache, TTL, storage or upload endpoint was added, and nothing about the image (bytes, path,
+filename, object URL) enters state, a toast, a log, a cache key or a route.
+
+Evidence: [service-orders-status-http.spec.ts](infrastructure/source/service-orders-status-http.spec.ts)
+drives the real public source method through `HttpTestingController` for the multipart shape (parts,
+`datos` JSON, bytes, missing `Content-Type`), the byte-cap boundary, unsupported/empty/non-file
+refusals before HTTP, error mapping, response identity, cancellation and SSR;
+[service-orders.store.spec.ts](presentation/state/service-orders.store.spec.ts) covers the gate,
+identity rejection, one-shot invalidation and the unchanged refusal passthrough. Live backend,
+Railway volume, CORS, cross-profile permission/redaction and browser camera/keyboard acceptance
+remain unverified.

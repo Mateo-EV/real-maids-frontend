@@ -57,12 +57,15 @@ interface StatusAction {
  * WP11 T4 / S1–S2 adds the caller's own execution moves: `PROGRAMADA` offers «Iniciar servicio»
  * (`EN_PROCESO`) and `EN_PROCESO` offers «Completar servicio» (`COMPLETADA`). Those are the two
  * documented moves of an assigned collaborator, offered by the supplied state — not an inferred ACL
- * and not a client transition table. The PATCH goes through the existing stateless
- * `ChangeOrderStatusUseCase`; no URL is built here, nothing is retried automatically, and nothing is
- * patched optimistically. A refusal stays visible and actionable. Only a confirmed success emits one
- * confirmation and forces exactly one fresh read of that order. A `404` on the write is a refusal
- * too, never proof of absence: the verified record stays on screen with a notice that asks for a
- * refresh, and the resulting GET — the authority on visibility — forces exactly one read.
+ * and not a client transition table. T3/S2 makes both of them require one evidence photo, so the
+ * confirmation collects it and the write goes through the root `ServiceOrdersStore` write
+ * coordination (one pending gate, response identity, confirmed-success invalidation) using the
+ * documented multipart transition; no URL is built here, nothing is retried automatically and
+ * nothing is patched optimistically. A refusal stays visible and actionable. A confirmed success
+ * emits one confirmation and expires that order's cached detail, whose observation already mounted
+ * here re-reads it exactly once. A `404` on the write is a refusal too, never proof of absence: the
+ * verified record stays on screen with a notice that asks for a refresh, and the resulting GET — the
+ * authority on visibility — forces exactly one read.
  *
  * Helm dependencies are declared by name, never as a spread of an imported `*Imports` constant: the
  * dev server re-applies this metadata through `ɵɵnamespaces` and resolves those entries by index.
@@ -303,6 +306,8 @@ export class StaffServiceDetailPage {
     const context: StaffServiceStatusDialogContext = {
       order: {
         id: order.id,
+        // Verified owner identity, used only to fence the response of the confirmed write.
+        customerId: order.customerId,
         code: order.code,
         propertyName: order.propertyName,
         status: order.status,
@@ -317,8 +322,8 @@ export class StaffServiceDetailPage {
         this.confirmation.set(
           action.target === "EN_PROCESO" ? "Servicio iniciado." : "Servicio completado."
         )
-        // Confirmed success alone: exactly one forced read of that order, no page reload.
-        this.load(id, true)
+        // Confirmed success alone: the root store already expired this order's detail, whose active
+        // observation re-reads itself exactly once. A forced read here would duplicate that GET.
       },
       onNotAvailable: () => {
         if (!current()) return
