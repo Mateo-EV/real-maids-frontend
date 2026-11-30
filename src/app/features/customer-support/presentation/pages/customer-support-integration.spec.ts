@@ -140,7 +140,8 @@ describe("AdminSidebar Soporte navigation", () => {
       "RRHH",
       "Operaciones",
       "Soporte",
-      "Reportes"
+      "Reportes",
+      "QuickBooks"
     ])
     for (const [path, label] of [
       ["/admin/customers", "CRM"],
@@ -166,7 +167,7 @@ describe("AdminSidebar Soporte navigation", () => {
     expect(administration.querySelectorAll("a")).toHaveLength(1)
     expect(administration.querySelector("a")?.textContent?.trim()).toBe("IAM")
     // Exactly one added destination: four pre-existing anchors plus Soporte.
-    expect(element.querySelectorAll("nav a")).toHaveLength(7)
+    expect(element.querySelectorAll("nav a")).toHaveLength(8)
     const router = TestBed.inject(Router)
     const current = () => element.querySelectorAll('[aria-current="page"]')
     for (const url of ["/admin/support"]) {

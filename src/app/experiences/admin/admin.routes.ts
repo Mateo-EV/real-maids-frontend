@@ -62,6 +62,14 @@ export const ADMIN_ROUTES: Routes = [
           import("../../features/reports-settings/reports-settings.routes").then(
             routes => routes.REPORTS_SETTINGS_ROUTES
           )
+      },
+      {
+        // QuickBooks: its own guarded lazy group, whose route installs the feature composition.
+        path: "quickbooks",
+        loadChildren: () =>
+          import("../../features/quickbooks/presentation/quickbooks.routes").then(
+            routes => routes.QUICKBOOKS_ROUTES
+          )
       }
     ]
   }

@@ -10,7 +10,8 @@ import {
   lucideCalendarDays,
   lucideLifeBuoy,
   lucideChartColumn,
-  lucideShieldCheck
+  lucideShieldCheck,
+  lucideCalculator
 } from "@ng-icons/lucide"
 import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
 
@@ -27,7 +28,8 @@ import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
       lucideCalendarDays,
       lucideLifeBuoy,
       lucideChartColumn,
-      lucideShieldCheck
+      lucideShieldCheck,
+      lucideCalculator
     })
   ],
   host: { class: "contents" },
@@ -139,6 +141,21 @@ import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
                       <span>{{ module.label }}</span>
                       <span class="active-dot" aria-hidden="true"></span>
                     </a>
+                  } @else if (module.label === "QuickBooks") {
+                    <a
+                      hlmSidebarMenuButton
+                      class="module-button"
+                      routerLink="/admin/quickbooks"
+                      routerLinkActive
+                      #quickbooks="routerLinkActive"
+                      [isActive]="quickbooks.isActive"
+                      ariaCurrentWhenActive="page"
+                      [closeMobileSidebarOnClick]="true"
+                    >
+                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
+                      <span>{{ module.label }}</span>
+                      <span class="active-dot" aria-hidden="true"></span>
+                    </a>
                   } @else {
                     <button hlmSidebarMenuButton type="button" disabled class="module-button">
                       <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
@@ -189,7 +206,8 @@ export class AdminSidebar {
     { label: "RRHH", icon: "lucideUsersRound" },
     { label: "Operaciones", icon: "lucideFileText" },
     { label: "Soporte", icon: "lucideLifeBuoy" },
-    { label: "Reportes", icon: "lucideChartColumn" }
+    { label: "Reportes", icon: "lucideChartColumn" },
+    { label: "QuickBooks", icon: "lucideCalculator" }
     // { label: "Cotizaciones", icon: "lucideFileText" },
     // { label: "Programaciones", icon: "lucideCalendarDays" }
   ]

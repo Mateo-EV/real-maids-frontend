@@ -1,5 +1,6 @@
-import { Component, signal } from "@angular/core"
+import { Component, inject, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
+import { By } from "@angular/platform-browser"
 import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { firstValueFrom, of, Subject, BehaviorSubject } from "rxjs"
@@ -24,6 +25,11 @@ import { UserSessionRepositoryImpl } from "@/app/features/users/infrastructure/r
 import { AUDIT_LOG_REPOSITORY } from "@/app/features/users/domain/repositories/audit-log.repository"
 import { AuditLogRepositoryImpl } from "@/app/features/users/infrastructure/repositories/audit-log.repository-impl"
 import { ADMIN_ROUTES } from "./admin.routes"
+import { authGuard } from "@/app/features/auth/presentation/guards/auth.guard"
+import { QUICKBOOKS_ROUTES } from "@/app/features/quickbooks/presentation/quickbooks.routes"
+import { QuickbooksMemorySource } from "@/app/features/quickbooks/infrastructure/source/quickbooks-memory.source"
+import { QuickbooksConnectionPage } from "@/app/features/quickbooks/presentation/pages/quickbooks-connection-page/quickbooks-connection-page"
+import { connectedStatus } from "@/app/features/quickbooks/infrastructure/source/quickbooks-memory.seed"
 import { ListCustomersUseCase } from "@/app/features/customers/application/use-cases/list-customers.use-case"
 import { UserStore } from "@/app/features/users/presentation/state/user.store"
 import { ListLeadsUseCase } from "@/app/features/customers/application/use-cases/acquisition.use-cases"
@@ -585,7 +591,7 @@ describe("Admin users navigation", () => {
     expect(leads).toHaveBeenCalledExactlyOnceWith({ offset: 0, limit: 20 })
     const sidebar = element.querySelector("app-admin-sidebar")!
     expect(sidebar.querySelector('a[href="/admin/customers"]')?.textContent?.trim()).toBe("CRM")
-    expect(sidebar.querySelectorAll("a")).toHaveLength(7)
+    expect(sidebar.querySelectorAll("a")).toHaveLength(8)
     expect(sidebar.querySelector('a[href="/admin/operations"]')?.textContent?.trim()).toBe(
       "Operaciones"
     )
@@ -684,7 +690,7 @@ describe("Admin users navigation", () => {
     const administration = nav.querySelector('[role="group"][aria-label="Administración"]')!
     expect(general).not.toBeNull()
     expect(administration).not.toBeNull()
-    expect(general.querySelectorAll("a")).toHaveLength(6)
+    expect(general.querySelectorAll("a")).toHaveLength(7)
     expect(general.querySelector('a[href="/admin/operations"]')?.textContent?.trim()).toBe(
       "Operaciones"
     )
@@ -692,7 +698,7 @@ describe("Admin users navigation", () => {
     expect(crm.textContent?.trim()).toBe("CRM")
     expect(crm.querySelector('ng-icon[aria-hidden="true"]')).not.toBeNull()
     expect(administration.querySelectorAll("button")).toHaveLength(0)
-    expect(nav.querySelectorAll("a")).toHaveLength(7)
+    expect(nav.querySelectorAll("a")).toHaveLength(8)
     const iam = administration.querySelector("a")!
     expect(iam.textContent?.trim()).toBe("IAM")
     expect(iam.getAttribute("aria-current")).toBe("page")
@@ -755,5 +761,133 @@ describe("Admin users navigation", () => {
     expect(element.querySelector('label[for="admin-language"]')?.textContent).toContain("Idioma")
     expect(element.querySelector("hlm-select-value")?.textContent).toContain("Español")
     expect(element.querySelector("button[hlmSidebarTrigger]")).not.toBeNull()
+  })
+})
+
+// QuickBooks T2 / S1–S3: one feature-owned lazy screen, gated only by the existing auth policy.
+describe("Admin QuickBooks route integration", () => {
+  const deadline = 4102444800000
+
+  function setupQuickbooks(authenticated: boolean) {
+    const currentAuth = new BehaviorSubject<AuthSession | null>(
+      authenticated
+        ? AuthSession.create("QuickBooks Admin", "admin@example.test", null, deadline, 4)
+        : null
+    )
+    const session = signal<AuthSession | null>(currentAuth.value)
+    const auth = {
+      session,
+      restoreSession: vi.fn(() => of(currentAuth.value)),
+      logout: vi.fn()
+    }
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([...ADMIN_ROUTES, { path: "login", component: LoginDestination }]),
+        { provide: AuthStore, useValue: auth },
+        { provide: ObserveAuthSessionUseCase, useValue: { execute: () => currentAuth } }
+      ]
+    })
+    return {
+      auth,
+      /** Ends the session outside this app's shell, so only route activation can notice it. */
+      logoutExternally: () => {
+        session.set(null)
+        currentAuth.next(null)
+      }
+    }
+  }
+
+  function requireQuickbooksRoute() {
+    const route = ADMIN_ROUTES[0].children!.find(item => item.path === "quickbooks")
+    // Fail on the missing contract, never on Angular's unrelated no-match exception.
+    expect(route, "Missing lazy /admin/quickbooks route").toBeDefined()
+    expect(route!.loadChildren).toBeTypeOf("function")
+    return route!
+  }
+
+  /** The feature composition is route-scoped, so it is never resolvable from the root injector. */
+  const featureScope = () =>
+    TestBed.runInInjectionContext(() => inject(QuickbooksMemorySource, { optional: true }))
+
+  it("lazily composes QuickBooks next to the preserved siblings and reuses the real authGuard", async () => {
+    const route = requireQuickbooksRoute()
+    expect(await route.loadChildren!()).toBe(QUICKBOOKS_ROUTES)
+    expect(route.component).toBeUndefined()
+    expect(route.providers).toBeUndefined()
+    // The guard is the application's own policy object: no role ACL, dedicated guard or env gate.
+    expect(QUICKBOOKS_ROUTES).toHaveLength(1)
+    expect(QUICKBOOKS_ROUTES[0].path).toBe("")
+    expect(QUICKBOOKS_ROUTES[0].canActivate).toEqual([authGuard])
+    const children = ADMIN_ROUTES[0].children!
+    for (const path of ["users", "customers", "staff", "operations", "support", "reports"]) {
+      expect(children.find(item => item.path === path)?.loadChildren).toBeTypeOf("function")
+    }
+  })
+
+  it("redirects a guest deep link to login with its returnUrl and installs no feature scope", async () => {
+    const app = setupQuickbooks(false)
+    requireQuickbooksRoute()
+    const harness = await RouterTestingHarness.create("/admin/quickbooks")
+    expect(app.auth.restoreSession).toHaveBeenCalled()
+    const router = TestBed.inject(Router)
+    expect(router.url).toBe("/login?returnUrl=%2Fadmin%2Fquickbooks")
+    expect(harness.routeNativeElement?.querySelector("app-admin-sidebar")).toBeNull()
+    expect(harness.routeNativeElement?.querySelector("app-quickbooks-connection-page")).toBeNull()
+    expect(featureScope()).toBeNull()
+  })
+
+  it("opens the connection screen in the shared shell with QuickBooks active in General", async () => {
+    setupQuickbooks(true)
+    requireQuickbooksRoute()
+    const harness = await RouterTestingHarness.create("/admin/quickbooks")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const shell = harness.routeNativeElement!
+    expect(shell.tagName.toLowerCase()).toBe("app-admin-shell")
+    expect(shell.querySelectorAll("app-admin-sidebar")).toHaveLength(1)
+    const page = shell.querySelector("app-quickbooks-connection-page")
+    expect(page).not.toBeNull()
+    // The lazy route installs the feature's own in-memory document for its consumer only: it is
+    // visible from the routed component and never from the application root.
+    const pageDebug = harness.fixture.debugElement.query(By.directive(QuickbooksConnectionPage))
+    expect(pageDebug).not.toBeNull()
+    expect(pageDebug!.injector.get(QuickbooksMemorySource, null)).not.toBeNull()
+    expect(featureScope()).toBeNull()
+    expect(page!.querySelector('[data-quickbooks-state="connected"]')).not.toBeNull()
+    expect(page!.querySelector("[data-quickbooks-company]")?.textContent?.trim()).toBe(
+      connectedStatus().companyName
+    )
+    const sidebar = shell.querySelector("app-admin-sidebar")!
+    const link = sidebar.querySelector<HTMLAnchorElement>('a[href="/admin/quickbooks"]')
+    expect(link, "Missing QuickBooks sidebar destination").not.toBeNull()
+    expect(link!.textContent?.trim()).toBe("QuickBooks")
+    expect(link!.getAttribute("aria-current")).toBe("page")
+    for (const path of ["users", "customers", "staff", "operations", "support", "reports"]) {
+      expect(sidebar.querySelector(`a[href="/admin/${path}"]`)?.hasAttribute("aria-current")).toBe(
+        false
+      )
+    }
+  })
+
+  it("re-checks the existing guard when a sibling destination is opened after an external logout", async () => {
+    const app = setupQuickbooks(true)
+    requireQuickbooksRoute()
+    const harness = await RouterTestingHarness.create("/admin/quickbooks")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const shell = harness.routeNativeElement!
+    const crm = shell.querySelector<HTMLAnchorElement>('a[href="/admin/customers"]')!
+    expect(crm).not.toBeNull()
+    app.logoutExternally()
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    crm.click()
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const router = TestBed.inject(Router)
+    expect(router.url.split("?")[0]).toBe("/login")
+    expect(router.parseUrl(router.url).queryParams["returnUrl"]).toBe("/admin/customers")
+    expect(harness.routeNativeElement?.querySelector("app-quickbooks-connection-page")).toBeNull()
+    expect(harness.routeNativeElement?.textContent).toContain("Login destination")
   })
 })

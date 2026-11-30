@@ -99,7 +99,8 @@ describe("Reportes sidebar entry", () => {
       "RRHH",
       "Operaciones",
       "Soporte",
-      "Reportes"
+      "Reportes",
+      "QuickBooks"
     ])
     const reports = general.querySelector<HTMLAnchorElement>('a[href="/admin/reports"]')
     expect(reports, "Missing Reportes anchor to /admin/reports").not.toBeNull()

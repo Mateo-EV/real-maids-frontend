@@ -54,7 +54,8 @@ describe("AdminSidebar RRHH navigation", () => {
       "RRHH",
       "Operaciones",
       "Soporte",
-      "Reportes"
+      "Reportes",
+      "QuickBooks"
     ])
     const icon = fixture.debugElement
       .queryAll(By.directive(NgIcon))
@@ -65,7 +66,7 @@ describe("AdminSidebar RRHH navigation", () => {
     const iam = administration.querySelector<HTMLAnchorElement>('a[href="/admin/users"]')!
     expect(crm.textContent?.trim()).toBe("CRM")
     expect(iam.textContent?.trim()).toBe("IAM")
-    expect(element.querySelectorAll("nav a")).toHaveLength(7)
+    expect(element.querySelectorAll("nav a")).toHaveLength(8)
     const router = TestBed.inject(Router)
     rrhh!.click()
     await fixture.whenStable()
@@ -141,7 +142,8 @@ describe("AdminSidebar CRM navigation", () => {
       "RRHH",
       "Operaciones",
       "Soporte",
-      "Reportes"
+      "Reportes",
+      "QuickBooks"
     ])
     const crm = general.querySelector<HTMLAnchorElement>('a[href="/admin/customers"]')!
     expect(crm?.textContent?.trim()).toBe("CRM")
@@ -258,7 +260,8 @@ describe("AdminSidebar dashboard navigation", () => {
       "RRHH",
       "Operaciones",
       "Soporte",
-      "Reportes"
+      "Reportes",
+      "QuickBooks"
     ])
     const icon = fixture.debugElement
       .queryAll(By.directive(NgIcon))
@@ -287,5 +290,61 @@ describe("AdminSidebar dashboard navigation", () => {
     )!
     expect(landing.disabled).toBe(true)
     expect(landing.hasAttribute("href")).toBe(false)
+  })
+})
+
+// QuickBooks T2 / S1–S3: one more real General destination next to the implemented modules.
+describe("AdminSidebar QuickBooks navigation", () => {
+  it("adds QuickBooks as an enabled General link that is active for its own route only", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      }
+    )
+    TestBed.configureTestingModule({
+      imports: [AdminSidebar],
+      providers: [
+        HlmSidebarService,
+        provideRouter([
+          { path: "admin/quickbooks", component: Destination },
+          { path: "admin/users", component: Destination },
+          { path: "admin/customers", component: Destination }
+        ])
+      ]
+    })
+    const fixture = TestBed.createComponent(AdminSidebar)
+    fixture.detectChanges()
+    await fixture.whenStable()
+    const element = fixture.nativeElement as HTMLElement
+    const general = element.querySelector('[role="group"][aria-label="General"]')!
+    const link = general.querySelector<HTMLAnchorElement>('a[href="/admin/quickbooks"]')
+    // The intended first failure is the absent public link, not a null dereference.
+    expect(link, "Missing QuickBooks anchor to /admin/quickbooks").not.toBeNull()
+    expect(link!.textContent?.trim()).toBe("QuickBooks")
+    expect(link!.classList.contains("module-button")).toBe(true)
+    const icon = fixture.debugElement
+      .queryAll(By.directive(NgIcon))
+      .find(node => link!.contains(node.nativeElement))!
+    expect((icon.componentInstance as NgIcon).name()).toBe("lucideCalculator")
+    expect(icon.nativeElement.getAttribute("aria-hidden")).toBe("true")
+    const router = TestBed.inject(Router)
+    link!.click()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(router.url).toBe("/admin/quickbooks")
+    expect(link!.getAttribute("aria-current")).toBe("page")
+    expect(link!.querySelector('.active-dot[aria-hidden="true"]')).not.toBeNull()
+    for (const url of ["/admin/users", "/admin/customers"]) {
+      await router.navigateByUrl(url)
+      await fixture.whenStable()
+      fixture.detectChanges()
+      expect(link!.hasAttribute("aria-current")).toBe(false)
+      expect(element.querySelector(`a[href="${url}"]`)!.getAttribute("aria-current")).toBe("page")
+    }
+    // Landing remains the single disabled placeholder.
+    expect(general.querySelectorAll("button[disabled]")).toHaveLength(1)
   })
 })
