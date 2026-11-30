@@ -98,6 +98,16 @@ export class QuickbooksCustomersPanel implements OnInit {
     this.rows.set(this.listCustomers.execute())
   }
 
+  /**
+   * Reads the directory again after another section confirmed a change to the shared document, so
+   * this list never keeps a state the source no longer holds. A pending synchronization is left
+   * alone because its own confirmation already re-reads. This is a read, never a write.
+   */
+  reload(): void {
+    if (this.destroyRef.destroyed || this.busy()) return
+    this.rows.set(this.listCustomers.execute())
+  }
+
   /** Explicit user action; a pending synchronization or a destroyed view dispatches nothing. */
   synchronize(row: QuickbooksCustomerRow): void {
     if (this.destroyRef.destroyed || this.busy()) return

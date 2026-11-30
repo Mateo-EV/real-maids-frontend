@@ -17,6 +17,11 @@ import {
   ListQuickbooksOrdersUseCase,
   RefreshQuickbooksOrderPaymentUseCase
 } from "../../../application/use-cases/quickbooks-orders.use-cases"
+import {
+  ListQuickbooksEventsUseCase,
+  ListQuickbooksSynchronizationsUseCase,
+  RetryQuickbooksSynchronizationUseCase
+} from "../../../application/use-cases/quickbooks-history.use-cases"
 import { QuickbooksError } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksStatus } from "../../../domain/models/quickbooks.models"
 import { provideQuickbooksMemory } from "../../../infrastructure/quickbooks-memory.providers"
@@ -91,6 +96,22 @@ const compose = (options: {
       },
       {
         provide: RefreshQuickbooksOrderPaymentUseCase,
+        useValue: { execute: () => of(Result.failure(new QuickbooksError("UNEXPECTED"))) }
+      },
+      {
+        provide: ListQuickbooksSynchronizationsUseCase,
+        useValue: {
+          execute: () => of(Result.success({ items: [], total: 0, offset: 0, limit: 2 }))
+        }
+      },
+      {
+        provide: ListQuickbooksEventsUseCase,
+        useValue: {
+          execute: () => of(Result.success({ items: [], total: 0, offset: 0, limit: 2 }))
+        }
+      },
+      {
+        provide: RetryQuickbooksSynchronizationUseCase,
         useValue: { execute: () => of(Result.failure(new QuickbooksError("UNEXPECTED"))) }
       }
     ]
@@ -334,6 +355,7 @@ describe("QuickBooks connection page", () => {
     const root = mounted(fixture)
     expect(root.querySelector("app-quickbooks-customers")).not.toBeNull()
     expect(root.querySelector("app-quickbooks-orders")).not.toBeNull()
+    expect(root.querySelector("app-quickbooks-history")).not.toBeNull()
     expect(
       root.querySelector('[data-quickbooks-customer="12"] [data-quickbooks-customer-state]')
         ?.textContent
@@ -346,6 +368,46 @@ describe("QuickBooks connection page", () => {
     // A disconnected document offers neither customer synchronization nor invoicing.
     expect(root.querySelector("app-quickbooks-customers")).toBeNull()
     expect(root.querySelector("app-quickbooks-orders")).toBeNull()
+    expect(root.querySelector("app-quickbooks-history")).toBeNull()
+  })
+
+  it("re-reads the customer section after the history confirms a retry of a shared record", async () => {
+    TestBed.configureTestingModule({
+      imports: [QuickbooksConnectionPage],
+      providers: [provideQuickbooksMemory()]
+    })
+    const fixture = TestBed.createComponent(QuickbooksConnectionPage)
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    const customerRow = (id: number) =>
+      root.querySelector<HTMLElement>(`[data-quickbooks-customer="${id}"]`)!
+    expect(text(customerRow(18), "[data-quickbooks-customer-state]")).toBe("Con error")
+
+    root
+      .querySelector<HTMLButtonElement>(
+        '[data-quickbooks-history-sync="7702"] [data-quickbooks-history-retry]'
+      )!
+      .click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    // The retried record is the one the customer section projects: both show the same stored state.
+    expect(text(customerRow(18), "[data-quickbooks-customer-state]")).toBe("Sincronizado")
+    expect(text(customerRow(18), "[data-quickbooks-customer-synchronized]")).toContain("Intento 3")
+    expect(customerRow(18).querySelector("[data-quickbooks-customer-error]")).toBeNull()
+    // No other customer outcome changed and no invoicing or payment state was touched.
+    expect(text(customerRow(12), "[data-quickbooks-customer-state]")).toBe("Sincronizado")
+    expect(text(customerRow(24), "[data-quickbooks-customer-state]")).toBe("Sin sincronizar")
+    expect(text(root, '[data-quickbooks-order="501"] [data-quickbooks-order-state]')).toBe(
+      "Sin facturar"
+    )
+    // A retry is not an invoice read: no invoice card is opened and no payment is consulted.
+    expect(root.querySelector("[data-quickbooks-invoice]")).toBeNull()
+    expect(root.querySelector("[data-quickbooks-invoice-payment-success]")).toBeNull()
   })
 
   it("stays an ordinary connection screen: no OAuth destination, no simulation wording, accessible feedback", async () => {

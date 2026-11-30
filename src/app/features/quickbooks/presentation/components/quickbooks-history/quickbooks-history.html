@@ -1,0 +1,310 @@
+<div class="flex flex-col gap-4">
+  <section hlmCard aria-labelledby="quickbooks-history-title" data-quickbooks-history>
+    <header hlmCardHeader>
+      <h2 id="quickbooks-history-title" hlmCardTitle>Sincronizaciones</h2>
+      <p hlmCardDescription>Registro de las sincronizaciones de la empresa con QuickBooks.</p>
+    </header>
+    <div hlmCardContent class="flex flex-col gap-3">
+      @if (synchronizationsError(); as message) {
+        <div
+          role="alert"
+          data-quickbooks-history-error
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3"
+        >
+          <div class="text-sm text-destructive">
+            @if (synchronizations()) {
+              <p class="font-medium">El historial mostrado puede estar desactualizado.</p>
+            }
+            <p>{{ message }}</p>
+          </div>
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            size="sm"
+            data-quickbooks-history-read-retry
+            [disabled]="pending()"
+            (click)="reloadSynchronizations()"
+          >
+            <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
+            Reintentar
+          </button>
+        </div>
+      }
+
+      @if (synchronizationsLoading() && !synchronizations()) {
+        <p role="status" data-quickbooks-history-loading class="text-sm text-muted-foreground">
+          Cargando el historial de sincronizaciones…
+        </p>
+      }
+
+      @if (synchronizations(); as records) {
+        @if (!records.length) {
+          <div hlmEmpty data-quickbooks-history-empty>
+            <div hlmEmptyHeader>
+              <h3 hlmEmptyTitle>Sin sincronizaciones registradas</h3>
+              <p hlmEmptyDescription>
+                Todavía no hay sincronizaciones de la empresa con QuickBooks.
+              </p>
+            </div>
+          </div>
+        } @else {
+          <ul class="flex flex-col divide-y">
+            @for (record of records; track record.id) {
+              <li
+                class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+                [attr.data-quickbooks-history-sync]="record.id"
+              >
+                <div class="flex min-w-0 flex-col gap-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm font-semibold break-words">
+                      Sincronización {{ record.id }}
+                    </h3>
+                    <span hlmBadge [variant]="stateVariant(record)" data-quickbooks-history-state>
+                      {{ stateLabel(record) }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    {{ record.localEntity }} {{ record.localId }} · {{ record.quickbooksEntity }}
+                  </p>
+                  <p class="text-xs text-muted-foreground" data-quickbooks-history-synchronized>
+                    @if (record.lastSynchronizedAt) {
+                      Última sincronización (UTC)
+                      {{ record.lastSynchronizedAt.toISOString() }} ·
+                    } @else {
+                      Sin sincronización registrada ·
+                    }
+                    <span data-quickbooks-history-attempts>Intento {{ record.attemptCount }}</span>
+                    @if (record.externalId) {
+                      · Referencia {{ record.externalId }}
+                    }
+                  </p>
+                  @if (record.lastErrorSummary; as summary) {
+                    <p class="text-xs text-destructive" data-quickbooks-history-sync-error>
+                      {{ summary }}
+                    </p>
+                  }
+                </div>
+                <div class="flex flex-col items-start gap-2 sm:items-end">
+                  @if (isPending(record)) {
+                    <p
+                      role="status"
+                      class="text-xs text-muted-foreground"
+                      data-quickbooks-history-pending
+                    >
+                      Reintentando la sincronización…
+                    </p>
+                  }
+                  @if (isConfirmed(record)) {
+                    <p
+                      role="status"
+                      class="text-xs text-muted-foreground sm:text-right"
+                      data-quickbooks-history-confirmed
+                    >
+                      Sincronización resuelta en QuickBooks.
+                    </p>
+                  }
+                  @if (failureFor(record); as message) {
+                    <p
+                      role="alert"
+                      class="max-w-56 text-xs text-destructive"
+                      data-quickbooks-history-failure
+                    >
+                      {{ message }}
+                    </p>
+                  }
+                  @if (isFailed(record)) {
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-quickbooks-history-retry
+                      [disabled]="pending()"
+                      (click)="retry(record)"
+                    >
+                      <ng-icon name="lucideRotateCcw" aria-hidden="true" size="16" />
+                      Reintentar<span class="sr-only">
+                        la sincronización {{ record.id }} en QuickBooks</span
+                      >
+                    </button>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 border-t pt-3"
+            data-quickbooks-history-pager
+          >
+            <p class="text-xs text-muted-foreground" data-quickbooks-history-range>
+              {{ synchronizationsRange() }}
+            </p>
+            <div class="flex items-center gap-2">
+              <button
+                hlmBtn
+                type="button"
+                variant="outline"
+                size="sm"
+                data-quickbooks-history-prev
+                [disabled]="pending() || !hasPreviousSynchronizations()"
+                (click)="previousSynchronizations()"
+              >
+                <ng-icon name="lucideChevronLeft" aria-hidden="true" size="16" />
+                Anterior
+              </button>
+              <button
+                hlmBtn
+                type="button"
+                variant="outline"
+                size="sm"
+                data-quickbooks-history-next
+                [disabled]="pending() || !hasNextSynchronizations()"
+                (click)="nextSynchronizations()"
+              >
+                Siguiente
+                <ng-icon name="lucideChevronRight" aria-hidden="true" size="16" />
+              </button>
+            </div>
+          </div>
+        }
+      }
+    </div>
+  </section>
+
+  <section hlmCard aria-labelledby="quickbooks-events-title" data-quickbooks-events>
+    <header hlmCardHeader>
+      <h2 id="quickbooks-events-title" hlmCardTitle>Eventos</h2>
+      <p hlmCardDescription>Eventos de integración registrados con QuickBooks.</p>
+    </header>
+    <div hlmCardContent class="flex flex-col gap-3">
+      @if (eventsError(); as message) {
+        <div
+          role="alert"
+          data-quickbooks-events-error
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3"
+        >
+          <div class="text-sm text-destructive">
+            @if (events()) {
+              <p class="font-medium">El historial mostrado puede estar desactualizado.</p>
+            }
+            <p>{{ message }}</p>
+          </div>
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            size="sm"
+            data-quickbooks-events-read-retry
+            (click)="reloadEvents()"
+          >
+            <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
+            Reintentar
+          </button>
+        </div>
+      }
+
+      @if (eventsLoading() && !events()) {
+        <p role="status" data-quickbooks-events-loading class="text-sm text-muted-foreground">
+          Cargando el historial de eventos…
+        </p>
+      }
+
+      @if (events(); as entries) {
+        @if (!entries.length) {
+          <div hlmEmpty data-quickbooks-events-empty>
+            <div hlmEmptyHeader>
+              <h3 hlmEmptyTitle>Sin eventos registrados</h3>
+              <p hlmEmptyDescription>Todavía no hay eventos de integración con QuickBooks.</p>
+            </div>
+          </div>
+        } @else {
+          <ul class="flex flex-col divide-y">
+            @for (entry of entries; track entry.id) {
+              <li
+                class="flex flex-col gap-2 py-4 first:pt-0 last:pb-0"
+                [attr.data-quickbooks-event]="entry.id"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-sm font-semibold break-words">Evento {{ entry.id }}</h3>
+                  <span
+                    hlmBadge
+                    [variant]="resultVariant(entry.result)"
+                    data-quickbooks-event-result
+                  >
+                    {{ entry.result }}
+                  </span>
+                  <span class="text-xs text-muted-foreground">{{ entry.eventType }}</span>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  {{ entry.entity ?? "Sin entidad" }}
+                  @if (entry.localId) {
+                    {{ entry.localId }}
+                  }
+                  @if (entry.externalId) {
+                    · Referencia {{ entry.externalId }}
+                  }
+                </p>
+                <p class="text-xs break-all text-muted-foreground" data-quickbooks-event-request>
+                  @if (entry.httpMethod) {
+                    {{ entry.httpMethod }}
+                  }
+                  {{ entry.endpoint ?? "Sin endpoint registrado" }}
+                  @if (entry.httpStatus !== null) {
+                    · {{ entry.httpStatus }}
+                  }
+                  @if (entry.requestId) {
+                    · {{ entry.requestId }}
+                  }
+                </p>
+                <p class="text-xs text-muted-foreground" data-quickbooks-event-occurred>
+                  {{ entry.occurredAt.toISOString() }}
+                </p>
+                @if (entry.payloadSummary; as payload) {
+                  <p class="text-xs text-muted-foreground">{{ payload }}</p>
+                }
+                @if (entry.errorSummary; as summary) {
+                  <p class="text-xs text-destructive" data-quickbooks-event-error>{{ summary }}</p>
+                }
+              </li>
+            }
+          </ul>
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 border-t pt-3"
+            data-quickbooks-events-pager
+          >
+            <p class="text-xs text-muted-foreground" data-quickbooks-events-range>
+              {{ eventsRange() }}
+            </p>
+            <div class="flex items-center gap-2">
+              <button
+                hlmBtn
+                type="button"
+                variant="outline"
+                size="sm"
+                data-quickbooks-events-prev
+                [disabled]="!hasPreviousEvents()"
+                (click)="previousEvents()"
+              >
+                <ng-icon name="lucideChevronLeft" aria-hidden="true" size="16" />
+                Anterior
+              </button>
+              <button
+                hlmBtn
+                type="button"
+                variant="outline"
+                size="sm"
+                data-quickbooks-events-next
+                [disabled]="!hasNextEvents()"
+                (click)="nextEvents()"
+              >
+                Siguiente
+                <ng-icon name="lucideChevronRight" aria-hidden="true" size="16" />
+              </button>
+            </div>
+          </div>
+        }
+      }
+    </div>
+  </section>
+</div>

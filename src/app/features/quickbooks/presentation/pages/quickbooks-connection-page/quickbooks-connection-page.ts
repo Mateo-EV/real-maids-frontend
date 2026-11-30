@@ -5,7 +5,8 @@ import {
   DestroyRef,
   inject,
   OnInit,
-  signal
+  signal,
+  viewChild
 } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { NgIcon, provideIcons } from "@ng-icons/core"
@@ -22,6 +23,7 @@ import {
 import { QuickbooksErrorCode } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksStatus } from "../../../domain/models/quickbooks.models"
 import { QuickbooksCustomersPanel } from "../../components/quickbooks-customers/quickbooks-customers"
+import { QuickbooksHistoryPanel } from "../../components/quickbooks-history/quickbooks-history"
 import { QuickbooksOrdersPanel } from "../../components/quickbooks-orders/quickbooks-orders"
 
 type ConnectionAction = "connect" | "disconnect"
@@ -57,8 +59,9 @@ const actionMessage = (action: ConnectionAction, code: QuickbooksErrorCode): str
  * `Desconectar QuickBooks`. Nothing is retried, redirected or re-read automatically, no
  * authorization destination is rendered, and a failed read keeps the verified state instead of
  * pretending the connection is gone. An active connection also renders the T3 customer
- * synchronization section and the T4 order invoicing section; a disconnected document offers
- * none of them.
+ * synchronization section, the T4/T5 order section and the T6 history section; a disconnected
+ * document offers none of them. A retry confirmed in the history changes the record the customer
+ * section projects, so that section is read again instead of keeping a state the source dropped.
  */
 @Component({
   selector: "app-quickbooks-connection-page",
@@ -69,6 +72,7 @@ const actionMessage = (action: ConnectionAction, code: QuickbooksErrorCode): str
     HlmCardImports,
     NgIcon,
     QuickbooksCustomersPanel,
+    QuickbooksHistoryPanel,
     QuickbooksOrdersPanel
   ],
   providers: [provideIcons({ lucidePlugZap, lucideRefreshCw, lucideUnplug })],
@@ -103,6 +107,7 @@ export class QuickbooksConnectionPage implements OnInit {
     () => this.status()?.lastSynchronizedAt?.toISOString() ?? ""
   )
   readonly accessExpiresText = computed(() => this.status()?.accessExpiresAt?.toISOString() ?? "")
+  private readonly customersPanel = viewChild(QuickbooksCustomersPanel)
 
   constructor() {
     this.reads
@@ -166,6 +171,14 @@ export class QuickbooksConnectionPage implements OnInit {
 
   connect(): void {
     this.dispatch("connect")
+  }
+
+  /**
+   * The history section confirmed a retry of a record the customer section also projects, so that
+   * section is read again. It is a read of the shared document, never another write.
+   */
+  reloadCustomers(): void {
+    this.customersPanel()?.reload()
   }
 
   disconnect(): void {

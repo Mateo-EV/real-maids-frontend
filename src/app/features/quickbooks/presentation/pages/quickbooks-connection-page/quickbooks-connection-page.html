@@ -187,6 +187,7 @@
     @if (connected()) {
       <app-quickbooks-customers />
       <app-quickbooks-orders />
+      <app-quickbooks-history (synchronizationRetried)="reloadCustomers()" />
     }
   }
 </main>
