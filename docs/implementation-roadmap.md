@@ -141,7 +141,7 @@ Repeatable acceptance: CRM → owner detail → Activate a loaded inactive prope
 - **Deliverables:** scoped contact/preference forms and a history view separating recent service requests, orders and support, with each returned module total. The current contract has no restriction marker: do not infer a per-module restriction state.
 - **Acceptance/evidence:** distinguish customer-wide preferences from property-scoped ones; preserve inactive entries and redacted/null history values. No aggregate activity total, synthetic events or false empty results on denied/failed modules.
 - **Traceability:** M03/RF03/HU03 and RF12/HU12/P04; RNF01/RNF08–RNF10/RNF12.
-- **Exit:** relations/history verified independently. Notes, emails, calls, tags and SMTP are not delivered by this package and need WP12 decisions.
+- **Exit:** relations/history verified independently. Notes, emails, calls, tags and SMTP are not delivered by this package; notes/email were later delivered and user-reported accepted by the WP12 slice below, while calls/tags/extended timelines stay gated.
 
 #### First WP5 slice — contacts-only delivery boundary
 
@@ -371,6 +371,7 @@ S8 («continua con wp7 hasta terminar») continues T6F route/navigation integrat
 - **Acceptance/evidence:** each approved slice gets its own tests, backend/browser evidence and exit checklist. Do not bundle uncertain features into acceptance of the core journey.
 - **Traceability:** use existing context IDs only; missing dedicated RF/HU must be recorded, not invented. QuickBooks retains M12/RF16–RF17/HU16–HU17/P13 and RNF13–RNF14.
 - **Exit:** each capability is independently accepted or explicitly deferred; this document approves none of the new business rules.
+- **Delivered under WP12:** the CRM notes and email slice only — panels on verified customer and lead detail, notes with author-only editing and no delete, and recorded email deliveries over SMTP. It was accepted by the user's own manual run on 2026-11-30 («ok eso ya lo probé y está listo puedes marcarlo como terminado, luego que sigue»), which is user-reported evidence, not agent-observed or exhaustive environment evidence, and it approves no other WP12 capability. Choosing a next package — for example a scoped portal invitation/recovery slice — remains a proposal for a human decision, not an opened WP13.
 
 ## Reference coverage → official equivalent
 
@@ -381,7 +382,7 @@ S8 («continua con wp7 hasta terminar») continues T6F route/navigation integrat
 | CRM list/editor | Active-only customer pages/profile/status | WP2–WP3 | List plus WP3 create/edit/deactivate source-connected; WP2 and corrected WP3 acceptance user-reported; All three bounded WP4 slices connected; full WP4 acceptance pending. No tags/inactive search inferred. |
 | Customer properties | Official owner-scoped property model, `areaM2` | WP4 | Owner list/detail, property create/edit and desired-status confirmation source-connected; full WP4 and independent sensitive-field permission/redaction/live/browser proof pending. |
 | Contacts/preferences | Official owner contacts and scoped preferences | WP5 | Contacts and general/property-scoped preferences list/create/edit source-connected on detail; independent relation live/browser proof pending; read-only history is connected by the final bounded slice. |
-| Notes/email/call timeline | Official requests/orders/support history, not the same timeline | WP5 / WP12 | Read-only official history source-connected, without module restriction markers; independent live/browser/security proof pending. Communications/tags need scope/contracts and missing traceability. |
+| Notes/email/call timeline | Official requests/orders/support history, not the same timeline | WP5 / WP12 | CRM notes and email on customer/lead detail are connected and user-reported accepted (2026-11-30), including the `INTENTO` unknown-outcome state; the official read-only history remains source-connected without module restriction markers. Calls, tags and any extended timeline stay gated with their missing traceability. |
 | Lead inbox/conversion | Lead pages, follow-ups and atomic customer linkage | WP6 | Paged inbox/detail, effective return context, Clientes/Prospectos navigation and create/edit editor source-connected (edit only from loaded detail); follow-ups/conversion remain planned. Dedicated acquisition RF/HU and independent live/browser proof remain missing. |
 | Public quote | Quote/web-form/catalog foundations, not a ready public pricing API | WP12 | Gated; public-quote/landing RF/HU missing. |
 | Day/week/month agenda | Official manual schedule/team assignment and date-range agenda | WP7 | Standalone agenda HTTP WIP; repository/application/store/calendar consumer and acceptance pending. Crew/package/type filters require actual support. |
@@ -400,7 +401,7 @@ S8 («continua con wp7 hasta terminar») continues T6F route/navigation integrat
 | --- | --- |
 | Automatic scheduling/recurrence | Ownership, conflict detection, availability, series/exception/block-move semantics, concurrency and server validation; manual scheduling acceptance is not approval for automation. |
 | Public quote/pricing/unit conversion | Public-safe API, anti-abuse/PII policy, catalog/rate readiness, server-owned totals and rounding, quote lifecycle and approved display/input conversion. Preserve canonical m²; do not import reference rates or fixed package codes. |
-| SMTP/tags/extended timeline | Approved business purpose/model and dedicated traceability, server delivery/consent/audit rules and safe API. [Communications](../src/app/features/communications/README.md) and [web content](../src/app/features/web-content/README.md) are foundations, not sending/public-form implementations. |
+| SMTP/tags/extended timeline | Dedicated traceability and safe API for anything beyond the delivered slice. CRM notes and email (including SMTP delivery, `FALLIDO` recording and the `INTENTO` unknown outcome) are implemented and user-reported accepted in [Communications](../src/app/features/communications/README.md); tags and any extended timeline still need an approved business purpose/model, audit rules and their missing RF/HU. |
 | Invitations/password recovery | Account lifecycle, token expiry/single use, delivery, enumeration resistance and public route/auth contracts. Linking a customer account is not an invitation system. |
 | Absence approval/photos | Staff approval states/permissions; upload limits/types, storage/access, consent, retention and evidence ownership. Weekly availability is not a time-off approval workflow. |
 | Payroll/revenue share/financial closing | Approved financial model, precision, taxes, authorization, audit and backend-owned calculations/closing/reversal contracts. No reference financial rules are inherited. |

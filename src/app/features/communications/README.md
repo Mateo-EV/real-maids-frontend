@@ -102,6 +102,12 @@ with the consumers: `customer-detail-page/crm-notes.spec.ts`, `customer-detail-p
 and `lead-detail-page/crm-communications.spec.ts`.
 
 RNF09/RNF10/RNF12 guide separation and validation; there is still no communications-specific RF/HU in the
-inherited product plan. **Pending:** live backend/CORS, real SMTP delivery and the recorded `FALLIDO`
-path, `NOTA_*`/`CORREO_*` permission denials for each profile, author-only enforcement observed live,
-`NOTA_ACTUALIZAR`/`CORREO_ENVIAR` in a real session, and Chrome/Edge/Firefox keyboard/responsive checks.
+inherited product plan. **Status: this slice was accepted by the user's own manual test** ("ok eso ya lo
+probé y está listo puedes marcarlo como terminado, luego que sigue"), which reported live backend/CORS,
+the `NOTA_*`/`CORREO_*` denials per profile, author-only editing, SMTP success plus the recorded
+`FALLIDO` path and keyboard/focus/responsive behavior. That acceptance is user-reported, not
+agent-observed and not exhaustive environment evidence; it does not authorize tags, calls, extended
+timelines or any other WP12 capability, and it selects no successor work package. The frontend native
+review remains set aside rather than approved; the backend native review passed in the separate
+repository. The specs above and the app/server compilation recorded at implementation time remain the
+technical evidence they were.

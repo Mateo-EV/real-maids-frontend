@@ -451,7 +451,9 @@ Nothing is rendered before the owner record is verified, and neither page synthe
   template and, without one, both are required. The client never supplies the recipient: the backend
   resolves it from the stored record, answers `409`/`400` when it has no valid address and `502` when
   SMTP is unconfigured or the transport fails, recording the attempt as `FALLIDO`. The panel shows the
-  recorded `ENVIADO`/`FALLIDO` state with its sanitized detail and offers no resend.
+  recorded `ENVIADO`/`FALLIDO` state with its sanitized detail and offers no resend. A row still in
+  `INTENTO` is the attempt whose outcome is unknown: it renders as unconfirmed («Sin confirmar», neutral
+  badge), never as sent and never as a failure to retry, with the same absence of a resend action.
 - **Permissions** (`NOTA_LEER`, `NOTA_CREAR`, `NOTA_ACTUALIZAR`, `CORREO_LEER`, `CORREO_ENVIAR`) stay
   backend-enforced. A `403` latches that panel: the verified payload is dropped, the page states the
   permission outcome and offers a retry, and a later transient failure cannot present it as staleness.
@@ -463,11 +465,18 @@ Nothing is rendered before the owner record is verified, and neither page synthe
   panel re-reads once; pending blocks duplicate submit and dialog dismissal, safe inline errors keep the
   draft, and a send is never retried or replayed automatically.
 
-Validation (owner identity, int32 IDs, instants, the closed delivery status, duplicated IDs and the page
-envelope) lives in the HTTP source with the shared `Result` conventions; transfer cache is disabled and
-SSR or an unconfigured origin dispatches nothing. Pending verification: live backend/CORS, the real
+Validation (owner identity, int32 IDs, instants, the closed `INTENTO`/`ENVIADO`/`FALLIDO` set, duplicated
+IDs and the page envelope) lives in the HTTP source with the shared `Result` conventions; transfer cache is
+disabled and SSR or an unconfigured origin dispatches nothing.
+
+**Accepted as user-reported, 2026-11-30:** «ok eso ya lo probé y está listo puedes marcarlo como
+terminado, luego que sigue». On that report the slice is closed: live backend/CORS, the real
 `NOTA_*`/`CORREO_*` denials per profile, author-only enforcement observed live, SMTP success and the
-recorded `FALLIDO` path, and Chrome/Edge/Firefox keyboard/responsive acceptance. See the
+recorded `FALLIDO` path, and keyboard/focus/responsive behavior were confirmed by the user's own run,
+which is not agent-observed or exhaustive environment evidence. The backend native review passed; the
+frontend native review stays set aside, neither repeated nor treated as approval. Focused specs and
+compilation remain the technical evidence they were, and broad WP12 stays gated — notes and email approve
+no tags, calls, extended timelines or recurrence, and imply no next work package. See the
 [feature boundary](../src/app/features/communications/README.md).
 
 ## CRM customer email reservation

@@ -1,7 +1,9 @@
 # CRM communications and notes
 
 Notes and email for customers and leads, used by administrators and administrative staff.
-New capability under WP12; frontend has communications domain stubs only, backend has unused schema tables.
+Capability under WP12. **Status: done for this slice.** T1–T3 are closed on the user's own manual test
+(L9), not on agent-observed or exhaustive environment evidence; the broad WP12 umbrella stays gated and
+implies no next work package.
 
 ## Specs
 
@@ -27,9 +29,20 @@ New capability under WP12; frontend has communications domain stubs only, backen
 
 ## Tasks
 
-- [ ] T1 — S2–S8: backend notes and email (schema migration, entities, permissions, API, SMTP transport, tests, docs); commit pending.
-- [ ] T2 — S2–S4, S7, S8: frontend notes panel and email composer on customer detail and lead detail; commit pending.
-- [ ] T3 — S1–S8: verification, live email acceptance boundary and documentation; commit pending.
+- [x] T1 — S2–S8: backend notes and email (schema migration, entities, permissions, API, SMTP transport, tests, docs). Integrated in the separate backend repository at `9dd1ce4`; that reference is recorded here from the handoff, not verifiable from this repository.
+- [x] T2 — S2–S4, S7, S8: frontend notes panel and email composer on customer detail and lead detail. Local commits `c53a7a6` (panels, transport, store), `c868865` (baseline contract) and `98ee5d5` (repository token binding) are present on `main`.
+- [x] T3 — S1–S8: verification, live email acceptance boundary and documentation. Closed by the user's own manual run (L9) plus the recorded technical evidence below; no new command was run for this closeout.
+
+## Acceptance boundary
+
+| Item                                  | State                                                                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Closed slice                          | CRM notes and email panels on verified customer and lead detail (S2–S4, S7, S8)                                                                                                            |
+| Accepted by                           | The user's own manual run, reported verbatim in L9                                                                                                                                         |
+| Confirmed in that run (user-reported) | Live backend/CORS, `NOTA_*`/`CORREO_*` denials per profile, author-only note editing, SMTP success plus the recorded `FALLIDO` path, keyboard/focus/responsive behavior                    |
+| Technical evidence in this repo       | Focused HTTP/store/panel/page specs and compilation, as recorded in [the feature README](../../src/app/features/communications/README.md); no new command was executed for this closeout   |
+| Review state                          | Backend native review passed (`review-9a861afb530af556`, recorded from the handoff). The frontend native review stays set aside, neither repeated nor converted into approval              |
+| Still gated                           | Broad WP12 (tags, calls, extended timeline, recurrence/automation, public quote/pricing, invitations/recovery, localization). This slice approves none of them and selects no successor WP |
 
 ## Log
 
@@ -41,3 +54,5 @@ New capability under WP12; frontend has communications domain stubs only, backen
 - L6: Backend inspection found `canal_comunicacion`, `plantilla_mensaje`, `notificacion_enviada` and `preferencia_notificacion` tables in `V1__esquema_inicial.sql` with no API, no mail dependency and no notes table. `notificacion_enviada` references usuario/orden, so it cannot record customer or lead communications as-is.
 - L7: The user authorized reading the backend repository for this feature; no backend credentials, `.env` or secrets may be read, and no email may be dispatched by any test.
 - L8: D8 added after a handoff question: the email templates are the existing `Correo electronico` channel rows, not a new channel.
+- L9: "ok eso ya lo probé y está listo puedes marcarlo como terminado, luego que sigue"
+- L10: Closeout after L9. The user authorized marking this slice done and asking what follows; no product change, mail dispatch, backend access, credential, live check, commit, push or environment-file edit was part of it, and no next work package was chosen. The acceptance table above is recorded as the user's report, never as agent-observed or exhaustive environment evidence.
