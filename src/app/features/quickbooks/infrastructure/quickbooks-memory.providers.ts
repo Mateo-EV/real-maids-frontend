@@ -1,0 +1,26 @@
+import { EnvironmentProviders, makeEnvironmentProviders } from "@angular/core"
+import { QUICKBOOKS_CONNECTION } from "../application/ports/quickbooks-connection.port"
+import {
+  ConnectQuickbooksUseCase,
+  DisconnectQuickbooksUseCase,
+  GetQuickbooksStatusUseCase
+} from "../application/use-cases/quickbooks-connection.use-cases"
+import { QUICKBOOKS_REPOSITORY } from "../domain/repositories/quickbooks.repository"
+import { QuickbooksRepositoryImpl } from "./repositories/quickbooks.repository-impl"
+import { QuickbooksMemorySource } from "./source/quickbooks-memory.source"
+
+/**
+ * Feature-scoped composition: one mutable memory document per injector, no root provider and no
+ * transport, storage or session dependency. The lazy QuickBooks route installs it in a later unit.
+ */
+export function provideQuickbooksMemory(): EnvironmentProviders {
+  return makeEnvironmentProviders([
+    QuickbooksMemorySource,
+    QuickbooksRepositoryImpl,
+    { provide: QUICKBOOKS_REPOSITORY, useExisting: QuickbooksRepositoryImpl },
+    { provide: QUICKBOOKS_CONNECTION, useExisting: QuickbooksMemorySource },
+    GetQuickbooksStatusUseCase,
+    DisconnectQuickbooksUseCase,
+    ConnectQuickbooksUseCase
+  ])
+}
