@@ -670,6 +670,155 @@ describe("WP7 T6E read-only order detail leaf RED contract", () => {
     app.http.expectNone(() => true)
   })
 
+  it("mounts the evidence disclosure only on the verified detail and reads once when it is opened", async () => {
+    const app = await setup()
+    app.pending().flush(orderDetailDto())
+    await app.settle()
+    const details = Array.from(app.element().querySelectorAll<HTMLDetailsElement>("details")).find(
+      item => /evidencia/i.test(item.querySelector("summary")?.textContent ?? "")
+    )
+    expect(details, "Native evidence disclosure").toBeDefined()
+    expect(details!.open).toBe(false)
+    // Nothing is read, and no access secret is mounted, until the operator opens it.
+    app.http.expectNone(() => true)
+    expect(app.text()).not.toContain(accessText)
+    details!.open = true
+    details!.dispatchEvent(new Event("toggle"))
+    await app.settle()
+    const read = app.http.expectOne(`${orderDetailApi}/17/evidencias`)
+    expect(read.request.method).toBe("GET")
+    expect(read.request.transferCache).toBe(false)
+    read.flush([
+      {
+        idEvidencia: 31,
+        tipo: "INICIO",
+        tipoContenido: "image/jpeg",
+        tamanoBytes: 184320,
+        anchoPx: 1200,
+        altoPx: 900,
+        subidoPor: "Ana Torres",
+        fechaRegistro: "2026-09-01T17:05:00Z"
+      }
+    ])
+    await app.settle()
+    expect(app.text()).toContain("Ana Torres")
+    expect(app.text()).toContain("2026-09-01T17:05:00.000Z")
+    // Metadata alone requests no bytes; the photo needs its own explicit action.
+    app.http.expectNone(`${orderDetailApi}/17/evidencias/INICIO`)
+    expect(app.element().querySelector("img")).toBeNull()
+    expect(app.text()).not.toContain(accessText)
+  })
+
+  it("fences a deferred evidence read on owner replacement and mounts the new owner collapsed", async () => {
+    const app = await setup()
+    app.pending().flush(orderDetailDto())
+    await app.settle()
+    const evidenceDisclosure = () =>
+      Array.from(app.element().querySelectorAll<HTMLDetailsElement>("details")).find(item =>
+        /evidencia/i.test(item.querySelector("summary")?.textContent ?? "")
+      )
+    const opened = evidenceDisclosure()!
+    opened.open = true
+    opened.dispatchEvent(new Event("toggle"))
+    await app.settle()
+    const deferred = app.http.expectOne(`${orderDetailApi}/17/evidencias`)
+    expect(deferred.request.method).toBe("GET")
+    // Owner replacement while the metadata read is still in flight.
+    await app.navigate("/admin/operations/orders/18")
+    expect(deferred.cancelled).toBe(true)
+    expect(() => deferred.flush([])).toThrow()
+    app.pending(18).flush(orderDetailDto(18))
+    await app.settle()
+    const next = evidenceDisclosure()
+    expect(next, "New owner keeps its own evidence disclosure").toBeDefined()
+    expect(next).not.toBe(opened)
+    expect(next!.open).toBe(false)
+    // No stale row, no preview and no completion for the replaced order.
+    expect(app.element().querySelector("img")).toBeNull()
+    expect(app.text()).not.toContain("Ana Torres")
+    expect(app.text()).not.toMatch(/cargando evidencias/i)
+    // Fencing a read never turns into a write or a replay.
+    app.http.expectNone(request => request.method !== "GET")
+  })
+
+  it("revokes a ready preview and cancels a deferred image read on session replacement", async () => {
+    const objectUrls = globalThis.URL as {
+      createObjectURL?: (blob: Blob) => string
+      revokeObjectURL?: (value: string) => void
+    }
+    const created: string[] = []
+    const revoked: string[] = []
+    objectUrls.createObjectURL = () => {
+      const value = `blob:detail-${created.length + 1}`
+      created.push(value)
+      return value
+    }
+    objectUrls.revokeObjectURL = value => revoked.push(value)
+    try {
+      const app = await setup()
+      app.pending().flush(orderDetailDto())
+      await app.settle()
+      const evidence = Array.from(
+        app.element().querySelectorAll<HTMLDetailsElement>("details")
+      ).find(item => /evidencia/i.test(item.querySelector("summary")?.textContent ?? ""))!
+      evidence.open = true
+      evidence.dispatchEvent(new Event("toggle"))
+      await app.settle()
+      app.http.expectOne(`${orderDetailApi}/17/evidencias`).flush([
+        {
+          idEvidencia: 31,
+          tipo: "INICIO",
+          tipoContenido: "image/jpeg",
+          tamanoBytes: 184320,
+          anchoPx: 1200,
+          altoPx: 900,
+          subidoPor: "Ana Torres",
+          fechaRegistro: "2026-09-01T17:05:00Z"
+        },
+        {
+          idEvidencia: 32,
+          tipo: "FIN",
+          tipoContenido: "image/png",
+          tamanoBytes: 20480,
+          anchoPx: 800,
+          altoPx: 600,
+          subidoPor: null,
+          fechaRegistro: "2026-09-01T21:30:00Z"
+        }
+      ])
+      await app.settle()
+      const photo = (kind: "inicio" | "fin") =>
+        Array.from(app.element().querySelectorAll<HTMLButtonElement>("button")).find(item =>
+          new RegExp(`ver foto de ${kind}`, "i").test(item.getAttribute("aria-label") ?? "")
+        )!
+      photo("inicio").click()
+      await app.settle()
+      app.http
+        .expectOne(`${orderDetailApi}/17/evidencias/INICIO`)
+        .flush(new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }), {
+          headers: { "Content-Type": "image/jpeg" }
+        })
+      await app.settle()
+      expect(created).toEqual(["blob:detail-1"])
+      expect(app.element().querySelector("img")?.getAttribute("src")).toBe("blob:detail-1")
+      // Second stage stays deferred while the session is replaced.
+      photo("fin").click()
+      await app.settle()
+      const deferred = app.http.expectOne(`${orderDetailApi}/17/evidencias/FIN`)
+      app.session.next(null)
+      await app.settle()
+      expect(deferred.cancelled).toBe(true)
+      expect(revoked).toEqual(["blob:detail-1"])
+      expect(app.element().querySelector("img")).toBeNull()
+      expect(app.text()).not.toContain("Ana Torres")
+      expect(app.element().querySelector("app-catalog-frame")).not.toBeNull()
+      app.http.expectNone(request => request.method !== "GET")
+    } finally {
+      delete objectUrls.createObjectURL
+      delete objectUrls.revokeObjectURL
+    }
+  })
+
   it.each(["server", "guest"] as const)(
     "dispatches no HTTP or protected DOM for %s",
     async mode => {

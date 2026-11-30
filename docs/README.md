@@ -404,7 +404,7 @@ Support states are independent of order states. Do not invent request states or 
 - Whether customers can directly create service requests.
 - Formal meaning of “boss,” final ACL and permission-based entry/navigation.
 - Exceptional order transitions, cancellations and duplicate-handling rules.
-- Actual OpenAPI contracts: DTOs, errors/correlation, pagination/sorting/filtering, dates/timezone, uploads/evidence, idempotency and QuickBooks synchronization semantics. Proposed endpoints in the functional source are not authorized contracts.
+- Actual OpenAPI contracts: DTOs, errors/correlation, pagination/sorting/filtering, dates/timezone, idempotency and QuickBooks synchronization semantics. Proposed endpoints in the functional source are not authorized contracts. Evidence photos now have an implemented local contract — the multipart `PATCH /api/ordenes/{id}/estado` with a `foto` part and the two private `ORDEN_LEER` reads, see [Order photo evidence](#order-photo-evidence--private-administration-viewer-t4) — but it is deployed nowhere, and retention, deletion, format/size limits and EXIF handling stay open.
 - Permanent credential persistence/cookie transport; temporary localStorage access/refresh persistence is explicitly approved, with fail-closed SSR. Auth refresh/revocation adapters do not certify live backend acceptance. Review private-route render modes when fuller backend sessions are introduced.
 - Generated versus manual API client, caching and retry policy, frontend observability and data policy.
 - Spanish/English localization and fallback, operational timezone/formatting, browser/performance acceptance measurements, E2E tooling and production hosting.
@@ -1499,7 +1499,72 @@ error mapping, identity rejection, cancellation, SSR), store specs for the gate 
 invalidation, and page/dialog specs for required-photo blocking, preview revocation, draft
 preservation, confirmed success and the preserved write-`404` behaviour. Technical only: no live
 backend/CORS run, no Railway volume, no cross-profile permission or redaction proof, and no
-Chrome/Edge/Firefox camera, keyboard or responsive acceptance.
+Chrome/Edge/Firefox camera, keyboard or responsive acceptance. The administration side that reads
+the same photos through the authorized contract is documented in
+[Order photo evidence — private administration viewer](#order-photo-evidence--private-administration-viewer-t4).
+
+## Order photo evidence — private administration viewer (T4)
+
+M05/RF05–RF06/HU05–HU06/P06 with M06/RF07/HU07/P07 context (RNF01, RNF03, RNF07, RNF09, RNF10,
+RNF12). The verified order detail of `/admin/operations/orders/:id` exposes the start and the
+completion photo to the audience that already reads every order. The images never live on the
+frontend host or in the browser: they are stored by the backend on a Railway persistent volume and
+read only through the authenticated API.
+
+| Topic          | Decision                                                                                                                                                                                                                                                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authority      | `ORDEN_LEER` plus the same order scope as `GET /api/ordenes/{id}`, which in the seeded permissions is `ADMINISTRADOR`/`ADMINISTRATIVO`. Assigned field staff (`ORDEN_LEER_ASIGNADA`) and the customer portal (`ORDEN_LEER_PROPIA`) are refused by the server with `403`; the view infers no ACL from a role name. |
+| Metadata       | `GET /api/ordenes/{id}/evidencias` → at most one `INICIO` and one `FIN` with `idEvidencia`, `tipo`, `tipoContenido`, `tamanoBytes`, `anchoPx`, `altoPx`, `subidoPor` and `fechaRegistro`. No storage key, volume path, checksum or filename exists in the payload. A `null`, blank or whitespace-only uploader shows the project's `No registrado` copy, never an empty cell, and a nonblank supplied name is printed verbatim. |
+| Bytes          | `GET /api/ordenes/{id}/evidencias/{tipo}` (`INICIO`\|`FIN`) with the stored MIME, `Content-Disposition: inline`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. The client fetches a blob and never points an `<img>` at the protected path, a public URL or a signed link.                                                     |
+| Strict decode  | Unknown stage, a MIME the backend never stores, a duplicated stage or identity, a missing instant or a non-blob body is an `INVALID_RESPONSE`, never a partial rendering. A blank/absent uploader stays the documented absence.                                                                                                                    |
+| Read demand    | The detail shows a closed `Fotos de evidencia` disclosure. Opening it reads the metadata once; a photo's bytes are read only after an explicit `Ver foto`. No polling, no cache, no TTL, no optimistic or fabricated evidence, and a retry is always a real read.                                                                                  |
+| Denials        | A `403` on the list or on the bytes is authoritative: it drops the refused list and every preview, fences in-flight reads and states the permission outcome with a retry; only a successful authorized read clears it. Transient failures keep verified rows with a stale notice and a GET-only retry.                                           |
+| Object URLs    | The authorized blob becomes a local object URL revoked on close, on collapse, on denial, on owner/session/route replacement and on destroy. A completion that arrives after any of those is fenced and cannot attach a preview. No bytes, filename, path or URL enter a log, a toast, a cache key or a route.                                     |
+| Unchanged      | The order observation, freshness, keyed views, access disclosure, write dialogs, routes, guards, store lifetimes, auth/HTTP providers and the staff upload behaviour. The evidence reads are an additive port on the existing repository token, implemented by the same root repository.                                                            |
+
+### Production configuration (documented, not applied)
+
+The approved storage option is the **backend's own filesystem mounted as a Railway persistent
+volume** (S6), never the container's ephemeral disk, the browser or the frontend host. Nothing here
+is deployed: no volume was created, no variable was set and no release exists.
+
+| Item            | Value / expectation                                                                                                                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Volume          | Declared in the Railway **service** (Settings → Volumes), never in the `Dockerfile` (which only copies `app.jar`) and never in `railway.json`.                                                                               |
+| Mount path      | `/data/evidencia`                                                                                                                                                                                                           |
+| Required env    | `EVIDENCIA_DIR=/data/evidencia` (no default: without it writes fail closed rather than using an ephemeral directory)                                                                                                         |
+| Optional env    | `EVIDENCIA_MAXIMO_BYTES=5242880`, `EVIDENCIA_MAXIMO_PIXELS=4096`                                                                                                                                                             |
+| Redeploy        | The volume persists across a redeploy; the container does not. Deleting the volume deletes the photos.                                                                                                                      |
+| Backup          | No backup policy exists yet. Restoring needs an external copy of the volume **and** the matching `evidencia_orden` rows; one without the other is useless.                                                                   |
+| Instances       | A single service instance is assumed; more than one would need a confirmed shared volume.                                                                                                                                   |
+| Frontend host   | Unchanged and static: no image is served, proxied or cached by it. HTTPS is required in production, and the existing `/api/health` healthcheck and `ON_FAILURE` restart policy stay as they are.                              |
+| Release order   | Publish backend and frontend together: the read contract is new on both sides, so an older backend never sees these reads and an older frontend shows no evidence section. No production data is deleted by this work (S5).    |
+
+### Local technical acceptance guide
+
+Observed in this repository, deterministic, with synthetic fixtures and no live call:
+
+1. `npx ng test --watch=false --include=src/app/features/operations` → operations feature suite green.
+2. `npx ng test --watch=false --include=src/app/experiences/staff` → the T3 upload behaviour is unchanged.
+3. `npx --no-install tsc -p tsconfig.app.json --noEmit` and `tsc -p tsconfig.spec.json --noEmit` → clean.
+4. `npm run build` → exit `0`, static prerender complete; the known initial-bundle and `agenda-board.css` budget warnings remain.
+5. In the viewer spec: no read before the disclosure opens, one read per open, the strict decode and duplicate refusal, the verified-empty state, one retry read after a failure, the `403` latch, the explicit blob read, object-URL creation and revocation on close/collapse/destroy, the denial that drops list and previews, the fenced pending completion, the blank/whitespace-only uploader rendered as `No registrado` with a nonblank name kept verbatim, and no dispatch on the server platform.
+6. In the order detail spec: an owner replacement during a deferred evidence read cancels it, and the new owner mounts its own closed disclosure with no stale row or preview; a logout during a deferred bytes read revokes the ready preview and cancels the read. Neither path dispatches a write.
+
+### Remaining live checks (not performed here)
+
+- [ ] Mount the Railway volume at `/data/evidencia`, set `EVIDENCIA_DIR` and run one real start and one real completion with photos.
+- [ ] Confirm the admin sees both photos and that no request reaches a public path or a static directory.
+- [ ] Confirm `403` for assigned field staff and for a portal customer on both evidence endpoints.
+- [ ] Confirm `404` for a foreign order and for a stage without a photo, and the sanitized `500` when an expected file is unreadable.
+- [ ] Confirm CORS and HTTPS in the deployed pair, and that `/api/health` and the restart policy still pass.
+- [ ] Chrome/Edge/Firefox keyboard, focus and responsive acceptance of the disclosure and the opened photo.
+- [ ] Native review of this frontend slice; the T3 native attempt could not start.
+
+Evidence boundary: mapping/validation/demand-load/preview-revocation/denial/fencing behaviour is
+covered by the feature specs above; live backend/CORS, cross-profile permission and redaction, real
+201/409 payloads, browser acceptance and exhaustive accessibility remain unverified. The Railway
+configuration above is documentation, not a deployment, and carries no credential or live user data.
 
 ## Staff absences — frontend T3 (S2–S7, S9–S11)
 

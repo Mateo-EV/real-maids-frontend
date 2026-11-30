@@ -3,6 +3,11 @@ import { Observable } from "rxjs"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
 import { Result } from "@/app/shared/utils/result"
 import { OrderStatus } from "../entities/order-status.entity"
+import {
+  OrderEvidenceImage,
+  OrderEvidenceKind,
+  OrderEvidenceSummary
+} from "../entities/order-evidence.entity"
 import { Quote } from "../entities/quote.entity"
 import { QuoteLine } from "../entities/quote-line.entity"
 import { ReschedulingReason } from "../entities/rescheduling-reason.entity"
@@ -62,6 +67,9 @@ export interface OperationsRepository {
     query: ServiceOrderQuery
   ): Observable<Result<PaginationResponse<ServiceOrderSummary>, OperationsError>>
   getOrder(id: number): Observable<Result<ServiceOrderDetail, OperationsError>>
+  // T4 read capability lives in `OrderEvidenceRepository` below: metadata and bytes are separate
+  // private documents, so the port keeps them in their own contract instead of widening every
+  // existing order binding.
   createOrder(
     params: CreateServiceOrderParams
   ): Observable<Result<ServiceOrderDetail, OperationsError>>
@@ -129,6 +137,23 @@ export interface OperationsRepository {
   ): Observable<Result<ReschedulingReason, OperationsError>>
 }
 
-export const OPERATIONS_REPOSITORY = new InjectionToken<OperationsRepository>(
-  "operations.repository"
-)
+/**
+ * T4/S1/S3 — authorized photo-evidence reads of one order.
+ *
+ * Same order scope and same `ORDEN_LEER` authority as `GET /api/ordenes/{id}`; the bytes are fetched
+ * through the authenticated client and never referenced by a public URL. It stays its own port
+ * because the storage-free contract (no key, path, checksum or filename in the payload) is a distinct
+ * boundary, and because reading orders does not imply reading the work photos. The single root
+ * implementation owns both capabilities, so the repository token requires the pair.
+ */
+export interface OrderEvidenceRepository {
+  getOrderEvidence(id: number): Observable<Result<readonly OrderEvidenceSummary[], OperationsError>>
+  getOrderEvidenceImage(
+    id: number,
+    kind: OrderEvidenceKind
+  ): Observable<Result<OrderEvidenceImage, OperationsError>>
+}
+
+export const OPERATIONS_REPOSITORY = new InjectionToken<
+  OperationsRepository & OrderEvidenceRepository
+>("operations.repository")

@@ -197,6 +197,10 @@
                 }
               </div>
             </section>
+            @if (view.id; as ownerId) {
+              <!-- Keyed by the view above: a route/session replacement destroys it and revokes previews. -->
+              <app-order-evidence [orderId]="ownerId" />
+            }
             <section aria-labelledby="order-history-title" class="min-w-0 border-t pt-5">
               <h2 id="order-history-title" class="text-sm font-semibold">Historial de estados</h2>
               <div class="mt-4 flex min-w-0 flex-col gap-4">

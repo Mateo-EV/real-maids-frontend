@@ -311,3 +311,52 @@ refusals before HTTP, error mapping, response identity, cancellation and SSR;
 identity rejection, one-shot invalidation and the unchanged refusal passthrough. Live backend,
 Railway volume, CORS, cross-profile permission/redaction and browser camera/keyboard acceptance
 remain unverified.
+
+## T4 order photo evidence — the private administration viewer
+
+M05/RF05–RF06/HU05–HU06/P06 with M06/RF07/HU07/P07 context (RNF01, RNF03, RNF07, RNF09, RNF10,
+RNF12). The verified order detail of `/admin/operations/orders/:id` now shows the start and the
+completion photo to the operator audience that already reads every order (`ORDEN_LEER`, which the
+seeded permissions grant to `ADMINISTRADOR` and `ADMINISTRATIVO`). Assigned field staff
+(`ORDEN_LEER_ASIGNADA`) and the customer portal (`ORDEN_LEER_PROPIA`) are refused by the server; the
+panel infers no ACL from a role name and no transition from the presence of a photo.
+
+| Piece                | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Metadata read        | `GET /api/ordenes/{id}/evidencias` through `ListOrderEvidenceUseCase`, decoded strictly: `idEvidencia` positive int32, `tipo` in `INICIO`/`FIN`, `tipoContenido` in `image/jpeg`/`image/png`, positive `tamanoBytes`/`anchoPx`/`altoPx`, `subidoPor` text or the documented null, `fechaRegistro` as a supplied instant. Duplicate stage or identity is `INVALID_RESPONSE`; order is the supplied one.                                                                   |
+| Bytes read           | `GET /api/ordenes/{id}/evidencias/{tipo}` through `GetOrderEvidenceImageUseCase` with `responseType: "blob"` and `observe: "response"`. The stored MIME comes from the response header, the body must be a non-empty blob, and the request is never a bare `<img src>` to the protected path.                                                                                                                                                                            |
+| Wire rules           | Both reads keep `transferCache: false` and use the shared auth interceptor unchanged; `apiConflictContext()` preserves the documented `404` (order out of scope or a stage without a photo) instead of folding it into a generic transport error. `403` stays authoritative.                                                                                                                                                                                             |
+| When it reads        | Nothing on the verified detail until the operator opens the native `Fotos de evidencia` disclosure, then one metadata read; the bytes of a stage only after an explicit `Ver foto`. There is no polling, no cache, no TTL, no store and no extra root subscription, so a retry is always a real read.                                                                                                                                                                    |
+| Disclosure behaviour | Collapsing drops the metadata DOM, revokes every preview and fences in-flight reads; reopening reads once more. The panel is keyed by the page's route/session view, so an owner, session, deadline or route replacement destroys it and revokes.                                                                                                                                                                                                                        |
+| Preview handling     | The authorized blob becomes a local object URL created on the explicit open, revoked on close, on collapse, on denial, on replacement and on destroy. No filename, storage path, checksum, byte count or image URL is logged, cached, routed or turned into a public link.                                                                                                                                                                                               |
+| Denial and failures  | `403` on the list or on the bytes is authoritative: the panel drops the refused list and every preview, fences pending completions and states the permission outcome with an explicit retry; only a successful authorized read clears it, and a later transient failure cannot present the denial as staleness. A transient failure keeps verified rows with a stale notice and a GET-only retry; a `404` on the bytes is reported, never surfaced as an invented photo. |
+| Sensitivity          | The view shows kind, uploader name and the UTC registration instant only. A `null`, blank or whitespace-only `subidoPor` renders as the project's absence copy (`No registrado`), never as an empty cell; a nonblank supplied name is printed verbatim, neither trimmed nor rewritten. Property access instructions and door codes stay in their own disclosure and never enter this projection; nothing here certifies backend redaction or authorization.              |
+| SSR and session      | The server platform dispatches no evidence read, and the panel renders nothing without a verified owner. Same-session renewal preserves the page; logout, expiry or an identity/deadline replacement destroys the panel and its previews.                                                                                                                                                                                                                                |
+
+PRESERVE: `ServiceOrderDetailPage` keeps its single order observation, its keyed views, its access
+disclosure, its write dialogs and its 30000 ms order-read freshness untouched. The new capability is
+an additive port (`OrderEvidenceRepository`) on the existing repository token, implemented by the same
+root `OperationsRepositoryImpl`, so `provideOperationsRequestReads()` composition, HTTP and auth
+providers, store lifetimes and routes are unchanged. `OperationsRepository` itself keeps its previous
+members; the token requires both interfaces because the single implementation owns both capabilities.
+This keeps `operations-contracts.spec.ts`, which builds a full `OperationsRepository` fixture, valid
+without editing it.
+
+Evidence: [order-evidence.spec.ts](presentation/components/order-evidence/order-evidence.spec.ts)
+drives the real use cases, repository and HTTP source through `HttpTestingController` for: no read
+before the disclosure opens; the exact metadata request (URL, no params, `transferCache: false`,
+conflict context) and the strict decode including the duplicate-stage refusal; the verified-empty
+state; a retryable error with exactly one retry read; the `403` denial and its clearance only by an
+authorized read; the explicit byte read (`responseType: "blob"`, conflict context) and object-URL
+creation; revocation on close, on collapse and on destroy with the cancelled in-flight read; the
+denial that drops the verified list and every preview; the pending completion fenced by that denial;
+the blank/whitespace-only uploader rendered as `No registrado` next to a nonblank supplied name kept
+verbatim; and no dispatch on the server platform. The order detail spec
+adds the consumer wiring (the disclosure exists only on the verified detail, reads once when opened,
+mounts no bytes and no access secret), the deferred owner-replacement fence (a pending metadata read is
+cancelled, the discarded production request cannot be flushed, and the new owner mounts its own closed
+disclosure with no stale row, preview or `Cargando evidencias` state) and the deferred session fence (a
+ready preview's object URL is revoked, a pending bytes read is cancelled and no protected DOM survives a
+logout) — both asserting that no non-`GET` request is ever dispatched. Every pre-existing detail case
+still passes. Technical only: no live backend/CORS run, no Railway volume, no cross-profile permission
+or redaction proof, and no Chrome/Edge/Firefox keyboard or responsive acceptance.

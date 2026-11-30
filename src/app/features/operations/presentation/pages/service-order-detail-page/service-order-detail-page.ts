@@ -22,6 +22,7 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { ServiceOrderScheduleDialog } from "../../components/service-order-schedule-dialog/service-order-schedule-dialog"
 import { ServiceOrderTeamDialog } from "../../components/service-order-team-dialog/service-order-team-dialog"
+import { OrderEvidence } from "../../components/order-evidence/order-evidence"
 import { ServiceOrderWriteDialogContext } from "../../components/service-order-write-dialog-context"
 import {
   catchError,
@@ -71,6 +72,7 @@ type DetailField = readonly [label: string, value: string | number | null]
   imports: [
     RouterLink,
     CatalogFrame,
+    OrderEvidence,
     HlmAlertImports,
     HlmBadgeImports,
     BadgeTone,

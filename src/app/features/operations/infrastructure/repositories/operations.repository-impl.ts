@@ -2,7 +2,10 @@ import { inject, Injectable } from "@angular/core"
 import { of } from "rxjs"
 import { Result } from "@/app/shared/utils/result"
 import { OperationsError } from "../../domain/errors/operations.error"
-import { OperationsRepository } from "../../domain/repositories/operations.repository"
+import {
+  OrderEvidenceRepository,
+  OperationsRepository
+} from "../../domain/repositories/operations.repository"
 import { ServiceRequestsHttpSource } from "../source/service-requests-http.source"
 import { ServiceOrdersHttpSource } from "../source/service-orders-http.source"
 import { AgendaHttpSource } from "../source/agenda-http.source"
@@ -27,6 +30,10 @@ export class OperationsRepositoryImpl implements OperationsRepository {
     this.source.cancelRequest(id, params)
   getOrders: OperationsRepository["getOrders"] = query => this.orders.getOrders(query)
   getOrder: OperationsRepository["getOrder"] = id => this.orders.getOrder(id)
+  getOrderEvidence: OrderEvidenceRepository["getOrderEvidence"] = id =>
+    this.orders.getOrderEvidence(id)
+  getOrderEvidenceImage: OrderEvidenceRepository["getOrderEvidenceImage"] = (id, kind) =>
+    this.orders.getOrderEvidenceImage(id, kind)
   createOrder: OperationsRepository["createOrder"] = params => this.orders.createOrder(params)
   updateOrder: OperationsRepository["updateOrder"] = unsupported
   changeOrderStatus: OperationsRepository["changeOrderStatus"] = (id, params, evidence) =>

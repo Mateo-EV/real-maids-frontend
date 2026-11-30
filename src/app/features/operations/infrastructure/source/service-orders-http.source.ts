@@ -7,6 +7,11 @@ import { apiConflictContext } from "@/app/core/http/api-conflict-context"
 import { apiOrigin } from "@/app/features/auth/infrastructure/http/auth-http-policy"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
 import { Result } from "@/app/shared/utils/result"
+import {
+  OrderEvidenceImage,
+  OrderEvidenceKind,
+  OrderEvidenceSummary
+} from "../../domain/entities/order-evidence.entity"
 import { OperationsError } from "../../domain/errors/operations.error"
 import {
   ReschedulingReasonSummary,
@@ -24,6 +29,11 @@ import { positiveId, requestError } from "./service-requests-http.validation"
 import { order, orderDetail, orderPage, orderPagination } from "./service-orders-http.validation"
 import { createOrderBody, createdOrderDetail } from "./service-orders-create.validation"
 import { activeReschedulingReasons, scheduleOrderBody } from "./service-orders-schedule.validation"
+import {
+  orderEvidenceImage,
+  orderEvidenceList,
+  orderEvidenceStage
+} from "./service-order-evidence.validation"
 import { assignmentsBody, captureAssignments } from "./service-orders-assignments.validation"
 import {
   changeOrderStatusBody,
@@ -251,5 +261,66 @@ export class ServiceOrdersHttpSource {
         })
         .pipe(map(value => orderDetail(value, id)))
     })
+  }
+
+  // T4: the documented metadata list. A 404 is the order out of scope (or absent), so the documented
+  // absence body is preserved exactly like the detail read; `403` stays authoritative.
+  getOrderEvidence(
+    id: number
+  ): Observable<Result<readonly OrderEvidenceSummary[], OperationsError>> {
+    return this.read(() => {
+      if (!positiveId(id))
+        throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
+      return this.http
+        .get<unknown>(`${this.url}/${id}/evidencias`, {
+          transferCache: false,
+          context: apiConflictContext()
+        })
+        .pipe(map(value => orderEvidenceList(value)))
+    }).pipe(
+      map(result =>
+        result.success
+          ? result
+          : Result.failure(
+              new OperationsError(
+                result.error.code,
+                "No se pudieron consultar las evidencias de la orden."
+              )
+            )
+      )
+    )
+  }
+
+  // T4: authorized bytes of one stage. `responseType: "blob"` keeps the image out of the JSON path,
+  // the response header carries the stored MIME, and nothing is ever referenced by a bare URL.
+  getOrderEvidenceImage(
+    id: number,
+    kind: OrderEvidenceKind
+  ): Observable<Result<OrderEvidenceImage, OperationsError>> {
+    return this.read(() => {
+      if (!positiveId(id))
+        throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
+      const stage = orderEvidenceStage(kind)
+      return this.http
+        .get(`${this.url}/${id}/evidencias/${stage}`, {
+          responseType: "blob",
+          observe: "response",
+          transferCache: false,
+          context: apiConflictContext()
+        })
+        .pipe(
+          map(response =>
+            orderEvidenceImage(response.body, response.headers.get("Content-Type"), stage)
+          )
+        )
+    }).pipe(
+      map(result =>
+        result.success
+          ? result
+          : Result.failure(
+              new OperationsError(result.error.code, "No se pudo abrir la foto de evidencia.")
+            )
+      )
+    )
   }
 }

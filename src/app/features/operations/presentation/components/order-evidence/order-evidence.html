@@ -1,0 +1,134 @@
+<section class="min-w-0 border-t pt-5">
+  <details #evidenceDisclosure class="rounded-lg border" (toggle)="toggle(evidenceDisclosure)">
+    <summary
+      class="cursor-pointer rounded-sm p-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      Fotos de evidencia
+    </summary>
+    @if (opened() && evidenceDisclosure.open) {
+      <div class="border-t p-4">
+        <p class="max-w-prose text-xs text-muted-foreground">
+          Una foto de llegada (INICIO) y otra de trabajo terminado (FIN). Las imágenes se abren con
+          una acción explícita y solo se consultan con permiso de lectura de órdenes.
+        </p>
+
+        @if (loading()) {
+          <div role="status" class="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <hlm-spinner aria-label="Cargando evidencias" />Cargando evidencias…
+          </div>
+        }
+        @if (denied()) {
+          <div class="mt-4" hlmAlert variant="destructive">
+            <h3 hlmAlertTitle>No tienes permiso para consultar las evidencias de esta orden.</h3>
+            <p hlmAlertDescription>
+              La autorización la decide el servidor. El resto del detalle sigue disponible.
+            </p>
+          </div>
+        } @else if (error()) {
+          <div class="mt-4" hlmAlert variant="destructive">
+            <h3 hlmAlertTitle>{{ error() }}</h3>
+            <div hlmAlertDescription>
+              @if (verified()) {
+                <p>Los datos pueden estar desactualizados.</p>
+              }
+            </div>
+          </div>
+        }
+        @if (denied() || error()) {
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            class="mt-3"
+            [disabled]="loading()"
+            (click)="load()"
+          >
+            Reintentar
+          </button>
+        }
+
+        @if (verified() && !items().length) {
+          <div class="mt-4" hlmEmpty>
+            <div hlmEmptyHeader>
+              <h3 hlmEmptyTitle>No se registraron fotos de evidencia para esta orden.</h3>
+              <p hlmEmptyDescription>
+                Las fotos de inicio y de fin son obligatorias al ejecutar el servicio.
+              </p>
+            </div>
+          </div>
+        }
+
+        @if (items().length) {
+          <div class="mt-4 flex min-w-0 flex-col gap-4">
+            @for (evidence of items(); track evidence.id) {
+              <article class="min-w-0 rounded-lg border p-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <span hlmBadge variant="outline">{{ kindLabel(evidence.kind) }}</span>
+                  <button
+                    hlmBtn
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    [attr.aria-label]="
+                      (imageState(evidence.kind).status === 'ready' ? 'Ocultar' : 'Ver') +
+                      ' foto de ' +
+                      kindName(evidence.kind)
+                    "
+                    [attr.aria-expanded]="imageState(evidence.kind).status === 'ready'"
+                    (click)="toggleImage(evidence.kind)"
+                  >
+                    {{ imageState(evidence.kind).status === "ready" ? "Ocultar" : "Ver foto" }}
+                  </button>
+                </div>
+                <dl class="mt-3 grid min-w-0 gap-x-8 gap-y-4 sm:grid-cols-2">
+                  <div class="min-w-0">
+                    <dt class="text-xs text-muted-foreground">Subido por</dt>
+                    <dd class="mt-1 text-sm break-words">
+                      {{ uploaderName(evidence.uploadedBy) }}
+                    </dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="text-xs text-muted-foreground">Registro (UTC)</dt>
+                    <dd class="mt-1 text-sm break-words">
+                      {{ evidence.registeredAt.toISOString() }}
+                    </dd>
+                  </div>
+                </dl>
+                @if (imageState(evidence.kind).status === "loading") {
+                  <div
+                    role="status"
+                    class="mt-3 flex items-center gap-2 text-sm text-muted-foreground"
+                  >
+                    <hlm-spinner aria-label="Cargando foto" />Cargando foto…
+                  </div>
+                } @else if (imageState(evidence.kind).url; as preview) {
+                  <img
+                    class="mt-3 max-h-96 w-auto max-w-full rounded-lg border"
+                    [src]="preview"
+                    [alt]="'Foto de evidencia de ' + kindName(evidence.kind)"
+                  />
+                } @else if (imageState(evidence.kind).status === "error") {
+                  <div class="mt-3">
+                    <p role="alert" class="text-destructive text-sm">
+                      {{ imageState(evidence.kind).message }}
+                    </p>
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="mt-2"
+                      (click)="toggleImage(evidence.kind)"
+                    >
+                      Reintentar foto
+                    </button>
+                  </div>
+                }
+              </article>
+            }
+          </div>
+        }
+      </div>
+    }
+  </details>
+</section>
