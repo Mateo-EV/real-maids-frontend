@@ -15,6 +15,7 @@ import {
 import {
   IntegrationEventQuery,
   QuickbooksOrderParams,
+  RetrySynchronizationParams,
   SynchronizationQuery,
   SynchronizeCustomerParams
 } from "../../domain/params/quickbooks.params"
@@ -32,6 +33,7 @@ import {
   QuickbooksMemoryCustomer,
   QuickbooksMemoryOrder,
   QuickbooksMemoryState,
+  RETRIED_AT,
   SYNCHRONIZED_AT
 } from "./quickbooks-memory.seed"
 
@@ -62,6 +64,20 @@ const pageOf = <T>(
 }
 
 const positiveInt = (value: number): boolean => Number.isSafeInteger(value) && value > 0
+
+/** The document's failed state; only a record holding it is eligible for an explicit retry. */
+const FAILED_SYNCHRONIZATION = "ERROR"
+
+/** BIGINT identifiers arrive as decimal strings; only a positive safe integer is addressable. */
+const positiveDecimal = (value: string): boolean =>
+  /^\d+$/.test(value) && Number(value) > 0 && Number.isSafeInteger(Number(value))
+
+/** Synthetic destination of a record's entity; a failure of another entity names none. */
+const endpointFor = (localEntity: string): string | null => {
+  if (localEntity === "CLIENTE") return "/customers"
+  if (localEntity === "ORDEN") return "/invoices"
+  return null
+}
 
 /**
  * Mutable document held by the feature injector that composes it.
@@ -229,6 +245,75 @@ export class QuickbooksMemorySource {
     })
   }
 
+  /**
+   * Explicit retry of one failed synchronization. It settles like every other mutation: a browser
+   * document with an active connection, a malformed identifier, an unknown record and a record
+   * that is no longer failed all refuse before the document is touched, so a repeated dispatch can
+   * never add a second attempt, a second event or a second record. A confirmed retry advances that
+   * same record — one more attempt, the synchronized state, a cleared error summary and the
+   * reference of its entity — and appends exactly one event describing it. No invoice or payment
+   * is read or written here, and no external service or clock participates.
+   */
+  retrySynchronization(
+    params: RetrySynchronizationParams
+  ): Observable<Result<SynchronizationSummary, QuickbooksError>> {
+    return settle(() => {
+      if (!positiveDecimal(params.synchronizationId))
+        return Result.failure(new QuickbooksError("VALIDATION", "Sincronización inválida."))
+      if (!this.isBrowser) return Result.failure(new QuickbooksServerMutationError())
+      if (!this.state.status.isConnected)
+        return Result.failure(
+          new QuickbooksError("UNCONFIGURED", "La conexión con QuickBooks no está activa.")
+        )
+      const stored = this.state.synchronizations.find(item => item.id === params.synchronizationId)
+      if (!stored)
+        return Result.failure(
+          new QuickbooksError("NOT_FOUND", "La sincronización ya no está disponible.")
+        )
+      if (stored.status !== FAILED_SYNCHRONIZATION)
+        return Result.failure(
+          new QuickbooksError(
+            "INTEGRATION_REJECTED",
+            "La sincronización ya está resuelta en QuickBooks."
+          )
+        )
+
+      const advanced: SynchronizationSummary = {
+        ...stored,
+        status: "SINCRONIZADO",
+        attemptCount: stored.attemptCount + 1,
+        lastSynchronizedAt: new Date(RETRIED_AT.getTime()),
+        lastErrorSummary: null,
+        externalId: stored.externalId ?? this.externalIdFor(stored)
+      }
+      const eventId = this.nextEventId()
+      const event: IntegrationEventSummary = {
+        id: eventId,
+        eventType: "SYNC",
+        entity: advanced.localEntity,
+        localId: advanced.localId,
+        externalId: advanced.externalId,
+        httpMethod: "POST",
+        endpoint: endpointFor(advanced.localEntity),
+        httpStatus: 200,
+        requestId: `req-${eventId}`,
+        result: "EXITOSO",
+        errorSummary: null,
+        payloadSummary: "Synchronization retried",
+        occurredAt: new Date(RETRIED_AT.getTime())
+      }
+
+      this.state = {
+        ...this.state,
+        synchronizations: this.state.synchronizations.map(item =>
+          item.id === advanced.id ? advanced : item
+        ),
+        events: [...this.state.events, event]
+      }
+      return Result.success(copySynchronization(advanced))
+    })
+  }
+
   /** Feature-local workbench reads for the later units; not part of the domain contract. */
   readCustomers(): QuickbooksCustomerRow[] {
     return this.state.customers.map(customer => {
@@ -280,6 +365,22 @@ export class QuickbooksMemorySource {
       return Number.isSafeInteger(value) && value > current ? value : current
     }, 0)
     return String(highest + 1)
+  }
+
+  /** Deterministic allocation: the highest event the document holds plus one. */
+  private nextEventId(): string {
+    const highest = this.state.events.reduce((current, item) => {
+      const value = Number(item.id)
+      return Number.isSafeInteger(value) && value > current ? value : current
+    }, 0)
+    return String(highest + 1)
+  }
+
+  /** The reference of a record's local entity; an entity without one keeps its null reference. */
+  private externalIdFor(record: SynchronizationSummary): string | null {
+    if (record.localEntity !== "CLIENTE") return null
+    const localId = Number(record.localId)
+    return positiveInt(localId) ? customerExternalId(localId) : null
   }
 
   /** Deterministic allocation: the highest receipt the document holds plus one. */

@@ -17,6 +17,11 @@ import {
   ListQuickbooksOrdersUseCase,
   RefreshQuickbooksOrderPaymentUseCase
 } from "../application/use-cases/quickbooks-orders.use-cases"
+import {
+  ListQuickbooksEventsUseCase,
+  ListQuickbooksSynchronizationsUseCase,
+  RetryQuickbooksSynchronizationUseCase
+} from "../application/use-cases/quickbooks-history.use-cases"
 import { QUICKBOOKS_REPOSITORY } from "../domain/repositories/quickbooks.repository"
 import { QuickbooksRepositoryImpl } from "./repositories/quickbooks.repository-impl"
 import { QuickbooksMemorySource } from "./source/quickbooks-memory.source"
@@ -41,6 +46,9 @@ export function provideQuickbooksMemory(): EnvironmentProviders {
     ListQuickbooksOrdersUseCase,
     InvoiceQuickbooksOrderUseCase,
     GetQuickbooksOrderInvoiceUseCase,
-    RefreshQuickbooksOrderPaymentUseCase
+    RefreshQuickbooksOrderPaymentUseCase,
+    ListQuickbooksSynchronizationsUseCase,
+    ListQuickbooksEventsUseCase,
+    RetryQuickbooksSynchronizationUseCase
   ])
 }

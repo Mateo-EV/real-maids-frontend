@@ -45,6 +45,9 @@ export const SYNCHRONIZED_AT = new Date("2026-11-28T10:15:00Z")
 /** Fixed synthetic issuance instant of the invoices this document creates. */
 export const INVOICE_ISSUED_AT = new Date("2026-11-29T16:40:00Z")
 
+/** Fixed synthetic instant of an explicit retry of one failed synchronization. */
+export const RETRIED_AT = new Date("2026-11-30T09:20:00Z")
+
 /** Feature-local reference of the synthetic QuickBooks customer; no external service is called. */
 export const customerExternalId = (customerId: number): string => `QB-CUS-${customerId}01`
 

@@ -42,12 +42,12 @@ export class QuickbooksRepositoryImpl implements QuickbooksRepository {
     return this.source.refreshOrderPayment(params)
   }
 
-  // Later units replace each contained refusal with its own in-memory behavior.
-  requestAuthorization() {
-    return of(Result.failure(new QuickbooksPendingActionError("requestAuthorization")))
+  retrySynchronization(params: Parameters<QuickbooksRepository["retrySynchronization"]>[0]) {
+    return this.source.retrySynchronization(params)
   }
 
-  retrySynchronization() {
-    return of(Result.failure(new QuickbooksPendingActionError("retrySynchronization")))
+  // The authorization request stays a contained refusal: this module never redirects to a provider.
+  requestAuthorization() {
+    return of(Result.failure(new QuickbooksPendingActionError("requestAuthorization")))
   }
 }

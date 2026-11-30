@@ -133,30 +133,21 @@ describe("QuickBooks in-memory composition", () => {
     expect(await status(composed.status)).toEqual(reconnected)
   })
 
-  it("returns typed, contained outcomes for the actions this unit does not wire yet", async () => {
+  it("returns a typed, contained outcome for the one action this unit leaves unwired", async () => {
     const composed = compose()
     const before = await status(composed.status)
-    const attempts = [
-      ["requestAuthorization", await firstValueFrom(composed.repository.requestAuthorization())],
-      [
-        "retrySynchronization",
-        await firstValueFrom(
-          composed.repository.retrySynchronization({ synchronizationId: "7702" })
-        )
-      ]
-    ] as const
+    const attempt = await firstValueFrom(composed.repository.requestAuthorization())
 
-    for (const [action, attempt] of attempts) {
-      expect(attempt.success).toBe(false)
-      if (attempt.success) throw new Error(`${action} settled`)
-      expect(attempt.error).toBeInstanceOf(QuickbooksPendingActionError)
-      expect((attempt.error as QuickbooksPendingActionError).action).toBe(action)
-      expect(attempt.error.code).toBe("UNCONFIGURED")
-    }
+    expect(attempt.success).toBe(false)
+    if (attempt.success) throw new Error("requestAuthorization settled")
+    expect(attempt.error).toBeInstanceOf(QuickbooksPendingActionError)
+    expect((attempt.error as QuickbooksPendingActionError).action).toBe("requestAuthorization")
+    expect(attempt.error.code).toBe("UNCONFIGURED")
 
     // Contained: nothing else about the document changed.
     expect(await status(composed.status)).toEqual(before)
     expect(await unwrap(composed.repository.getSynchronizations({}))).toMatchObject({ total: 3 })
+    expect(await unwrap(composed.repository.getEvents({}))).toMatchObject({ total: 4 })
   })
 
   it("reads the seeded projections with effective paging and defensive copies", async () => {
