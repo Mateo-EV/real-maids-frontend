@@ -24,6 +24,7 @@ import {
   copyInvoice,
   copyStatus,
   copySynchronization,
+  createInvoiceForOrder,
   createQuickbooksMemoryState,
   disconnectedStatus,
   connectedStatus,
@@ -159,6 +160,49 @@ export class QuickbooksMemorySource {
     })
   }
 
+  /**
+   * Explicit invoicing of one order. Every refusal happens before the document is touched: a
+   * malformed ID, server rendering, a disconnected connection, an unknown order and an order
+   * that already holds an invoice. The last one is the deterministic duplicate prevention, so a
+   * repeated dispatch can never append a second invoice, another record or an extra attempt.
+   * Amounts, calendar dates, customer references and the payment state are copied from what the
+   * order already supplies; no total, tax or balance is computed and no external service is read.
+   */
+  invoiceOrder(
+    params: QuickbooksOrderParams
+  ): Observable<Result<QuickbooksInvoice, QuickbooksError>> {
+    return settle(() => {
+      if (!positiveInt(params.orderId))
+        return Result.failure(new QuickbooksError("VALIDATION", "Orden inválida."))
+      if (!this.isBrowser) return Result.failure(new QuickbooksServerMutationError())
+      if (!this.state.status.isConnected)
+        return Result.failure(
+          new QuickbooksError("UNCONFIGURED", "La conexión con QuickBooks no está activa.")
+        )
+      const order = this.state.orders.find(item => item.id === params.orderId)
+      if (!order)
+        return Result.failure(
+          new QuickbooksError("NOT_FOUND", "La orden no está disponible para facturar.")
+        )
+      if (order.invoiceReceiptId !== null)
+        return Result.failure(
+          new QuickbooksError(
+            "INTEGRATION_REJECTED",
+            "La orden ya tiene una factura emitida en QuickBooks."
+          )
+        )
+      const invoice = createInvoiceForOrder(order, this.nextReceiptId())
+      this.state = {
+        ...this.state,
+        orders: this.state.orders.map(item =>
+          item.id === order.id ? { ...item, invoiceReceiptId: invoice.receiptId } : item
+        ),
+        invoices: [invoice, ...this.state.invoices]
+      }
+      return Result.success(copyInvoice(invoice))
+    })
+  }
+
   /** Feature-local workbench reads for the later units; not part of the domain contract. */
   readCustomers(): QuickbooksCustomerRow[] {
     return this.state.customers.map(customer => {
@@ -210,5 +254,10 @@ export class QuickbooksMemorySource {
       return Number.isSafeInteger(value) && value > current ? value : current
     }, 0)
     return String(highest + 1)
+  }
+
+  /** Deterministic allocation: the highest receipt the document holds plus one. */
+  private nextReceiptId(): number {
+    return this.state.invoices.reduce((current, item) => Math.max(current, item.receiptId), 0) + 1
   }
 }

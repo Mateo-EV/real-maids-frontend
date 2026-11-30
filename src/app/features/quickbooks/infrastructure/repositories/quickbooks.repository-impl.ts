@@ -34,13 +34,13 @@ export class QuickbooksRepositoryImpl implements QuickbooksRepository {
     return this.source.synchronizeCustomer(params)
   }
 
+  invoiceOrder(params: Parameters<QuickbooksRepository["invoiceOrder"]>[0]) {
+    return this.source.invoiceOrder(params)
+  }
+
   // Later units replace each contained refusal with its own in-memory behavior.
   requestAuthorization() {
     return of(Result.failure(new QuickbooksPendingActionError("requestAuthorization")))
-  }
-
-  invoiceOrder() {
-    return of(Result.failure(new QuickbooksPendingActionError("invoiceOrder")))
   }
 
   refreshOrderPayment() {

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Result } from "@/app/shared/utils/result"
 import { QUICKBOOKS_CONNECTION } from "../application/ports/quickbooks-connection.port"
 import { QUICKBOOKS_CUSTOMERS } from "../application/ports/quickbooks-customers.port"
+import { QUICKBOOKS_ORDERS } from "../application/ports/quickbooks-orders.port"
 import {
   ConnectQuickbooksUseCase,
   DisconnectQuickbooksUseCase,
@@ -92,6 +93,7 @@ describe("QuickBooks in-memory composition", () => {
     expect(() => TestBed.inject(QUICKBOOKS_REPOSITORY)).toThrow()
     expect(() => TestBed.inject(QUICKBOOKS_CONNECTION)).toThrow()
     expect(() => TestBed.inject(QUICKBOOKS_CUSTOMERS)).toThrow()
+    expect(() => TestBed.inject(QUICKBOOKS_ORDERS)).toThrow()
   })
 
   it("settles the connection state entirely in memory without producing a redirect", async () => {
@@ -136,7 +138,6 @@ describe("QuickBooks in-memory composition", () => {
     const before = await status(composed.status)
     const attempts = [
       ["requestAuthorization", await firstValueFrom(composed.repository.requestAuthorization())],
-      ["invoiceOrder", await firstValueFrom(composed.repository.invoiceOrder({ orderId: 501 }))],
       [
         "refreshOrderPayment",
         await firstValueFrom(composed.repository.refreshOrderPayment({ orderId: 499 }))

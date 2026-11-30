@@ -4,6 +4,7 @@ import {
   QuickbooksStatus,
   SynchronizationSummary
 } from "../../domain/models/quickbooks.models"
+import { QuickbooksOrderRow } from "../../application/ports/quickbooks-orders.port"
 
 /** Feature-local workbench rows: no customer, operations or billing feature is imported. */
 export interface QuickbooksMemoryCustomer {
@@ -15,17 +16,11 @@ export interface QuickbooksMemoryCustomer {
   synchronizationId: string | null
 }
 
-/** Feature-local workbench order; amounts stay exact decimal text, never arithmetic. */
-export interface QuickbooksMemoryOrder {
-  id: number
-  code: string
-  customerId: number
-  customerName: string
-  total: string
-  serviceDate: string
-  /** Null while the order has not been invoiced in this document. */
-  invoiceReceiptId: number | null
-}
+/**
+ * Feature-local workbench order; amounts stay exact decimal text, never arithmetic. It is the
+ * application port's row, so the document and the screen can never describe two shapes.
+ */
+export type QuickbooksMemoryOrder = QuickbooksOrderRow
 
 /** One complete mutable document per feature injector; nothing is shared or persisted. */
 export interface QuickbooksMemoryState {
@@ -46,6 +41,9 @@ const AUTHORIZED_BY = "Olivia Bennett"
  * synthetic value, never the browser clock, so a repeated demonstration reads the same dates.
  */
 export const SYNCHRONIZED_AT = new Date("2026-11-28T10:15:00Z")
+
+/** Fixed synthetic issuance instant of the invoices this document creates. */
+export const INVOICE_ISSUED_AT = new Date("2026-11-29T16:40:00Z")
 
 /** Feature-local reference of the synthetic QuickBooks customer; no external service is called. */
 export const customerExternalId = (customerId: number): string => `QB-CUS-${customerId}01`
@@ -80,6 +78,10 @@ export const copyInvoice = (value: QuickbooksInvoice): QuickbooksInvoice => ({
   })),
   synchronization: value.synchronization ? copySynchronization(value.synchronization) : null
 })
+
+/** Invoice number derived from the allocated receipt ID, matching the seeded numbering. */
+export const invoiceNumber = (receiptId: number): string =>
+  `QBO-${String(receiptId).padStart(7, "0")}`
 
 export const connectedStatus = (): QuickbooksStatus => ({
   isConfigured: true,
@@ -120,7 +122,7 @@ const invoiceSynchronization = (): SynchronizationSummary => ({
 
 const seededInvoice = (): QuickbooksInvoice => ({
   receiptId: 3401,
-  number: "QBO-0003401",
+  number: invoiceNumber(3401),
   orderId: 499,
   orderCode: "SR-2026-0499",
   customerId: 12,
@@ -149,6 +151,41 @@ const seededInvoice = (): QuickbooksInvoice => ({
     }
   ],
   synchronization: invoiceSynchronization()
+})
+
+/**
+ * Deterministic invoice for one eligible order. Every amount, calendar date and description is
+ * copied from the order's own supplied figures, so no subtotal, tax, total or balance is derived
+ * here. A new invoice has no payment yet and no synchronization record: the integration event
+ * history is a separate unit.
+ */
+export const createInvoiceForOrder = (
+  order: QuickbooksMemoryOrder,
+  receiptId: number
+): QuickbooksInvoice => ({
+  receiptId,
+  number: invoiceNumber(receiptId),
+  orderId: order.id,
+  orderCode: order.code,
+  customerId: order.customerId,
+  customerName: order.customerName,
+  paymentStatus: "PENDIENTE",
+  subtotal: order.subtotal,
+  tax: order.tax,
+  total: order.total,
+  outstandingBalance: order.total,
+  issuedAt: new Date(INVOICE_ISSUED_AT.getTime()),
+  dueDate: order.dueDate,
+  lines: [
+    {
+      description: order.description,
+      quantity: 1,
+      unitPrice: order.subtotal,
+      subtotal: order.subtotal
+    }
+  ],
+  payments: [],
+  synchronization: null
 })
 
 /** Deterministic synthetic seeds: no credential, token, clock or network value is involved. */
@@ -184,8 +221,12 @@ export function createQuickbooksMemoryState(): QuickbooksMemoryState {
         code: "SR-2026-0499",
         customerId: 12,
         customerName: "Amelia Foster",
+        description: "Limpieza profunda · 3 ambientes",
+        subtotal: "2100.00",
+        tax: "378.00",
         total: "2478.00",
         serviceDate: "2026-10-24",
+        dueDate: "2026-11-27",
         invoiceReceiptId: 3401
       },
       {
@@ -193,8 +234,12 @@ export function createQuickbooksMemoryState(): QuickbooksMemoryState {
         code: "SR-2026-0501",
         customerId: 18,
         customerName: "Noah Whitfield",
+        description: "Limpieza de mantenimiento · 2 ambientes",
+        subtotal: "980.00",
+        tax: "0.00",
         total: "980.00",
         serviceDate: "2026-11-02",
+        dueDate: "2026-12-02",
         invoiceReceiptId: null
       }
     ],

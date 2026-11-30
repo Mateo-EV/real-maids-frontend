@@ -1,0 +1,175 @@
+<div class="flex flex-col gap-4">
+  <section hlmCard aria-labelledby="quickbooks-orders-title" data-quickbooks-orders>
+    <header hlmCardHeader>
+      <h2 id="quickbooks-orders-title" hlmCardTitle>Órdenes</h2>
+      <p hlmCardDescription>Órdenes de la empresa y su factura en QuickBooks.</p>
+    </header>
+    <div hlmCardContent>
+      @if (!rows().length) {
+        <div hlmEmpty>
+          <div hlmEmptyHeader>
+            <h3 hlmEmptyTitle>Sin órdenes para facturar</h3>
+            <p hlmEmptyDescription>Todavía no hay órdenes disponibles en la empresa.</p>
+          </div>
+        </div>
+      } @else {
+        <ul class="flex flex-col divide-y">
+          @for (row of rows(); track row.id) {
+            <li
+              class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+              [attr.data-quickbooks-order]="row.id"
+            >
+              <div class="flex min-w-0 flex-col gap-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-sm font-semibold break-words" data-quickbooks-order-code>
+                    {{ row.code }}
+                  </h3>
+                  <span hlmBadge [variant]="stateVariant(row)" data-quickbooks-order-state>
+                    {{ stateLabel(row) }}
+                  </span>
+                </div>
+                <p class="text-xs text-muted-foreground" data-quickbooks-order-customer>
+                  {{ row.customerName }}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  Servicio <span data-quickbooks-order-date>{{ row.serviceDate }}</span> · Total
+                  <span class="tabular-nums" data-quickbooks-order-total>{{ row.total }}</span>
+                </p>
+              </div>
+              <div class="flex flex-col items-start gap-2 sm:items-end">
+                @if (isPending(row)) {
+                  <p
+                    role="status"
+                    class="text-xs text-muted-foreground"
+                    data-quickbooks-order-pending
+                  >
+                    Facturando orden…
+                  </p>
+                }
+                @if (confirmation(row)) {
+                  <p
+                    role="status"
+                    class="text-xs text-muted-foreground sm:text-right"
+                    data-quickbooks-order-success
+                  >
+                    Factura emitida en QuickBooks.
+                  </p>
+                }
+                @if (failureFor(row); as message) {
+                  <p
+                    role="alert"
+                    class="max-w-56 text-xs text-destructive"
+                    data-quickbooks-order-failure
+                  >
+                    {{ message }}
+                  </p>
+                }
+                @if (isInvoiced(row)) {
+                  <button
+                    hlmBtn
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-quickbooks-order-invoice-read
+                    [disabled]="busy()"
+                    (click)="readInvoice(row)"
+                  >
+                    <ng-icon name="lucideFileText" aria-hidden="true" size="16" />
+                    Ver factura<span class="sr-only"> de la orden {{ row.code }}</span>
+                  </button>
+                } @else {
+                  <button
+                    hlmBtn
+                    type="button"
+                    size="sm"
+                    data-quickbooks-order-invoice
+                    [disabled]="busy()"
+                    (click)="issueInvoice(row)"
+                  >
+                    <ng-icon name="lucideReceipt" aria-hidden="true" size="16" />
+                    Facturar<span class="sr-only"> la orden {{ row.code }} en QuickBooks</span>
+                  </button>
+                }
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </section>
+
+  @if (invoice(); as stored) {
+    <section hlmCard aria-labelledby="quickbooks-invoice-title" data-quickbooks-invoice>
+      <header hlmCardHeader class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 id="quickbooks-invoice-title" hlmCardTitle data-quickbooks-invoice-number>
+            Factura {{ stored.number }}
+          </h2>
+          <p hlmCardDescription>Orden {{ stored.orderCode }} · {{ stored.customerName }}</p>
+        </div>
+        <span
+          hlmBadge
+          [variant]="paymentVariant(stored.paymentStatus)"
+          data-quickbooks-invoice-status
+        >
+          {{ stored.paymentStatus }}
+        </span>
+      </header>
+      <div hlmCardContent class="flex flex-col gap-4">
+        <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <dt class="text-xs text-muted-foreground">Subtotal</dt>
+            <dd class="text-sm font-medium tabular-nums" data-quickbooks-invoice-subtotal>
+              {{ stored.subtotal }}
+            </dd>
+          </div>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <dt class="text-xs text-muted-foreground">Impuesto</dt>
+            <dd class="text-sm font-medium tabular-nums" data-quickbooks-invoice-tax>
+              {{ stored.tax }}
+            </dd>
+          </div>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <dt class="text-xs text-muted-foreground">Total</dt>
+            <dd class="text-sm font-semibold tabular-nums" data-quickbooks-invoice-total>
+              {{ stored.total }}
+            </dd>
+          </div>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <dt class="text-xs text-muted-foreground">Saldo pendiente</dt>
+            <dd class="text-sm tabular-nums" data-quickbooks-invoice-outstanding>
+              {{ stored.outstandingBalance }}
+            </dd>
+          </div>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <dt class="text-xs text-muted-foreground">Emitida (UTC)</dt>
+            <dd class="text-sm" data-quickbooks-invoice-issued>{{ issuedText() }}</dd>
+          </div>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <dt class="text-xs text-muted-foreground">Vence</dt>
+            <dd class="text-sm" data-quickbooks-invoice-due>
+              {{ stored.dueDate ?? "Sin vencimiento registrado" }}
+            </dd>
+          </div>
+        </dl>
+        <div hlmSeparator></div>
+        <div class="flex flex-col gap-1">
+          <h3 class="text-sm font-medium">Detalle</h3>
+          <ul class="flex flex-col divide-y">
+            @for (line of stored.lines; track $index) {
+              <li
+                class="flex flex-col gap-1 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
+                data-quickbooks-invoice-line
+              >
+                <span class="min-w-0 text-sm break-words">{{ line.description }}</span>
+                <span class="text-sm whitespace-nowrap tabular-nums text-muted-foreground">
+                  {{ line.quantity }} × {{ line.unitPrice }} · {{ line.subtotal }}
+                </span>
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    </section>
+  }
+</div>
