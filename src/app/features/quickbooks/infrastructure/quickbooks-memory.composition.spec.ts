@@ -7,6 +7,7 @@ import { firstValueFrom, Observable } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Result } from "@/app/shared/utils/result"
 import { QUICKBOOKS_CONNECTION } from "../application/ports/quickbooks-connection.port"
+import { QUICKBOOKS_CUSTOMERS } from "../application/ports/quickbooks-customers.port"
 import {
   ConnectQuickbooksUseCase,
   DisconnectQuickbooksUseCase,
@@ -90,6 +91,7 @@ describe("QuickBooks in-memory composition", () => {
     expect(() => TestBed.inject(QuickbooksRepositoryImpl)).toThrow()
     expect(() => TestBed.inject(QUICKBOOKS_REPOSITORY)).toThrow()
     expect(() => TestBed.inject(QUICKBOOKS_CONNECTION)).toThrow()
+    expect(() => TestBed.inject(QUICKBOOKS_CUSTOMERS)).toThrow()
   })
 
   it("settles the connection state entirely in memory without producing a redirect", async () => {
@@ -134,10 +136,6 @@ describe("QuickBooks in-memory composition", () => {
     const before = await status(composed.status)
     const attempts = [
       ["requestAuthorization", await firstValueFrom(composed.repository.requestAuthorization())],
-      [
-        "synchronizeCustomer",
-        await firstValueFrom(composed.repository.synchronizeCustomer({ customerId: 12 }))
-      ],
       ["invoiceOrder", await firstValueFrom(composed.repository.invoiceOrder({ orderId: 501 }))],
       [
         "refreshOrderPayment",
@@ -208,9 +206,9 @@ describe("QuickBooks in-memory composition", () => {
 
     // Workbench rows the later units list, still owned by this feature.
     expect(composed.source.readCustomers()).toMatchObject([
-      { id: 12, synchronizationId: "7701" },
-      { id: 18, synchronizationId: "7702" },
-      { id: 24, email: null, synchronizationId: null }
+      { id: 12, synchronizationId: "7701", synchronization: { status: "SINCRONIZADO" } },
+      { id: 18, synchronizationId: "7702", synchronization: { status: "ERROR" } },
+      { id: 24, email: null, synchronizationId: null, synchronization: null }
     ])
     expect(composed.source.readOrders()).toMatchObject([
       { id: 499, invoiceReceiptId: 3401, total: "2478.00" },

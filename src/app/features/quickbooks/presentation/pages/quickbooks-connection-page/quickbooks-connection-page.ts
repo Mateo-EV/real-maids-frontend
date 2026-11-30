@@ -21,6 +21,7 @@ import {
 } from "../../../application/use-cases/quickbooks-connection.use-cases"
 import { QuickbooksErrorCode } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksStatus } from "../../../domain/models/quickbooks.models"
+import { QuickbooksCustomersPanel } from "../../components/quickbooks-customers/quickbooks-customers"
 
 type ConnectionAction = "connect" | "disconnect"
 
@@ -54,12 +55,13 @@ const actionMessage = (action: ConnectionAction, code: QuickbooksErrorCode): str
  * dispatch is an explicit user action: `Actualizar estado`, `Conectar QuickBooks` and
  * `Desconectar QuickBooks`. Nothing is retried, redirected or re-read automatically, no
  * authorization destination is rendered, and a failed read keeps the verified state instead of
- * pretending the connection is gone.
+ * pretending the connection is gone. An active connection also renders the T3 customer
+ * synchronization section; a disconnected document offers none.
  */
 @Component({
   selector: "app-quickbooks-connection-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HlmBadgeImports, HlmButtonImports, HlmCardImports, NgIcon],
+  imports: [HlmBadgeImports, HlmButtonImports, HlmCardImports, NgIcon, QuickbooksCustomersPanel],
   providers: [provideIcons({ lucidePlugZap, lucideRefreshCw, lucideUnplug })],
   templateUrl: "./quickbooks-connection-page.html"
 })

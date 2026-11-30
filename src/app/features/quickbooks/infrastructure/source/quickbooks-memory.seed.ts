@@ -41,6 +41,15 @@ const COMPANY_NAME = "The Real Maids LLC"
 const REALM_ID = "9341456789012345"
 const AUTHORIZED_BY = "Olivia Bennett"
 
+/**
+ * Deterministic document instant for the operations this document settles. It is a fixed
+ * synthetic value, never the browser clock, so a repeated demonstration reads the same dates.
+ */
+export const SYNCHRONIZED_AT = new Date("2026-11-28T10:15:00Z")
+
+/** Feature-local reference of the synthetic QuickBooks customer; no external service is called. */
+export const customerExternalId = (customerId: number): string => `QB-CUS-${customerId}01`
+
 const dateCopy = (value: Date | null): Date | null => (value ? new Date(value.getTime()) : null)
 
 export const copyStatus = (value: QuickbooksStatus): QuickbooksStatus => ({

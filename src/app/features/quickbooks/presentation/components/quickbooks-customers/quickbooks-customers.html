@@ -1,0 +1,101 @@
+<section hlmCard aria-labelledby="quickbooks-customers-title" data-quickbooks-customers>
+  <header hlmCardHeader>
+    <h2 id="quickbooks-customers-title" hlmCardTitle>Clientes</h2>
+    <p hlmCardDescription>
+      Clientes de la empresa y el estado de su sincronización con QuickBooks.
+    </p>
+  </header>
+  <div hlmCardContent>
+    @if (!rows().length) {
+      <div hlmEmpty>
+        <div hlmEmptyHeader>
+          <h3 hlmEmptyTitle>Sin clientes para sincronizar</h3>
+          <p hlmEmptyDescription>Todavía no hay clientes disponibles en la empresa.</p>
+        </div>
+      </div>
+    } @else {
+      <ul class="flex flex-col divide-y">
+        @for (row of rows(); track row.id) {
+          <li
+            class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+            [attr.data-quickbooks-customer]="row.id"
+          >
+            <div class="flex min-w-0 flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-sm font-semibold break-words" data-quickbooks-customer-name>
+                  {{ row.name }}
+                </h3>
+                <span hlmBadge [variant]="stateVariant(row)" data-quickbooks-customer-state>
+                  {{ stateLabel(row) }}
+                </span>
+              </div>
+              <p class="text-xs break-all text-muted-foreground" data-quickbooks-customer-email>
+                {{ row.email ?? "Sin correo registrado" }}
+              </p>
+              <p class="text-xs text-muted-foreground">
+                Documento {{ row.document ?? "no registrado" }}
+              </p>
+              @if (row.synchronization; as record) {
+                <p class="text-xs text-muted-foreground" data-quickbooks-customer-synchronized>
+                  @if (record.lastSynchronizedAt) {
+                    Última sincronización (UTC) {{ record.lastSynchronizedAt.toISOString() }} ·
+                  }
+                  Intento {{ record.attemptCount }}
+                  @if (record.externalId) {
+                    · Referencia {{ record.externalId }}
+                  }
+                </p>
+                @if (record.lastErrorSummary; as summary) {
+                  <p class="text-xs text-destructive" data-quickbooks-customer-error>
+                    {{ summary }}
+                  </p>
+                }
+              }
+            </div>
+            <div class="flex flex-col items-start gap-2 sm:items-end">
+              @if (isPending(row)) {
+                <p
+                  role="status"
+                  class="text-xs text-muted-foreground"
+                  data-quickbooks-customer-pending
+                >
+                  Sincronizando cliente…
+                </p>
+              }
+              @if (confirmation(row); as summary) {
+                <p
+                  role="status"
+                  class="text-xs text-muted-foreground sm:text-right"
+                  data-quickbooks-customer-success
+                >
+                  Cliente sincronizado con QuickBooks.
+                </p>
+              }
+              @if (failureFor(row); as message) {
+                <p
+                  role="alert"
+                  class="max-w-56 text-xs text-destructive"
+                  data-quickbooks-customer-failure
+                >
+                  {{ message }}
+                </p>
+              }
+              <button
+                hlmBtn
+                type="button"
+                variant="outline"
+                size="sm"
+                data-quickbooks-customer-sync
+                [disabled]="busy()"
+                (click)="synchronize(row)"
+              >
+                <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
+                Sincronizar<span class="sr-only"> {{ row.name }} con QuickBooks</span>
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+</section>

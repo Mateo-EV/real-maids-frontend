@@ -15,8 +15,10 @@ import {
 import {
   IntegrationEventQuery,
   QuickbooksOrderParams,
-  SynchronizationQuery
+  SynchronizationQuery,
+  SynchronizeCustomerParams
 } from "../../domain/params/quickbooks.params"
+import { QuickbooksCustomerRow } from "../../application/ports/quickbooks-customers.port"
 import {
   copyEvent,
   copyInvoice,
@@ -25,9 +27,11 @@ import {
   createQuickbooksMemoryState,
   disconnectedStatus,
   connectedStatus,
+  customerExternalId,
   QuickbooksMemoryCustomer,
   QuickbooksMemoryOrder,
-  QuickbooksMemoryState
+  QuickbooksMemoryState,
+  SYNCHRONIZED_AT
 } from "./quickbooks-memory.seed"
 
 /** Cold in-memory work: resolving the observable starts it, unsubscribing before that does not. */
@@ -128,12 +132,83 @@ export class QuickbooksMemorySource {
     })
   }
 
+  /**
+   * Explicit customer synchronization. It settles like a real operation: a browser document with
+   * an active connection stores the outcome, while server rendering refuses before touching the
+   * state so prerendering can never mutate an injector-scoped copy. A disconnected document
+   * refuses too — hiding the list is presentation, this guard is the operation contract. No
+   * external service, credential or clock is read.
+   */
+  synchronizeCustomer(
+    params: SynchronizeCustomerParams
+  ): Observable<Result<SynchronizationSummary, QuickbooksError>> {
+    return settle(() => {
+      if (!positiveInt(params.customerId))
+        return Result.failure(new QuickbooksError("VALIDATION", "Cliente inválido."))
+      if (!this.isBrowser) return Result.failure(new QuickbooksServerMutationError())
+      if (!this.state.status.isConnected)
+        return Result.failure(
+          new QuickbooksError("UNCONFIGURED", "La conexión con QuickBooks no está activa.")
+        )
+      const customer = this.state.customers.find(item => item.id === params.customerId)
+      if (!customer)
+        return Result.failure(
+          new QuickbooksError("NOT_FOUND", "El cliente no está disponible para sincronizar.")
+        )
+      return Result.success(copySynchronization(this.applySynchronization(customer)))
+    })
+  }
+
   /** Feature-local workbench reads for the later units; not part of the domain contract. */
-  readCustomers(): QuickbooksMemoryCustomer[] {
-    return this.state.customers.map(customer => ({ ...customer }))
+  readCustomers(): QuickbooksCustomerRow[] {
+    return this.state.customers.map(customer => {
+      const record = this.state.synchronizations.find(
+        item => item.id === customer.synchronizationId
+      )
+      return { ...customer, synchronization: record ? copySynchronization(record) : null }
+    })
   }
 
   readOrders(): QuickbooksMemoryOrder[] {
     return this.state.orders.map(order => ({ ...order }))
+  }
+
+  /**
+   * One stored record per customer: a repeated synchronization advances that record instead of
+   * appending another one, and the previous failure diagnostics are cleared by the confirmation.
+   */
+  private applySynchronization(customer: QuickbooksMemoryCustomer): SynchronizationSummary {
+    const existing = this.state.synchronizations.find(
+      item => item.id === customer.synchronizationId
+    )
+    const summary: SynchronizationSummary = {
+      id: existing?.id ?? this.nextSynchronizationId(),
+      localEntity: "CLIENTE",
+      localId: String(customer.id),
+      quickbooksEntity: "Customer",
+      externalId: customerExternalId(customer.id),
+      status: "SINCRONIZADO",
+      attemptCount: (existing?.attemptCount ?? 0) + 1,
+      lastSynchronizedAt: new Date(SYNCHRONIZED_AT.getTime()),
+      lastErrorSummary: null
+    }
+    this.state = {
+      ...this.state,
+      customers: this.state.customers.map(item =>
+        item.id === customer.id ? { ...item, synchronizationId: summary.id } : item
+      ),
+      synchronizations: existing
+        ? this.state.synchronizations.map(item => (item.id === existing.id ? summary : item))
+        : [summary, ...this.state.synchronizations]
+    }
+    return summary
+  }
+
+  private nextSynchronizationId(): string {
+    const highest = this.state.synchronizations.reduce((current, item) => {
+      const value = Number(item.id)
+      return Number.isSafeInteger(value) && value > current ? value : current
+    }, 0)
+    return String(highest + 1)
   }
 }

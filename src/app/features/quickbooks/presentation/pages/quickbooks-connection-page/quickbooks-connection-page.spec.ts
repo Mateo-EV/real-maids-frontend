@@ -7,6 +7,10 @@ import {
   DisconnectQuickbooksUseCase,
   GetQuickbooksStatusUseCase
 } from "../../../application/use-cases/quickbooks-connection.use-cases"
+import {
+  ListQuickbooksCustomersUseCase,
+  SynchronizeQuickbooksCustomerUseCase
+} from "../../../application/use-cases/quickbooks-synchronization.use-cases"
 import { QuickbooksError } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksStatus } from "../../../domain/models/quickbooks.models"
 import { provideQuickbooksMemory } from "../../../infrastructure/quickbooks-memory.providers"
@@ -36,6 +40,7 @@ const compose = (options: {
   read?: () => unknown
   connect?: () => unknown
   disconnect?: () => unknown
+  customers?: () => unknown
 }) => {
   TestBed.configureTestingModule({
     imports: [QuickbooksConnectionPage],
@@ -53,6 +58,16 @@ const compose = (options: {
         useValue: {
           execute:
             options.disconnect ?? (() => of(Result.success(disconnectedStatus(connectedStatus()))))
+        }
+      },
+      {
+        provide: ListQuickbooksCustomersUseCase,
+        useValue: { execute: options.customers ?? (() => []) }
+      },
+      {
+        provide: SynchronizeQuickbooksCustomerUseCase,
+        useValue: {
+          execute: () => of(Result.failure(new QuickbooksError("UNEXPECTED")))
         }
       }
     ]
@@ -274,6 +289,38 @@ describe("QuickBooks connection page", () => {
     fixture.detectChanges()
     expect(root.querySelector('[data-quickbooks-state="connected"]')).not.toBeNull()
     expect(text(root, "[data-quickbooks-company]")).toBe(connectedStatus().companyName)
+  })
+
+  it("mounts the customer synchronization section only while the connection is active", async () => {
+    const rows = {
+      execute: () => [
+        {
+          id: 12,
+          name: "Amelia Foster",
+          email: "amelia.foster@example.com",
+          document: "45872103",
+          synchronizationId: "7701",
+          synchronization: { status: "SINCRONIZADO", attemptCount: 1 }
+        }
+      ]
+    }
+    const fixture = compose({ customers: rows.execute })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+    expect(root.querySelector("app-quickbooks-customers")).not.toBeNull()
+    expect(
+      root.querySelector('[data-quickbooks-customer="12"] [data-quickbooks-customer-state]')
+        ?.textContent
+    ).toContain("Sincronizado")
+
+    root.querySelector<HTMLButtonElement>("[data-quickbooks-disconnect]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    // A disconnected document offers no customer synchronization.
+    expect(root.querySelector("app-quickbooks-customers")).toBeNull()
   })
 
   it("stays an ordinary connection screen: no OAuth destination, no simulation wording, accessible feedback", async () => {
