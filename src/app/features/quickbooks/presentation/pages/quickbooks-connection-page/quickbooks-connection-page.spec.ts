@@ -14,7 +14,8 @@ import {
 import {
   GetQuickbooksOrderInvoiceUseCase,
   InvoiceQuickbooksOrderUseCase,
-  ListQuickbooksOrdersUseCase
+  ListQuickbooksOrdersUseCase,
+  RefreshQuickbooksOrderPaymentUseCase
 } from "../../../application/use-cases/quickbooks-orders.use-cases"
 import { QuickbooksError } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksStatus } from "../../../domain/models/quickbooks.models"
@@ -86,6 +87,10 @@ const compose = (options: {
       },
       {
         provide: GetQuickbooksOrderInvoiceUseCase,
+        useValue: { execute: () => of(Result.failure(new QuickbooksError("UNEXPECTED"))) }
+      },
+      {
+        provide: RefreshQuickbooksOrderPaymentUseCase,
         useValue: { execute: () => of(Result.failure(new QuickbooksError("UNEXPECTED"))) }
       }
     ]

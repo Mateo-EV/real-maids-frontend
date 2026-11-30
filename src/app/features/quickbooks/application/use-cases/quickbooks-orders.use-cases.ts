@@ -32,3 +32,17 @@ export class GetQuickbooksOrderInvoiceUseCase {
     return this.repository.getOrderInvoice(params)
   }
 }
+
+/**
+ * Stateless named action: the explicit payment consultation of an invoice. It forwards the
+ * confirmed `refreshOrderPayment` operation, so the repository stays the only path to the
+ * document and nothing re-reads a payment state by itself.
+ */
+@Injectable()
+export class RefreshQuickbooksOrderPaymentUseCase {
+  private readonly repository = inject(QUICKBOOKS_REPOSITORY)
+
+  execute(params: QuickbooksOrderParams) {
+    return this.repository.refreshOrderPayment(params)
+  }
+}

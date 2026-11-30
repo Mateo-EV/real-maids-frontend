@@ -6,7 +6,8 @@ import { QuickbooksOrderRow } from "../../../application/ports/quickbooks-orders
 import {
   GetQuickbooksOrderInvoiceUseCase,
   InvoiceQuickbooksOrderUseCase,
-  ListQuickbooksOrdersUseCase
+  ListQuickbooksOrdersUseCase,
+  RefreshQuickbooksOrderPaymentUseCase
 } from "../../../application/use-cases/quickbooks-orders.use-cases"
 import { QuickbooksError } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksInvoice } from "../../../domain/models/quickbooks.models"
@@ -68,6 +69,7 @@ const compose = (options: {
   read?: () => QuickbooksOrderRow[]
   invoice?: () => unknown
   getInvoice?: () => unknown
+  refreshPayment?: () => unknown
 }) => {
   TestBed.configureTestingModule({
     imports: [QuickbooksOrdersPanel],
@@ -87,6 +89,13 @@ const compose = (options: {
         useValue: {
           execute:
             options.getInvoice ?? (() => of(Result.failure(new QuickbooksError("UNEXPECTED"))))
+        }
+      },
+      {
+        provide: RefreshQuickbooksOrderPaymentUseCase,
+        useValue: {
+          execute:
+            options.refreshPayment ?? (() => of(Result.failure(new QuickbooksError("UNEXPECTED"))))
         }
       }
     ]
@@ -324,6 +333,145 @@ describe("QuickBooks order invoicing panel", () => {
     expect(text(root, "[data-quickbooks-invoice-number]")).toContain(seededInvoice.number)
     expect(text(root, "[data-quickbooks-invoice-status]")).toBe(seededInvoice.paymentStatus)
     expect(text(root, "[data-quickbooks-invoice-total]")).toBe(seededInvoice.total)
+  })
+
+  it("shows the supplied payments of the invoice it reads and never refreshes them by itself", async () => {
+    const getInvoice = vi.fn(() => of(Result.success(seededInvoice)))
+    const refreshPayment = vi.fn(() => of(Result.success(seededInvoice)))
+    const fixture = compose({ getInvoice, refreshPayment })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    row(root, 499).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice-read]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    // Reading an invoice is not a payment consultation.
+    expect(refreshPayment).not.toHaveBeenCalled()
+    expect(root.querySelectorAll("[data-quickbooks-invoice-payment]")).toHaveLength(1)
+    expect(text(root, "[data-quickbooks-invoice-payment-amount]")).toBe("1239.00")
+    expect(text(root, "[data-quickbooks-invoice-payment-reference]")).toBe("QBO-PAY-8841")
+    expect(text(root, "[data-quickbooks-invoice-payment-date]")).toBe(
+      new Date("2026-11-05T18:20:00Z").toISOString()
+    )
+    expect(text(root, "[data-quickbooks-invoice-status]")).toBe("PAGADO_PARCIAL")
+    expect(text(root, "[data-quickbooks-invoice-outstanding]")).toBe("1239.00")
+    // Still a status read: nothing confirms a refresh the user did not ask for.
+    expect(root.querySelector("[data-quickbooks-invoice-payment-success]")).toBeNull()
+  })
+
+  it("refreshes the payment state only on explicit action, refusing a duplicate while pending", async () => {
+    const refreshed = new Subject<Result<QuickbooksInvoice, QuickbooksError>>()
+    const settled: QuickbooksInvoice = {
+      ...seededInvoice,
+      paymentStatus: "PAGADO",
+      outstandingBalance: "0.00",
+      payments: [
+        ...seededInvoice.payments,
+        {
+          id: 9,
+          amount: "1239.00",
+          externalReference: "QBO-PAY-8852",
+          paidAt: new Date("2026-11-12T09:40:00Z")
+        }
+      ]
+    }
+    const refreshPayment = vi
+      .fn()
+      .mockReturnValueOnce(refreshed)
+      .mockReturnValueOnce(of(Result.failure(new QuickbooksError("UNEXPECTED"))))
+    const getInvoice = vi.fn(() => of(Result.success(seededInvoice)))
+    const read = vi.fn(orderRows)
+    const fixture = compose({ read, getInvoice, refreshPayment })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    row(root, 499).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice-read]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(refreshPayment).not.toHaveBeenCalled()
+
+    const refreshButton = () =>
+      root.querySelector<HTMLButtonElement>("[data-quickbooks-invoice-payment-refresh]")!
+    refreshButton().click()
+    fixture.detectChanges()
+    expect(refreshPayment).toHaveBeenCalledTimes(1)
+    expect(refreshPayment).toHaveBeenCalledWith({ orderId: 499 })
+    expect(refreshButton().disabled).toBe(true)
+    expect(root.querySelector("[data-quickbooks-invoice-payment-pending]")?.textContent).toContain(
+      "Actualizando el estado de pago"
+    )
+
+    // Cross-record duplicate refusal: while one operation is pending nothing else dispatches.
+    refreshButton().click()
+    row(root, 499).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice-read]")!.click()
+    fixture.detectChanges()
+    expect(refreshPayment).toHaveBeenCalledTimes(1)
+    expect(getInvoice).toHaveBeenCalledTimes(1)
+
+    refreshed.next(Result.success(settled))
+    refreshed.complete()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    // The refreshed projection is printed as returned, including the new payment and reference.
+    expect(root.querySelector("[data-quickbooks-invoice-payment-pending]")).toBeNull()
+    expect(text(root, "[data-quickbooks-invoice-status]")).toBe("PAGADO")
+    expect(text(root, "[data-quickbooks-invoice-outstanding]")).toBe("0.00")
+    expect(root.querySelectorAll("[data-quickbooks-invoice-payment]")).toHaveLength(2)
+    expect(text(root, "[data-quickbooks-invoice-payment-success]")).toBe(
+      "Estado de pago actualizado."
+    )
+    expect(root.querySelector("[data-quickbooks-invoice-payment-failure]")).toBeNull()
+
+    // A failed consultation keeps the verified projection and never retries by itself.
+    refreshButton().click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(refreshPayment).toHaveBeenCalledTimes(2)
+    const alert = root.querySelector("[data-quickbooks-invoice-payment-failure]")
+    expect(alert).not.toBeNull()
+    expect(alert!.getAttribute("role")).toBe("alert")
+    expect(alert!.textContent).toContain("No se pudo actualizar el estado de pago")
+    expect(text(root, "[data-quickbooks-invoice-status]")).toBe("PAGADO")
+    expect(text(root, "[data-quickbooks-invoice-outstanding]")).toBe("0.00")
+    expect(root.querySelector("[data-quickbooks-invoice-payment-success]")).toBeNull()
+
+    fixture.detectChanges()
+    await fixture.whenStable()
+    expect(refreshPayment).toHaveBeenCalledTimes(2)
+    expect(refreshButton().disabled).toBe(false)
+    expect(getInvoice).toHaveBeenCalledTimes(1)
+    // A payment consultation touches only the invoice projection: no order re-read.
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it("names the payment action as a status refresh, never as a charge or a payment", async () => {
+    const unpaid: QuickbooksInvoice = { ...seededInvoice, payments: [] }
+    const getInvoice = vi.fn(() => of(Result.success(unpaid)))
+    const fixture = compose({ getInvoice })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    row(root, 499).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice-read]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+
+    expect(text(root, "[data-quickbooks-invoice-payment-refresh]")).toBe(
+      "Actualizar estado de pago"
+    )
+    // An invoice without payments says so instead of implying a collection.
+    expect(root.querySelector("[data-quickbooks-invoice-payment]")).toBeNull()
+    expect(text(root, "[data-quickbooks-invoice-payment-empty]")).toBe("Sin pagos registrados.")
+    expect(root.textContent).not.toMatch(/cobrar|cobro|pagar|procesar pago/i)
   })
 
   it("stays an ordinary screen: named actions, no external destination, no simulation wording", async () => {

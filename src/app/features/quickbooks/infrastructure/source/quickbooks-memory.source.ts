@@ -203,6 +203,32 @@ export class QuickbooksMemorySource {
     })
   }
 
+  /**
+   * Explicit payment consultation of an invoiced order. A real integration retrieves the payment
+   * records from the processor and stores what it receives, so the operation keeps the browser
+   * and connection guards of every other write-capable action — and refuses before touching the
+   * document. This document holds no processor to ask: the stored payment projection is already
+   * the authoritative one, so a consultation reports it. Nothing is collected, charged, appended,
+   * renumbered or recorded here, and no history row, attempt counter or order reference changes.
+   */
+  refreshOrderPayment(
+    params: QuickbooksOrderParams
+  ): Observable<Result<QuickbooksInvoice, QuickbooksError>> {
+    return settle(() => {
+      if (!positiveInt(params.orderId))
+        return Result.failure(new QuickbooksError("VALIDATION", "Orden inválida."))
+      if (!this.isBrowser) return Result.failure(new QuickbooksServerMutationError())
+      if (!this.state.status.isConnected)
+        return Result.failure(
+          new QuickbooksError("UNCONFIGURED", "La conexión con QuickBooks no está activa.")
+        )
+      const invoice = this.state.invoices.find(item => item.orderId === params.orderId)
+      return invoice
+        ? Result.success(copyInvoice(invoice))
+        : Result.failure(new QuickbooksError("NOT_FOUND", "Orden sin factura en QuickBooks."))
+    })
+  }
+
   /** Feature-local workbench reads for the later units; not part of the domain contract. */
   readCustomers(): QuickbooksCustomerRow[] {
     return this.state.customers.map(customer => {

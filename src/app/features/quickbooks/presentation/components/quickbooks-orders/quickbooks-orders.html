@@ -169,6 +169,86 @@
             }
           </ul>
         </div>
+        <div hlmSeparator></div>
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-medium">Pagos</h3>
+            <button
+              hlmBtn
+              type="button"
+              variant="outline"
+              size="sm"
+              data-quickbooks-invoice-payment-refresh
+              [disabled]="busy()"
+              (click)="refreshPaymentState()"
+            >
+              <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
+              Actualizar estado de pago
+            </button>
+          </div>
+          @if (paymentPending()) {
+            <p
+              role="status"
+              class="text-xs text-muted-foreground"
+              data-quickbooks-invoice-payment-pending
+            >
+              Actualizando el estado de pago…
+            </p>
+          }
+          @if (paymentConfirmed()) {
+            <p
+              role="status"
+              class="text-xs text-muted-foreground"
+              data-quickbooks-invoice-payment-success
+            >
+              Estado de pago actualizado.
+            </p>
+          }
+          @if (paymentError(); as message) {
+            <p
+              role="alert"
+              class="text-xs text-destructive"
+              data-quickbooks-invoice-payment-failure
+            >
+              {{ message }}
+            </p>
+          }
+          @if (!paymentRows().length) {
+            <p class="text-xs text-muted-foreground" data-quickbooks-invoice-payment-empty>
+              Sin pagos registrados.
+            </p>
+          } @else {
+            <ul class="flex flex-col divide-y">
+              @for (payment of paymentRows(); track payment.id) {
+                <li
+                  class="flex flex-col gap-1 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
+                  [attr.data-quickbooks-invoice-payment]="payment.id"
+                >
+                  <div class="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      class="text-sm font-semibold tabular-nums"
+                      data-quickbooks-invoice-payment-amount
+                    >
+                      {{ payment.amount }}
+                    </span>
+                    <span
+                      class="text-xs break-words text-muted-foreground"
+                      data-quickbooks-invoice-payment-reference
+                    >
+                      {{ payment.reference }}
+                    </span>
+                  </div>
+                  <span
+                    class="text-xs whitespace-nowrap text-muted-foreground"
+                    data-quickbooks-invoice-payment-date
+                  >
+                    {{ payment.paidText }}
+                  </span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
       </div>
     </section>
   }

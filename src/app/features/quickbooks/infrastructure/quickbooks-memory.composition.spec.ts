@@ -139,10 +139,6 @@ describe("QuickBooks in-memory composition", () => {
     const attempts = [
       ["requestAuthorization", await firstValueFrom(composed.repository.requestAuthorization())],
       [
-        "refreshOrderPayment",
-        await firstValueFrom(composed.repository.refreshOrderPayment({ orderId: 499 }))
-      ],
-      [
         "retrySynchronization",
         await firstValueFrom(
           composed.repository.retrySynchronization({ synchronizationId: "7702" })
