@@ -37,6 +37,24 @@ import { createSessionReadScope } from "@/app/features/auth/presentation/state/s
 import { Customer } from "../../../domain/entities/customer.entity"
 import { CustomerEditor } from "../../components/customer-editor/customer-editor"
 import { CustomerStatusDialog } from "../../components/customer-status-dialog/customer-status-dialog"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { CustomerErrorCode } from "../../../domain/errors/customer.error"
+import { CrmCatalogMessageKey, crmCatalogMessage } from "../../i18n/crm-catalog.messages"
+
+/** The list read failures this page renders, as copy keys; the store's own message is never printed. */
+function errorKey(code: CustomerErrorCode | undefined): CrmCatalogMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "customers.readForbidden"
+    case "UNAUTHENTICATED":
+      return "customers.session"
+    case "UNCONFIGURED":
+      return "customers.unconfigured"
+    default:
+      return "customers.readError"
+  }
+}
 
 @Component({
   selector: "app-customers-page",
@@ -65,6 +83,8 @@ export class CustomersPage implements OnInit {
   private readonly dialogs = inject(HlmDialogService)
   private dialog: BrnDialogRef | undefined
   private readonly toast = inject(HotToastService)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   readonly writePending = this.customers.writePending
   private readonly scope = createSessionReadScope(() => {
     this.dialog?.close()
@@ -78,12 +98,12 @@ export class CustomersPage implements OnInit {
   readonly typeFilters = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "customer-filter-type",
-      label: "Tipo de cliente",
-      allLabel: "Todos los tipos",
+      label: this.t("customers.typeFilter"),
+      allLabel: this.t("customers.typeAll"),
       value: this.type(),
       options: [
-        { value: CustomerType.RESIDENTIAL, label: "Residencial" },
-        { value: CustomerType.COMMERCIAL, label: "Comercial" }
+        { value: CustomerType.RESIDENTIAL, label: this.t("customers.typeResidential") },
+        { value: CustomerType.COMMERCIAL, label: this.t("customers.typeCommercial") }
       ]
     }
   ])
@@ -101,18 +121,7 @@ export class CustomersPage implements OnInit {
   readonly rangeEnd = computed(() =>
     this.rows().length ? this.result()!.offset + this.rows().length : 0
   )
-  readonly errorMessage = computed(() => {
-    switch (this.list().error?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar clientes."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-        return "El servicio de clientes no está disponible en este entorno."
-      default:
-        return "No se pudieron cargar los clientes. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(errorKey(this.list().error?.code)))
   private readonly queries = new Subject<{
     query: CustomerListQuery
     delay: number
@@ -120,6 +129,11 @@ export class CustomersPage implements OnInit {
   }>()
   private recoveryUsed = false
   private requestRevision = 0
+
+  /** Copy of this list in the locale the admin shell applies, with its placeholders resolved. */
+  t(key: CrmCatalogMessageKey, params?: MessageParams): string {
+    return crmCatalogMessage(this.i18n.language(), key, params)
+  }
 
   ngOnInit(): void {
     this.scope.check()
@@ -189,10 +203,10 @@ export class CustomersPage implements OnInit {
       )
         this.toast.success(
           deactivate
-            ? "Cliente desactivado correctamente."
+            ? this.t("customers.deactivated")
             : customer
-              ? "Cliente actualizado correctamente."
-              : "Cliente creado correctamente."
+              ? this.t("customers.updated")
+              : this.t("customers.created")
         )
     }
     this.dialog = this.dialogs.open(deactivate ? CustomerStatusDialog : CustomerEditor, {

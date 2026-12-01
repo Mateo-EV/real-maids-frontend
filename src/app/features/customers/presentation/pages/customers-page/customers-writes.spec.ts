@@ -6,6 +6,7 @@ import { provideRouter } from "@angular/router"
 import { BehaviorSubject, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { Result } from "@/app/shared/utils/result"
@@ -28,7 +29,7 @@ const customer = customerFixture(7, "Cliente seleccionado", "old@example.test", 
 const fixtures: Array<{ destroy(): void }> = []
 const overlayContainers: OverlayContainer[] = []
 
-async function setup() {
+async function setup(locale?: "en") {
   const pages: Subject<Page>[] = []
   const read = vi.fn(() => {
     const response = new Subject<Page>()
@@ -54,7 +55,8 @@ async function setup() {
       { provide: UpdateCustomerUseCase, useValue: { execute: update } },
       { provide: SetCustomerStatusUseCase, useValue: { execute: status } },
       { provide: AuthStore, useValue: { session: () => session.value } },
-      { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } }
+      { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => () => locale) : [])
     ]
   })
   const overlayContainer = TestBed.inject(OverlayContainer)
@@ -408,4 +410,36 @@ describe("CRM WP3 writes through public UI", () => {
       expect(s.read).toHaveBeenCalledTimes(1)
     }
   )
+
+  // T5/S1: the list actions and the one confirmed message speak the session language; the write
+  // payload, the guards and the single server refresh are unchanged.
+  it("speaks the session language in its actions and its confirmed write message", async () => {
+    const s = await setup("en")
+    for (const container of [s.root.querySelector("tbody")!, s.root.querySelector("ul")!]) {
+      expect(container.querySelector('[aria-label="Edit Cliente seleccionado"]')).not.toBeNull()
+      expect(
+        container.querySelector('[aria-label="Deactivate Cliente seleccionado"]')
+      ).not.toBeNull()
+      expect(
+        container.querySelector('[aria-label="View Cliente seleccionado detail"]')
+      ).not.toBeNull()
+    }
+    await s.click("Create customer")
+    await s.fill("name", "  Nuevo cliente  ")
+    await s.fill("type", "comercial")
+    await s.submit()
+    expect(s.create).toHaveBeenCalledExactlyOnceWith({
+      name: "Nuevo cliente",
+      type: "comercial",
+      email: null,
+      phone: null
+    })
+    expect(s.success).not.toHaveBeenCalled()
+    s.response.next(Result.success(customerFixture(8, "Nuevo cliente")))
+    s.response.complete()
+    await s.settle()
+    expect(s.success).toHaveBeenCalledExactlyOnceWith("Customer created.")
+    expect(s.read).toHaveBeenCalledTimes(2)
+    expect(s.read).toHaveBeenLastCalledWith({ offset: 0, limit: 5 })
+  })
 })

@@ -4,6 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/route
 import { BehaviorSubject, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
@@ -20,7 +21,7 @@ const row = customerFixture(7, "Cliente de prueba", "client@example.test", "555 
 const page = (items: Customer[] = [row], total = 45, offset = 0, limit = 20): PageResult =>
   Result.success({ items, total, offset, limit })
 
-function setup(server = false, query: Record<string, string | undefined> = {}) {
+function setup(server = false, query: Record<string, string | undefined> = {}, locale?: "en") {
   const requests: Subject<PageResult>[] = []
   const execute = vi.fn(() => {
     const response = new Subject<PageResult>()
@@ -41,6 +42,7 @@ function setup(server = false, query: Record<string, string | undefined> = {}) {
       { provide: ListCustomersUseCase, useValue: { execute } },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => () => locale) : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -347,5 +349,62 @@ describe("CustomersPage read-only server list", () => {
     const s = setup(true)
     expect(s.execute).not.toHaveBeenCalled()
     s.fixture.destroy()
+  })
+
+  // T5/S1: the application copy of this list follows the session language; the customer record
+  // and every other value the server supplies stay literal, and no request changes.
+  it("renders its own copy in the session language while supplied values stay literal", async () => {
+    const s = setup(false, {}, "en")
+    expect(s.execute).toHaveBeenCalledExactlyOnceWith({ offset: 0, limit: 20 })
+    expect(s.element.textContent).toContain("Loading customers")
+    expect(s.element.querySelector('label[for="customer-search"]')?.textContent?.trim()).toBe(
+      "Search name or email"
+    )
+    expect(s.element.querySelector('label[for="customer-filter-type"]')?.textContent?.trim()).toBe(
+      "Customer type"
+    )
+    expect(s.element.textContent).toContain("Create customer")
+    await s.respond(page())
+    const frame = s.element.querySelector("app-catalog-frame")!
+    expect(frame.querySelector("h1#customers-title")?.textContent).toContain("Customer catalog")
+    expect(frame.textContent).toContain("Managing active customers")
+    expect(s.element.textContent).toContain("Actions")
+    expect(s.element.textContent).toContain("Residential")
+    expect(s.element.textContent).toContain(row.name)
+    expect(s.element.textContent).toContain(row.email)
+    expect(s.element.textContent).toContain("1–1 of 45 customers")
+    expect(s.element.querySelector('a[aria-label="View Cliente de prueba detail"]')).not.toBeNull()
+    expect(
+      s.element.querySelector('button[aria-label="Edit Cliente de prueba"]')?.getAttribute("title")
+    ).toBe("Edit customer")
+    expect(
+      s.element
+        .querySelector('button[aria-label="Deactivate Cliente de prueba"]')
+        ?.getAttribute("title")
+    ).toBe("Deactivate customer")
+    expect(
+      s.element.querySelector('ul[catalogMobile][aria-label="Active customers"]')
+    ).not.toBeNull()
+    expect(s.element.textContent).not.toContain("Catálogo de Clientes")
+    expect(s.execute).toHaveBeenCalledTimes(1)
+  })
+
+  it("maps read failures to its own copy in the session language", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(Result.failure(new CustomerError("FORBIDDEN")))
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toContain(
+      "You do not have permission to view customers."
+    )
+    expect(
+      Array.from(s.element.querySelectorAll("button")).some(
+        button => button.textContent?.trim() === "Retry"
+      )
+    ).toBe(true)
+    await s.click("Retry")
+    expect(s.execute).toHaveBeenCalledTimes(2)
+    await s.respond(page([], 0))
+    expect(s.element.textContent).toContain("No active customers")
+    expect(s.element.textContent).toContain("The server returned no active customers.")
+    expect(s.element.textContent).toContain("0–0 of 0 customers")
   })
 })

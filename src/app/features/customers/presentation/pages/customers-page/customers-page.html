@@ -1,17 +1,19 @@
+<!-- T5/S1: every string here is application copy resolved from the admin-scoped catalog this page
+     inherits. Customer records and the values the server supplies are interpolated raw. -->
 <main
   class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6 lg:px-6"
 >
   <app-catalog-frame
     titleId="customers-title"
-    title="Catálogo de Clientes"
-    description="Gestión de clientes activos"
+    [title]="t('customers.title')"
+    [description]="t('customers.description')"
     [busy]="list().loading || list().refreshing"
   >
     <app-catalog-filters
       catalogControls
       searchInputId="customer-search"
-      searchLabel="Buscar nombre o correo"
-      searchPlaceholder="Buscar nombre o correo…"
+      [searchLabel]="t('customers.searchLabel')"
+      [searchPlaceholder]="t('customers.searchPlaceholder')"
       [searchValue]="search()"
       [selects]="typeFilters()"
       (searchChange)="setSearch($event)"
@@ -25,16 +27,18 @@
         [disabled]="writePending() > 0"
         (click)="edit()"
       >
-        <ng-icon name="lucidePlus" aria-hidden="true" />Crear cliente
+        <ng-icon name="lucidePlus" aria-hidden="true" />{{ t("customers.create") }}
       </button>
     </app-catalog-filters>
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner />Cargando clientes…
+        <hlm-spinner />{{ t("customers.loading") }}
       </div>
     }
     @if (list().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando clientes…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("customers.refreshing") }}
+      </p>
     }
     @if (list().error) {
       <div class="p-5">
@@ -42,7 +46,7 @@
           <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
           <div hlmAlertDescription>
             @if (result()) {
-              <p>Los datos pueden estar desactualizados.</p>
+              <p>{{ t("customers.stale") }}</p>
             }
           </div>
         </div>
@@ -54,7 +58,7 @@
           (click)="retry()"
           [disabled]="list().loading || list().refreshing"
         >
-          Reintentar
+          {{ t("customers.retry") }}
         </button>
       </div>
     }
@@ -63,15 +67,17 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Clientes activos
+              {{
+                t("customers.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Nombre</th>
-                <th hlmTh scope="col">Tipo</th>
-                <th hlmTh scope="col">Correo</th>
-                <th hlmTh scope="col">Teléfono</th>
-                <th hlmTh scope="col">Acciones</th>
+                <th hlmTh scope="col">{{ t("customers.columnName") }}</th>
+                <th hlmTh scope="col">{{ t("customers.columnType") }}</th>
+                <th hlmTh scope="col">{{ t("customers.columnEmail") }}</th>
+                <th hlmTh scope="col">{{ t("customers.columnPhone") }}</th>
+                <th hlmTh scope="col">{{ t("customers.columnActions") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -84,11 +90,15 @@
                       variant="outline"
                       [appBadgeTone]="customer.type"
                       badgeToneKind="customer-type"
-                      >{{ customer.type === "residencial" ? "Residencial" : "Comercial" }}</span
+                      >{{
+                        customer.type === "residencial"
+                          ? t("customers.typeResidential")
+                          : t("customers.typeCommercial")
+                      }}</span
                     >
                   </td>
-                  <td hlmTd>{{ customer.email ?? "No registrado" }}</td>
-                  <td hlmTd>{{ customer.phone ?? "No registrado" }}</td>
+                  <td hlmTd>{{ customer.email ?? t("customers.notRegistered") }}</td>
+                  <td hlmTd>{{ customer.phone ?? t("customers.notRegistered") }}</td>
                   <td hlmTd>
                     <ng-container
                       [ngTemplateOutlet]="customerActions"
@@ -100,7 +110,11 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Clientes activos">
+        <ul
+          catalogMobile
+          class="flex flex-col gap-4 p-4"
+          [attr.aria-label]="t('customers.caption')"
+        >
           @for (customer of rows(); track customer.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <div class="flex items-center gap-3">
@@ -110,14 +124,22 @@
                   variant="outline"
                   [appBadgeTone]="customer.type"
                   badgeToneKind="customer-type"
-                  >{{ customer.type === "residencial" ? "Residencial" : "Comercial" }}</span
+                  >{{
+                    customer.type === "residencial"
+                      ? t("customers.typeResidential")
+                      : t("customers.typeCommercial")
+                  }}</span
                 >
               </div>
               <dl class="my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Correo</dt>
-                <dd class="break-all">{{ customer.email ?? "No registrado" }}</dd>
-                <dt class="text-muted-foreground">Teléfono</dt>
-                <dd class="break-words">{{ customer.phone ?? "No registrado" }}</dd>
+                <dt class="text-muted-foreground">{{ t("customers.columnEmail") }}</dt>
+                <dd class="break-all">
+                  {{ customer.email ?? t("customers.notRegistered") }}
+                </dd>
+                <dt class="text-muted-foreground">{{ t("customers.columnPhone") }}</dt>
+                <dd class="break-words">
+                  {{ customer.phone ?? t("customers.notRegistered") }}
+                </dd>
               </dl>
               <ng-container
                 [ngTemplateOutlet]="customerActions"
@@ -133,24 +155,24 @@
               {{
                 page.total === 0
                   ? hasFilters()
-                    ? "Sin clientes para esos filtros"
-                    : "No hay clientes activos"
-                  : "Esta página ya no tiene registros"
+                    ? t("customers.emptyFilteredTitle")
+                    : t("customers.emptyTitle")
+                  : t("customers.pageEmptyTitle")
               }}
             </h2>
             <p hlmEmptyDescription>
               {{
                 page.total === 0
                   ? hasFilters()
-                    ? "Prueba otra búsqueda o restablece los filtros."
-                    : "El servidor no devolvió clientes activos."
-                  : "El catálogo cambió. Selecciona otra página o reintenta."
+                    ? t("customers.emptyFilteredDescription")
+                    : t("customers.emptyDescription")
+                  : t("customers.pageEmptyDescription")
               }}
             </p>
           </div>
           @if (page.total === 0 && hasFilters()) {
             <button hlmBtn type="button" variant="outline" (click)="clearFilters()">
-              Restablecer filtros
+              {{ t("customers.resetFilters") }}
             </button>
           }
           @if (page.total > 0 && !list().error) {
@@ -161,7 +183,7 @@
               (click)="retry()"
               [disabled]="list().refreshing"
             >
-              Reintentar
+              {{ t("customers.retry") }}
             </button>
           }
         </div>
@@ -170,13 +192,13 @@
     <ng-container catalogFooter>
       <p class="text-xs text-muted-foreground" role="status">
         @if (result(); as page) {
-          {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} clientes
+          {{ t("customers.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
         } @else {
-          Resultados sin verificar
+          {{ t("customers.rangeUnverified") }}
         }
       </p>
       <app-table-pagination
-        label="Paginación de clientes"
+        [label]="t('customers.paginationLabel')"
         [currentPage]="currentPage()"
         [pageCount]="pageCount()"
         [disabled]="list().loading || !result()"
@@ -193,16 +215,16 @@
       size="sm"
       [routerLink]="['/admin/customers', customer.id]"
       [queryParams]="{ offset: list().query.offset, limit: list().query.limit }"
-      [attr.aria-label]="'Ver detalle de ' + customer.name"
-      >Ver detalle</a
+      [attr.aria-label]="t('customers.viewDetailLabel', { name: customer.name })"
+      >{{ t("customers.viewDetail") }}</a
     >
     <button
       hlmBtn
       type="button"
       variant="outline"
       size="icon-sm"
-      [attr.aria-label]="'Editar ' + customer.name"
-      title="Editar cliente"
+      [attr.aria-label]="t('customers.editLabel', { name: customer.name })"
+      [attr.title]="t('customers.editTitle')"
       [disabled]="writePending() > 0"
       (click)="edit(customer)"
     >
@@ -213,8 +235,8 @@
       type="button"
       variant="outline"
       size="icon-sm"
-      [attr.aria-label]="'Desactivar ' + customer.name"
-      title="Desactivar cliente"
+      [attr.aria-label]="t('customers.deactivateLabel', { name: customer.name })"
+      [attr.title]="t('customers.deactivateTitle')"
       [disabled]="writePending() > 0"
       (click)="deactivate(customer)"
     >
