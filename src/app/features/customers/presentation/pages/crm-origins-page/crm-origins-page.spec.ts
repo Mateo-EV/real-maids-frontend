@@ -3,6 +3,7 @@ import { TestBed } from "@angular/core/testing"
 import { BehaviorSubject, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { Result } from "@/app/shared/utils/result"
@@ -13,7 +14,7 @@ import { CrmOriginsPage } from "./crm-origins-page"
 
 type OriginResult = Result<readonly LeadOrigin[], CustomerError>
 
-function setup(server = false) {
+function setup(server = false, locale?: "en") {
   const requests: Subject<OriginResult>[] = []
   const load = vi.fn(() => {
     const response = new Subject<OriginResult>()
@@ -29,6 +30,7 @@ function setup(server = false) {
       { provide: ListLeadOriginsUseCase, useValue: { execute: load } },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => () => locale) : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -138,5 +140,61 @@ describe("CrmOriginsPage", () => {
     expect(s.load).not.toHaveBeenCalled()
     expect(s.element.textContent).not.toContain("No hay orígenes registrados")
     s.fixture.destroy()
+  })
+
+  // T5c/S1: the catalog copy follows the session language; the origin record and the state the
+  // server supplies stay literal, and the read itself does not change.
+  it("renders its own copy in the session language while supplied values stay literal", async () => {
+    const s = setup(false, "en")
+    expect(s.load).toHaveBeenCalledOnce()
+    expect(s.element.textContent).toContain("Loading origins…")
+    const frame = s.element.querySelector("app-catalog-frame")!
+    expect(frame.querySelector("header h1")?.textContent).toContain("Prospect origins")
+    expect(frame.textContent).toContain("Read-only catalog of origins")
+    await s.respond(
+      Result.success([
+        LeadOrigin.create(11, "Web form", "Website", true),
+        LeadOrigin.create(13, "Fair", null, false)
+      ])
+    )
+    expect([...frame.querySelectorAll("th")].map(th => th.textContent?.trim())).toEqual([
+      "Origin",
+      "Description",
+      "Status"
+    ])
+    const table = frame.querySelector("[catalogDesktop] table")!
+    expect(
+      [...table.querySelectorAll("tbody tr")].map(row =>
+        [...row.querySelectorAll("td")].map(cell => cell.textContent?.trim())
+      )
+    ).toEqual([
+      ["Web form", "Website", "Active"],
+      ["Fair", "No description", "Inactive"]
+    ])
+    expect(frame.querySelector("table caption")?.textContent?.trim()).toBe("Prospect origins")
+    expect(frame.querySelector("[catalogMobile]")?.getAttribute("aria-label")).toBe(
+      "Prospect origins"
+    )
+    expect(frame.textContent).toContain("Read-only catalog")
+    expect(frame.textContent).not.toContain("Orígenes de prospecto")
+    expect(frame.textContent).not.toContain("Sin descripción")
+    expect(s.load).toHaveBeenCalledOnce()
+  })
+
+  it("maps read failures and the empty state to its own copy in the session language", async () => {
+    const s = setup(false, "en")
+    await s.respond(Result.failure(new CustomerError("FORBIDDEN")))
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Prospect origins could not be loaded."
+    )
+    expect(s.element.querySelector('[role="alert"]')?.textContent).not.toContain(
+      "Customer service unavailable"
+    )
+    await s.click("Retry origins")
+    expect(s.load).toHaveBeenCalledTimes(2)
+    await s.respond(Result.success([]))
+    expect(s.element.textContent).toContain("No origins registered")
+    expect(s.element.textContent).toContain("The server returned no prospect origins.")
+    expect(s.element.textContent).not.toContain("No hay orígenes registrados")
   })
 })

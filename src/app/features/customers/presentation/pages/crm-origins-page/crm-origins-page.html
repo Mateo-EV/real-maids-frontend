@@ -1,33 +1,33 @@
+<!-- T5c/S1: every string here is application copy resolved from the admin-scoped catalog this page
+     inherits. The origin record and the values the server supplies are interpolated raw. -->
 <main
   class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6 lg:px-6"
 >
   <app-catalog-frame
     titleId="crm-origins-title"
-    title="Orígenes de prospecto"
-    description="Catálogo de orígenes en sólo lectura"
+    [title]="t('origins.title')"
+    [description]="t('origins.description')"
     [busy]="origins().loading || origins().refreshing"
   >
     @if (origins().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner />Cargando orígenes…
+        <hlm-spinner />{{ t("origins.loading") }}
       </div>
     }
     @if (origins().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando orígenes…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("origins.refreshing") }}
+      </p>
     }
     @if (origins().error) {
       <div class="p-5">
         <div hlmAlert variant="destructive" role="alert">
           <h2 hlmAlertTitle>
-            {{
-              origins().data
-                ? "No se pudieron actualizar los orígenes."
-                : "No se pudieron cargar los orígenes."
-            }}
+            {{ t(origins().data ? "origins.refreshError" : "origins.loadError") }}
           </h2>
           <div hlmAlertDescription>
             @if (origins().data) {
-              <p>Se conservan los orígenes verificados disponibles.</p>
+              <p>{{ t("origins.retained") }}</p>
             }
           </div>
         </div>
@@ -39,7 +39,7 @@
           (click)="retry()"
           [disabled]="origins().loading || origins().refreshing"
         >
-          Reintentar orígenes
+          {{ t("origins.retry") }}
         </button>
       </div>
     }
@@ -48,27 +48,29 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Orígenes de prospecto
+              {{
+                t("origins.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Origen</th>
-                <th hlmTh scope="col">Descripción</th>
-                <th hlmTh scope="col">Estado</th>
+                <th hlmTh scope="col">{{ t("origins.columnName") }}</th>
+                <th hlmTh scope="col">{{ t("origins.columnDescription") }}</th>
+                <th hlmTh scope="col">{{ t("origins.columnStatus") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
               @for (origin of items; track origin.id) {
                 <tr hlmTr>
                   <td hlmTd class="font-semibold">{{ origin.name }}</td>
-                  <td hlmTd>{{ origin.description ?? "Sin descripción" }}</td>
+                  <td hlmTd>{{ origin.description ?? t("origins.noDescription") }}</td>
                   <td hlmTd>
                     <span
                       hlmBadge
                       variant="outline"
                       [appBadgeTone]="origin.isActive"
                       badgeToneKind="active-state"
-                      >{{ origin.isActive ? "Activo" : "Inactivo" }}</span
+                      >{{ t(origin.isActive ? "origins.active" : "origins.inactive") }}</span
                     >
                   </td>
                 </tr>
@@ -76,7 +78,7 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Orígenes de prospecto">
+        <ul catalogMobile class="flex flex-col gap-4 p-4" [attr.aria-label]="t('origins.caption')">
           @for (origin of items; track origin.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <div class="flex flex-wrap items-center gap-3">
@@ -86,14 +88,14 @@
                   variant="outline"
                   [appBadgeTone]="origin.isActive"
                   badgeToneKind="active-state"
-                  >{{ origin.isActive ? "Activo" : "Inactivo" }}</span
+                  >{{ t(origin.isActive ? "origins.active" : "origins.inactive") }}</span
                 >
               </div>
               <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Descripción</dt>
-                <dd class="break-words">{{ origin.description ?? "Sin descripción" }}</dd>
-                <dt class="text-muted-foreground">Estado</dt>
-                <dd>{{ origin.isActive ? "Activo" : "Inactivo" }}</dd>
+                <dt class="text-muted-foreground">{{ t("origins.columnDescription") }}</dt>
+                <dd class="break-words">{{ origin.description ?? t("origins.noDescription") }}</dd>
+                <dt class="text-muted-foreground">{{ t("origins.columnStatus") }}</dt>
+                <dd>{{ t(origin.isActive ? "origins.active" : "origins.inactive") }}</dd>
               </dl>
             </li>
           }
@@ -101,14 +103,14 @@
       } @else {
         <div hlmEmpty class="min-h-64">
           <div hlmEmptyHeader>
-            <h2 hlmEmptyTitle>No hay orígenes registrados</h2>
-            <p hlmEmptyDescription>El servidor no devolvió orígenes de prospecto.</p>
+            <h2 hlmEmptyTitle>{{ t("origins.emptyTitle") }}</h2>
+            <p hlmEmptyDescription>{{ t("origins.emptyDescription") }}</p>
           </div>
         </div>
       }
     }
     <ng-container catalogFooter>
-      <p class="text-xs text-muted-foreground">Catálogo de sólo lectura</p>
+      <p class="text-xs text-muted-foreground">{{ t("common.readOnly") }}</p>
     </ng-container>
   </app-catalog-frame>
 </main>

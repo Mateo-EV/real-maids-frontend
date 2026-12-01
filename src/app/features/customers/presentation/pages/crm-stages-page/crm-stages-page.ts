@@ -17,6 +17,12 @@ import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTableImports } from "@spartan-ng/helm/table"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import {
+  CrmAcquisitionCatalogsMessageKey,
+  crmAcquisitionCatalogsMessage
+} from "../../i18n/crm-acquisition-catalogs.messages"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
 
 /** Read-only catalog consumer: the root read, its freshness and its states stay unchanged. */
@@ -38,8 +44,15 @@ import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store
 export class CrmStagesPage implements OnInit {
   private readonly acquisition = inject(CustomerAcquisitionStore)
   private readonly destroyRef = inject(DestroyRef)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   readonly stages = computed(() => this.acquisition.stages())
   private readonly scope = createSessionReadScope(() => undefined)
+
+  /** Copy of this catalog in the locale the admin shell applies. */
+  t(key: CrmAcquisitionCatalogsMessageKey, params?: MessageParams): string {
+    return crmAcquisitionCatalogsMessage(this.i18n.language(), key, params)
+  }
 
   private read(force = false): void {
     if (this.destroyRef.destroyed || !this.scope.check()) return

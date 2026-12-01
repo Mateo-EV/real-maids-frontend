@@ -3,6 +3,7 @@ import { TestBed } from "@angular/core/testing"
 import { BehaviorSubject, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { Result } from "@/app/shared/utils/result"
@@ -13,7 +14,7 @@ import { CrmStagesPage } from "./crm-stages-page"
 
 type StageResult = Result<readonly FunnelStage[], CustomerError>
 
-function setup(server = false) {
+function setup(server = false, locale?: "en") {
   const requests: Subject<StageResult>[] = []
   const load = vi.fn(() => {
     const response = new Subject<StageResult>()
@@ -29,6 +30,7 @@ function setup(server = false) {
       { provide: ListFunnelStagesUseCase, useValue: { execute: load } },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => () => locale) : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -129,5 +131,58 @@ describe("CrmStagesPage", () => {
     expect(s.load).not.toHaveBeenCalled()
     expect(s.element.textContent).not.toContain("No hay etapas registradas")
     s.fixture.destroy()
+  })
+
+  // T5c/S1: the catalog copy follows the session language; the stage record and its supplied
+  // level/final flag stay literal, and the read itself does not change.
+  it("renders its own copy in the session language while supplied values stay literal", async () => {
+    const s = setup(false, "en")
+    expect(s.load).toHaveBeenCalledOnce()
+    expect(s.element.textContent).toContain("Loading stages…")
+    const frame = s.element.querySelector("app-catalog-frame")!
+    expect(frame.querySelector("header h1")?.textContent).toContain("Funnel stages")
+    expect(frame.textContent).toContain("Read-only catalog of stages")
+    await s.respond(
+      Result.success([
+        FunnelStage.create(12, "Contactado", 1, false),
+        FunnelStage.create(14, "Cerrado", 2, true)
+      ])
+    )
+    expect([...frame.querySelectorAll("th")].map(th => th.textContent?.trim())).toEqual([
+      "Stage",
+      "Order",
+      "Final"
+    ])
+    const table = frame.querySelector("[catalogDesktop] table")!
+    expect(
+      [...table.querySelectorAll("tbody tr")].map(row =>
+        [...row.querySelectorAll("td")].map(cell => cell.textContent?.trim())
+      )
+    ).toEqual([
+      ["Contactado", "1", "No"],
+      ["Cerrado", "2", "Yes"]
+    ])
+    expect(frame.querySelector("table caption")?.textContent?.trim()).toBe("Prospect funnel stages")
+    const cards = frame.querySelector("[catalogMobile]")!
+    expect(cards.getAttribute("aria-label")).toBe("Funnel stages")
+    expect(cards.textContent).toContain("Not final")
+    expect(frame.textContent).toContain("Read-only catalog")
+    expect(frame.textContent).not.toContain("Etapas del embudo")
+    expect(frame.textContent).not.toContain("No final")
+    expect(s.load).toHaveBeenCalledOnce()
+  })
+
+  it("maps read failures and the empty state to its own copy in the session language", async () => {
+    const s = setup(false, "en")
+    await s.respond(Result.failure(new CustomerError("FORBIDDEN")))
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toContain(
+      "Funnel stages could not be loaded."
+    )
+    await s.click("Retry stages")
+    expect(s.load).toHaveBeenCalledTimes(2)
+    await s.respond(Result.success([]))
+    expect(s.element.textContent).toContain("No stages registered")
+    expect(s.element.textContent).toContain("The server returned no funnel stages.")
+    expect(s.element.textContent).not.toContain("No hay etapas registradas")
   })
 })
