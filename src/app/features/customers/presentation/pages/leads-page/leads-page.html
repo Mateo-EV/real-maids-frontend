@@ -1,16 +1,19 @@
+<!-- T5/S1: every string here is application copy resolved from the admin-scoped catalog this page
+     inherits. Prospect records, catalog names and the values the server supplies are interpolated
+     raw; only the `Activo/Inactivo` and ` · Final` suffixes are authored copy. -->
 <div class="bg-background text-foreground">
   <main class="mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6 lg:px-6">
     <app-catalog-frame
       titleId="leads-title"
-      title="Bandeja de Prospectos"
-      description="Consulta de prospectos registrados"
+      [title]="t('leads.title')"
+      [description]="t('leads.description')"
       [busy]="list().loading || list().refreshing"
     >
       <app-catalog-filters
         catalogControls
         searchInputId="lead-filter-search"
-        searchLabel="Buscar nombre, correo o teléfono"
-        searchPlaceholder="Buscar nombre, correo o teléfono…"
+        [searchLabel]="t('leads.searchLabel')"
+        [searchPlaceholder]="t('leads.searchPlaceholder')"
         [searchValue]="search()"
         [selects]="filterSelects()"
         (searchChange)="setSearch($event)"
@@ -24,34 +27,30 @@
           [disabled]="writing()"
           (click)="create()"
         >
-          <ng-icon name="lucidePlus" aria-hidden="true" />Crear prospecto
+          <ng-icon name="lucidePlus" aria-hidden="true" />{{ t("leads.create") }}
         </button>
       </app-catalog-filters>
       @if (list().loading) {
         <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-          <hlm-spinner />Cargando prospectos…
+          <hlm-spinner />{{ t("leads.loading") }}
         </div>
       }
       @if (list().refreshing) {
         <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
-          Actualizando prospectos…
+          {{ t("leads.refreshing") }}
         </p>
       }
       @if (origins().loading || origins().refreshing) {
         <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
-          {{ origins().refreshing ? "Actualizando orígenes…" : "Cargando orígenes…" }}
+          {{ origins().refreshing ? t("leads.originsRefreshing") : t("leads.originsLoading") }}
         </p>
       }
       @if (origins().error) {
         <div role="alert" class="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
           <span>
-            {{
-              origins().data
-                ? "No se pudieron actualizar los orígenes."
-                : "No se pudieron cargar los orígenes."
-            }}
+            {{ origins().data ? t("leads.originsRefreshError") : t("leads.originsLoadError") }}
             @if (origins().data) {
-              Se conservan las etiquetas verificadas disponibles.
+              {{ t("leads.keptLabels") }}
             }
           </span>
           <button
@@ -61,25 +60,21 @@
             (click)="retryOrigins()"
             [disabled]="origins().loading || origins().refreshing"
           >
-            Reintentar orígenes
+            {{ t("leads.retryOrigins") }}
           </button>
         </div>
       }
       @if (stages().loading || stages().refreshing) {
         <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
-          {{ stages().refreshing ? "Actualizando etapas…" : "Cargando etapas…" }}
+          {{ stages().refreshing ? t("leads.stagesRefreshing") : t("leads.stagesLoading") }}
         </p>
       }
       @if (stages().error) {
         <div role="alert" class="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
           <span>
-            {{
-              stages().data
-                ? "No se pudieron actualizar las etapas."
-                : "No se pudieron cargar las etapas."
-            }}
+            {{ stages().data ? t("leads.stagesRefreshError") : t("leads.stagesLoadError") }}
             @if (stages().data) {
-              Se conservan las etiquetas verificadas disponibles.
+              {{ t("leads.keptLabels") }}
             }
           </span>
           <button
@@ -89,7 +84,7 @@
             (click)="retryStages()"
             [disabled]="stages().loading || stages().refreshing"
           >
-            Reintentar etapas
+            {{ t("leads.retryStages") }}
           </button>
         </div>
       }
@@ -99,7 +94,7 @@
             <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
             <div hlmAlertDescription>
               @if (result()) {
-                <p>Los datos pueden estar desactualizados.</p>
+                <p>{{ t("leads.stale") }}</p>
               }
             </div>
           </div>
@@ -111,7 +106,7 @@
             (click)="retry()"
             [disabled]="list().loading || list().refreshing"
           >
-            Reintentar
+            {{ t("leads.retry") }}
           </button>
         </div>
       }
@@ -120,25 +115,27 @@
           <div hlmTableContainer catalogDesktop>
             <table hlmTable>
               <caption class="sr-only">
-                Prospectos registrados
+                {{
+                  t("leads.caption")
+                }}
               </caption>
               <thead hlmTHead class="bg-background">
                 <tr hlmTr>
-                  <th hlmTh scope="col">Nombre</th>
-                  <th hlmTh scope="col">Correo</th>
-                  <th hlmTh scope="col">Teléfono</th>
-                  <th hlmTh scope="col">Origen</th>
-                  <th hlmTh scope="col">Etapa</th>
-                  <th hlmTh scope="col">Conversión</th>
-                  <th hlmTh scope="col">Acciones</th>
+                  <th hlmTh scope="col">{{ t("leads.columnName") }}</th>
+                  <th hlmTh scope="col">{{ t("leads.columnEmail") }}</th>
+                  <th hlmTh scope="col">{{ t("leads.columnPhone") }}</th>
+                  <th hlmTh scope="col">{{ t("leads.columnOrigin") }}</th>
+                  <th hlmTh scope="col">{{ t("leads.columnStage") }}</th>
+                  <th hlmTh scope="col">{{ t("leads.columnConverted") }}</th>
+                  <th hlmTh scope="col">{{ t("leads.columnActions") }}</th>
                 </tr>
               </thead>
               <tbody hlmTBody>
                 @for (lead of rows(); track lead.id) {
                   <tr hlmTr>
                     <td hlmTd class="font-semibold">{{ lead.name }}</td>
-                    <td hlmTd>{{ lead.email ?? "No registrado" }}</td>
-                    <td hlmTd>{{ lead.phone ?? "No registrado" }}</td>
+                    <td hlmTd>{{ lead.email ?? t("leads.notRegistered") }}</td>
+                    <td hlmTd>{{ lead.phone ?? t("leads.notRegistered") }}</td>
                     <td hlmTd>
                       <span
                         hlmBadge
@@ -163,7 +160,9 @@
                         variant="outline"
                         [appBadgeTone]="lead.isConverted"
                         badgeToneKind="active-state"
-                        >{{ lead.isConverted ? "Convertido" : "No convertido" }}</span
+                        >{{
+                          lead.isConverted ? t("leads.convertedYes") : t("leads.convertedNo")
+                        }}</span
                       >
                     </td>
                     <td hlmTd>
@@ -174,8 +173,8 @@
                           size="sm"
                           [routerLink]="['/admin/customers/leads', lead.id]"
                           [queryParams]="query()"
-                          [attr.aria-label]="'Ver detalle de ' + lead.name"
-                          >Ver detalle</a
+                          [attr.aria-label]="t('leads.viewDetailLabel', { name: lead.name })"
+                          >{{ t("leads.viewDetail") }}</a
                         >
                         @if (!lead.isConverted) {
                           <button
@@ -184,10 +183,12 @@
                             size="sm"
                             variant="destructive"
                             [disabled]="writing()"
-                            [attr.aria-label]="'Eliminar prospecto ' + lead.name"
+                            [attr.aria-label]="t('leads.deleteLabel', { name: lead.name })"
                             (click)="deleteLead(lead)"
                           >
-                            <ng-icon name="lucideTrash2" aria-hidden="true" />Eliminar
+                            <ng-icon name="lucideTrash2" aria-hidden="true" />{{
+                              t("leads.delete")
+                            }}
                           </button>
                         }
                       </div>
@@ -197,7 +198,7 @@
               </tbody>
             </table>
           </div>
-          <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Prospectos registrados">
+          <ul catalogMobile class="flex flex-col gap-4 p-4" [attr.aria-label]="t('leads.caption')">
             @for (lead of rows(); track lead.id) {
               <li class="min-w-0 rounded-xl border p-4">
                 <div class="flex flex-wrap items-center gap-3">
@@ -207,15 +208,15 @@
                     variant="outline"
                     [appBadgeTone]="lead.isConverted"
                     badgeToneKind="active-state"
-                    >{{ lead.isConverted ? "Convertido" : "No convertido" }}</span
+                    >{{ lead.isConverted ? t("leads.convertedYes") : t("leads.convertedNo") }}</span
                   >
                 </div>
                 <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                  <dt class="text-muted-foreground">Correo</dt>
-                  <dd class="break-all">{{ lead.email ?? "No registrado" }}</dd>
-                  <dt class="text-muted-foreground">Teléfono</dt>
-                  <dd class="break-words">{{ lead.phone ?? "No registrado" }}</dd>
-                  <dt class="text-muted-foreground">Origen</dt>
+                  <dt class="text-muted-foreground">{{ t("leads.columnEmail") }}</dt>
+                  <dd class="break-all">{{ lead.email ?? t("leads.notRegistered") }}</dd>
+                  <dt class="text-muted-foreground">{{ t("leads.columnPhone") }}</dt>
+                  <dd class="break-words">{{ lead.phone ?? t("leads.notRegistered") }}</dd>
+                  <dt class="text-muted-foreground">{{ t("leads.columnOrigin") }}</dt>
                   <dd>
                     <span
                       hlmBadge
@@ -225,7 +226,7 @@
                       >{{ originLabel(lead.originId) }}</span
                     >
                   </dd>
-                  <dt class="text-muted-foreground">Etapa</dt>
+                  <dt class="text-muted-foreground">{{ t("leads.columnStage") }}</dt>
                   <dd>
                     <span
                       hlmBadge
@@ -243,8 +244,8 @@
                     size="sm"
                     [routerLink]="['/admin/customers/leads', lead.id]"
                     [queryParams]="query()"
-                    [attr.aria-label]="'Ver detalle de ' + lead.name"
-                    >Ver detalle</a
+                    [attr.aria-label]="t('leads.viewDetailLabel', { name: lead.name })"
+                    >{{ t("leads.viewDetail") }}</a
                   >
                   @if (!lead.isConverted) {
                     <button
@@ -253,10 +254,10 @@
                       size="sm"
                       variant="destructive"
                       [disabled]="writing()"
-                      [attr.aria-label]="'Eliminar prospecto ' + lead.name"
+                      [attr.aria-label]="t('leads.deleteLabel', { name: lead.name })"
                       (click)="deleteLead(lead)"
                     >
-                      <ng-icon name="lucideTrash2" aria-hidden="true" />Eliminar
+                      <ng-icon name="lucideTrash2" aria-hidden="true" />{{ t("leads.delete") }}
                     </button>
                   }
                 </div>
@@ -270,24 +271,24 @@
                 {{
                   page.total === 0
                     ? hasFilters()
-                      ? "Sin prospectos para esos filtros"
-                      : "No hay prospectos"
-                    : "Esta página ya no tiene registros"
+                      ? t("leads.emptyFilteredTitle")
+                      : t("leads.emptyTitle")
+                    : t("leads.pageEmptyTitle")
                 }}
               </h2>
               <p hlmEmptyDescription>
                 {{
                   page.total === 0
                     ? hasFilters()
-                      ? "Prueba otra búsqueda o restablece los filtros."
-                      : "El servidor no devolvió prospectos."
-                    : "El catálogo cambió. Selecciona otra página o reintenta."
+                      ? t("leads.emptyFilteredDescription")
+                      : t("leads.emptyDescription")
+                    : t("leads.pageEmptyDescription")
                 }}
               </p>
             </div>
             @if (page.total === 0 && hasFilters()) {
               <button hlmBtn type="button" variant="outline" (click)="clearFilters()">
-                Restablecer filtros
+                {{ t("leads.resetFilters") }}
               </button>
             }
             @if (page.total > 0 && !list().error) {
@@ -298,7 +299,7 @@
                 (click)="retry()"
                 [disabled]="list().refreshing"
               >
-                Reintentar
+                {{ t("leads.retry") }}
               </button>
             }
           </div>
@@ -307,13 +308,13 @@
       <ng-container catalogFooter>
         <p class="text-xs text-muted-foreground" role="status">
           @if (result(); as page) {
-            {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} prospectos
+            {{ t("leads.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
           } @else {
-            Resultados sin verificar
+            {{ t("leads.rangeUnverified") }}
           }
         </p>
         <app-table-pagination
-          label="Paginación de prospectos"
+          [label]="t('leads.paginationLabel')"
           [currentPage]="currentPage()"
           [pageCount]="pageCount()"
           [disabled]="list().loading || !result()"

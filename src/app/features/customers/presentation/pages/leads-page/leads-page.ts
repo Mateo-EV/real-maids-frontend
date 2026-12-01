@@ -36,6 +36,24 @@ import { LeadListQuery } from "../../../domain/models/lead-list-query"
 import { Lead } from "../../../domain/entities/lead.entity"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
 import { LeadDeleteDialog } from "../../components/lead-delete-dialog/lead-delete-dialog"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { CustomerErrorCode } from "../../../domain/errors/customer.error"
+import { CrmLeadsInboxMessageKey, crmLeadsInboxMessage } from "../../i18n/crm-leads-inbox.messages"
+
+/** The list read failures this page renders, as copy keys; the store's own message is never printed. */
+function errorKey(code: CustomerErrorCode | undefined): CrmLeadsInboxMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "leads.readForbidden"
+    case "UNAUTHENTICATED":
+      return "leads.session"
+    case "UNCONFIGURED":
+      return "leads.unconfigured"
+    default:
+      return "leads.readError"
+  }
+}
 
 @Component({
   selector: "app-leads-page",
@@ -63,6 +81,8 @@ export class LeadsPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   readonly writing = this.acquisition.writing
   readonly origins = computed(() => this.acquisition.origins())
@@ -80,32 +100,34 @@ export class LeadsPage implements OnInit {
     return [
       {
         id: "lead-filter-origin",
-        label: "Origen",
-        allLabel: "Todos los orígenes",
+        label: this.t("leads.filterOrigin"),
+        allLabel: this.t("leads.filterOriginAll"),
         value: this.originId() === "" ? "" : String(this.originId()),
         options: (this.origins().data ?? []).map(origin => ({
           value: String(origin.id),
-          label: `${origin.name} · ${origin.isActive ? "Activo" : "Inactivo"}`
+          label: `${origin.name} · ${this.t(
+            origin.isActive ? "leads.originActive" : "leads.originInactive"
+          )}`
         }))
       },
       {
         id: "lead-filter-stage",
-        label: "Etapa",
-        allLabel: "Todas las etapas",
+        label: this.t("leads.filterStage"),
+        allLabel: this.t("leads.filterStageAll"),
         value: this.stageId() === "" ? "" : String(this.stageId()),
         options: (this.stages().data ?? []).map(stage => ({
           value: String(stage.id),
-          label: `${stage.name}${stage.isFinal ? " · Final" : ""}`
+          label: `${stage.name}${stage.isFinal ? ` · ${this.t("leads.stageFinal")}` : ""}`
         }))
       },
       {
         id: "lead-filter-converted",
-        label: "Conversión",
-        allLabel: "Todos",
+        label: this.t("leads.filterConverted"),
+        allLabel: this.t("leads.filterConvertedAll"),
         value: converted === "" ? "" : converted ? "true" : "false",
         options: [
-          { value: "false", label: "No convertido" },
-          { value: "true", label: "Convertido" }
+          { value: "false", label: this.t("leads.convertedNo") },
+          { value: "true", label: this.t("leads.convertedYes") }
         ]
       }
     ]
@@ -139,10 +161,15 @@ export class LeadsPage implements OnInit {
     this.rows().length ? this.result()!.offset + this.rows().length : 0
   )
   originLabel(id: number): string {
-    return this.origins().data?.find(origin => origin.id === id)?.name ?? "Origen no disponible"
+    return (
+      this.origins().data?.find(origin => origin.id === id)?.name ??
+      this.t("leads.originUnavailable")
+    )
   }
   stageLabel(id: number): string {
-    return this.stages().data?.find(stage => stage.id === id)?.name ?? "Etapa no disponible"
+    return (
+      this.stages().data?.find(stage => stage.id === id)?.name ?? this.t("leads.stageUnavailable")
+    )
   }
   private readCatalog(read: (force: boolean) => Observable<unknown>, force = false): void {
     if (this.destroyRef.destroyed || !this.scope.check()) return
@@ -156,18 +183,12 @@ export class LeadsPage implements OnInit {
   retryStages(): void {
     this.readCatalog(force => this.acquisition.loadStages(force), true)
   }
-  readonly errorMessage = computed(() => {
-    switch (this.list().error?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar prospectos."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-        return "El servicio de prospectos no está disponible en este entorno."
-      default:
-        return "No se pudieron cargar los prospectos. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(errorKey(this.list().error?.code)))
+
+  /** Copy of this inbox in the locale the admin shell applies, with placeholders resolved. */
+  t(key: CrmLeadsInboxMessageKey, params?: MessageParams): string {
+    return crmLeadsInboxMessage(this.i18n.language(), key, params)
+  }
   private readonly queries = new Subject<{
     query: LeadListQuery
     delay: number
@@ -194,7 +215,7 @@ export class LeadsPage implements OnInit {
         owner: this.destroyRef,
         current,
         onSaved: () => {
-          if (current()) this.toast.success("Prospecto creado correctamente.")
+          if (current()) this.toast.success(this.t("leads.created"))
         }
       },
       showCloseButton: false,
@@ -228,7 +249,7 @@ export class LeadsPage implements OnInit {
         owner: this.destroyRef,
         current,
         onDeleted: () => {
-          if (current()) this.toast.success("Prospecto eliminado correctamente.")
+          if (current()) this.toast.success(this.t("leads.deleted"))
         }
       },
       showCloseButton: false,

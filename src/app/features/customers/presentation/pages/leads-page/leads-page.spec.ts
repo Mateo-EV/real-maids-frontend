@@ -7,6 +7,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/route
 import { BehaviorSubject, of, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
@@ -47,7 +48,7 @@ const page = (items: Lead[] = [row], total = 45, offset = 0, limit = 20): PageRe
 
 type CatalogResult<T> = Result<readonly T[], CustomerError>
 
-function setup(server = false, query: Record<string, string> = {}) {
+function setup(server = false, query: Record<string, string> = {}, locale?: "en") {
   const requests: Subject<PageResult>[] = []
   const originRequests: Subject<CatalogResult<LeadOrigin>>[] = []
   const stageRequests: Subject<CatalogResult<FunnelStage>>[] = []
@@ -94,6 +95,7 @@ function setup(server = false, query: Record<string, string> = {}) {
       { provide: ListFunnelStagesUseCase, useValue: { execute: loadStages } },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => () => locale) : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -870,5 +872,195 @@ describe("LeadsPage lead deletion confirmation", () => {
     await s.respondDeletion(Result.success(undefined))
     expect(s.toast).not.toHaveBeenCalled()
     expect(s.list).toHaveBeenCalledOnce()
+  })
+})
+
+// T5d/S1: the inbox resolves its own copy from the session locale; supplied records stay literal.
+describe("LeadsPage localized inbox copy", () => {
+  it("renders the frame, filter row, records and footer in the session locale", async () => {
+    const s = setup(false, {}, "en")
+    const frame = s.element.querySelector("app-catalog-frame")!
+    expect(frame.querySelector("header h1")?.textContent).toContain("Prospect inbox")
+    expect(frame.querySelector("header p")?.textContent).toContain("Reviewing registered prospects")
+    expect(s.element.textContent).toContain("Loading prospects…")
+    expect(s.element.textContent).toContain("Unverified results")
+    const filters = s.element.querySelector("app-catalog-filters")!
+    expect(filters.querySelector("label[for=lead-filter-search]")?.textContent).toContain(
+      "Search name, email or phone"
+    )
+    expect(filters.querySelector<HTMLInputElement>("#lead-filter-search")!.placeholder).toBe(
+      "Search name, email or phone…"
+    )
+    expect(filters.querySelector("button")?.textContent).toContain("Create prospect")
+    expect(s.element.textContent).toContain("Loading origins…")
+    expect(s.element.textContent).toContain("Loading stages…")
+    await s.respondOrigins(
+      Result.success([
+        LeadOrigin.create(11, "Formulario web", null, true),
+        LeadOrigin.create(13, "Feria", null, false)
+      ])
+    )
+    await s.respondStages(
+      Result.success([
+        FunnelStage.create(12, "Contactado", 1, false),
+        FunnelStage.create(14, "Cerrado", 2, true)
+      ])
+    )
+    expect(filters.querySelector("label[for=lead-filter-origin]")?.textContent).toContain("Origin")
+    expect(
+      [...filters.querySelectorAll<HTMLSelectElement>("#lead-filter-origin option")].map(option =>
+        option.textContent?.trim()
+      )
+    ).toEqual(["All origins", "Formulario web · Active", "Feria · Inactive"])
+    expect(filters.querySelector("label[for=lead-filter-stage]")?.textContent).toContain("Stage")
+    expect(
+      [...filters.querySelectorAll<HTMLSelectElement>("#lead-filter-stage option")].map(option =>
+        option.textContent?.trim()
+      )
+    ).toEqual(["All stages", "Contactado", "Cerrado · Final"])
+    expect(filters.querySelector("label[for=lead-filter-converted]")?.textContent).toContain(
+      "Conversion"
+    )
+    expect(
+      [...filters.querySelectorAll<HTMLSelectElement>("#lead-filter-converted option")].map(
+        option => [option.value, option.textContent?.trim()]
+      )
+    ).toEqual([
+      ["", "All"],
+      ["false", "Not converted"],
+      ["true", "Converted"]
+    ])
+    await s.respond(page([row, lead(8, "Convertido real", true)]))
+    expect(frame.querySelector("caption")?.textContent?.trim()).toBe("Registered prospects")
+    expect(frame.querySelector("th")?.textContent).toBe("Name")
+    expect([...frame.querySelectorAll("th")].map(th => th.textContent?.trim())).toEqual([
+      "Name",
+      "Email",
+      "Phone",
+      "Origin",
+      "Stage",
+      "Conversion",
+      "Actions"
+    ])
+    for (const selector of ["[catalogDesktop]", "[catalogMobile]"]) {
+      const records = frame.querySelector(selector)!
+      expect(records.textContent).toContain("Converted")
+      expect(records.textContent).toContain("Not converted")
+      // Supplied names and contact values stay literal in every locale.
+      expect(records.textContent).toContain(row.name)
+      expect(records.textContent).toContain(row.email)
+      expect(records.textContent).toContain("Formulario web")
+      expect(records.textContent).toContain("Contactado")
+      expect(records.querySelector("a")?.textContent).toContain("View detail")
+      expect(records.querySelector("a")?.getAttribute("aria-label")).toBe(
+        "View Prospecto de prueba detail"
+      )
+      expect(records.querySelector("button")?.getAttribute("aria-label")).toBe(
+        "Delete prospect Prospecto de prueba"
+      )
+      expect(records.querySelector("button")?.textContent).toContain("Delete")
+    }
+    expect(s.element.textContent).toContain("1–2 of 45 prospects")
+    expect(s.element.querySelector("app-table-pagination nav")?.getAttribute("aria-label")).toBe(
+      "Prospect pagination"
+    )
+  })
+
+  it("localizes the verified empty state", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(page([], 0))
+    expect(s.element.textContent).toContain("No prospects")
+    expect(s.element.textContent).toContain("The server returned no prospects.")
+    expect(s.element.textContent).toContain("0–0 of 0 prospects")
+    expect(s.element.textContent).not.toContain("No hay prospectos")
+  })
+
+  it("localizes the filtered empty state and its reset action", async () => {
+    const s = setup(false, {}, "en")
+    const converted = s.element.querySelector<HTMLSelectElement>("#lead-filter-converted")!
+    converted.value = "false"
+    converted.dispatchEvent(new Event("change", { bubbles: true }))
+    await s.settle()
+    await s.respond(page([], 0))
+    expect(s.element.textContent).toContain("No prospects match those filters")
+    expect(s.element.textContent).toContain("Try another search or reset the filters.")
+    await s.click("Reset filters")
+    expect(s.execute).toHaveBeenLastCalledWith({ offset: 0, limit: 20 })
+  })
+
+  it("localizes the out-of-range page state", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(page([], 7, 20, 5))
+    await s.respond(page([], 3, 5, 5))
+    expect(s.element.textContent).toContain("This page has no records left")
+    expect(s.element.textContent).toContain("The catalog changed. Choose another page or retry.")
+  })
+
+  it("localizes read failures without printing the server message", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(Result.failure(new CustomerError("FORBIDDEN")))
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toContain(
+      "You do not have permission to view prospects."
+    )
+    expect(s.element.textContent).toContain("Retry")
+    expect(s.element.textContent).not.toContain("No tienes permiso")
+  })
+
+  it("localizes catalog states, retries, missing references and the stale notice", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(page([row]))
+    await s.respondOrigins(Result.failure(new CustomerError("NETWORK")))
+    await s.respondStages(Result.failure(new CustomerError("NETWORK")))
+    expect(s.element.textContent).toContain("Origin unavailable")
+    expect(s.element.textContent).toContain("Stage unavailable")
+    expect(s.element.textContent).toContain("Origins could not be loaded.")
+    expect(s.element.textContent).toContain("Stages could not be loaded.")
+    expect(s.element.textContent).toContain("Retry origins")
+    expect(s.element.textContent).toContain("Retry stages")
+    await s.click("Retry origins")
+    expect(s.loadOrigins).toHaveBeenCalledTimes(2)
+    await s.respondOrigins(Result.failure(new CustomerError("NETWORK")))
+    expect(s.element.textContent).toContain("Origins could not be loaded.")
+    await s.click("Retry origins")
+    await s.respondOrigins(Result.success([LeadOrigin.create(11, "Formulario web", null, true)]))
+    expect(s.element.textContent).toContain("Formulario web")
+    expect(s.element.textContent).not.toContain("Origins could not be loaded.")
+    await s.click("Retry stages")
+    expect(s.loadStages).toHaveBeenCalledTimes(2)
+    await s.respondStages(Result.success([FunnelStage.create(99, "Nueva etapa", 1, false)]))
+    expect(s.element.textContent).toContain("Nueva etapa")
+    expect(s.element.textContent).not.toContain("Stages could not be loaded.")
+  })
+
+  it("localizes the stale notice of a same-query failed revalidation", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+    const s = setup(false, {}, "en")
+    await s.respond(page([row]))
+    await s.click("Página siguiente")
+    await s.respond(page([lead(8, "Otra página")], 45, 20))
+    clock.mockReturnValue(31000)
+    await s.click("Página anterior")
+    await s.respond(Result.failure(new CustomerError("NETWORK")))
+    expect(s.element.textContent).toContain("The data shown may be out of date.")
+    expect(s.element.textContent).toContain(row.name)
+    expect(s.element.textContent).not.toContain("Los datos pueden estar desactualizados.")
+  })
+
+  it("emits confirmed creation feedback in the session locale", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(page([row]))
+    await s.click("Create prospect")
+    const config = s.openDialog.mock.calls[0][1] as { context: { onSaved: () => void } }
+    config.context.onSaved()
+    expect(s.toast).toHaveBeenCalledExactlyOnceWith("Prospect created.")
+  })
+
+  it("emits confirmed deletion feedback in the session locale", async () => {
+    const s = setup(false, {}, "en")
+    await s.respond(page([row]))
+    await s.click("Delete prospect Prospecto de prueba")
+    const config = s.openDialog.mock.calls[0][1] as { context: { onDeleted: () => void } }
+    config.context.onDeleted()
+    expect(s.toast).toHaveBeenCalledExactlyOnceWith("Prospect deleted.")
   })
 })
