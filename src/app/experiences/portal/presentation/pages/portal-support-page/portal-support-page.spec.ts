@@ -6,6 +6,7 @@ import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { EMPTY } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -58,17 +59,27 @@ function page(pagina = 0, tamanio = 20, totalElementos = 12, first = dto()) {
   }
 }
 
-async function setup(options: { url?: string; server?: boolean } = {}) {
+async function setup(
+  options: {
+    url?: string
+    server?: boolean
+    /** Page-owned locale for the T4 cases: the portal shell installs the real scope in production. */
+    locale?: () => "es" | "en"
+  } = {}
+) {
   TestBed.resetTestingModule()
   const session = signal<AuthSession | null>(customer())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
       provideHttpClientTesting(),
       provideCustomerSupportReads(),
       provideRouter([
-        { path: "portal/support", component: PortalSupportPage },
-        { path: "portal/support/:id", component: PortalSupportDetailPage }
+        { path: "portal/support", component: PortalSupportPage, ...scope },
+        { path: "portal/support/:id", component: PortalSupportDetailPage, ...scope }
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: AuthStore, useValue: { session: () => session() } },
@@ -377,6 +388,92 @@ describe("PortalSupportPage", () => {
       s.request(2, 10).flush(page(2, 10, 45))
       await s.settle()
       expect(s.harness.routeNativeElement!.textContent).toContain("21–30 de 45")
+      s.http.expectNone(() => true)
+    })
+  })
+
+  /**
+   * T4/S1 — this page's copy is application-owned, so it follows the locale scope the portal shell
+   * installs. Backend content (subject, type, supplied state text, dates, ids) is printed literally
+   * in every locale, and the read/paging contract does not change.
+   */
+  describe("PortalSupportPage in the English locale", () => {
+    it("renders its structural copy in English and keeps the supplied values literal", async () => {
+      const s = await setup({ locale: () => "en" })
+      expect(s.element.querySelector("h1")?.textContent?.trim()).toBe("Support")
+      expect(s.element.textContent).toContain("Support cases we registered in your name")
+      expect(s.element.textContent).toMatch(/Loading support cases/)
+
+      s.request().flush(page(0, 20, 12))
+      await s.settle()
+
+      const text = s.element.textContent!
+      // Supplied values stay exactly as the backend sent them.
+      expect(text).toContain("Consulta de facturación")
+      expect(text).toContain("Consulta")
+      expect(text).toContain("En revisión")
+      expect(text).toContain("2026-03-02T09:30:00.000Z")
+      expect(text).toContain("1–12 of 12 records")
+
+      expect(s.element.querySelector("table caption")?.textContent?.trim()).toBe("My support cases")
+      expect(s.element.querySelector("ul[aria-label]")?.getAttribute("aria-label")).toBe(
+        "My support cases"
+      )
+      expect(
+        Array.from(s.element.querySelectorAll("table thead th")).map(item =>
+          item.textContent?.trim()
+        )
+      ).toEqual(["Case", "Subject", "Type", "Status", "Registered (UTC)", "Detail"])
+      const link = s.element.querySelector<HTMLAnchorElement>("table a[href]")!
+      expect(link.textContent?.trim()).toBe("View detail")
+      expect(link.getAttribute("aria-label")).toBe("View case 17 detail")
+      expect(text).toContain("Case #17")
+      expect(
+        Array.from(s.element.querySelectorAll("nav[aria-label]")).map(nav =>
+          nav.getAttribute("aria-label")
+        )
+      ).toContain("My support cases pagination")
+      // The single action opens the own-attention form, in this locale too.
+      expect(
+        Array.from(s.element.querySelectorAll("app-catalog-frame header a[href]")).map(anchor =>
+          anchor.textContent?.trim()
+        )
+      ).toEqual(["New case"])
+      // No page-owned Spanish copy survives in this locale.
+      expect(text).not.toMatch(
+        /Soporte|Nueva atención|Ver detalle|Cargando|Actualizando|Aún no tienes|sin verificar/
+      )
+      s.http.expectNone(() => true)
+    })
+
+    it("reports a denied read and the verified empty in English", async () => {
+      const s = await setup({ locale: () => "en" })
+      s.request().flush(
+        { mensaje: "RAW INTERNAL DETAIL" },
+        { status: 403, statusText: "Forbidden" }
+      )
+      await s.settle()
+      expect(s.element.querySelector('[role="alert"]')?.textContent).toMatch(/permission/i)
+      expect(s.element.textContent).toMatch(/Unverified results/)
+      expect(s.element.textContent).not.toMatch(/Aún no tienes atenciones|RAW INTERNAL DETAIL/)
+
+      await s.click("Retry")
+      s.request().flush(page(0, 20, 0))
+      await s.settle()
+      expect(s.element.textContent).toMatch(/You have no support cases yet/)
+      expect(s.element.textContent).toContain("0–0 of 0 records")
+      expect(s.element.querySelector('[role="alert"]')).toBeNull()
+      s.http.expectNone(() => true)
+    })
+
+    it("confirms a creation that came back without an id in English", async () => {
+      const s = await setup({ url: "/portal/support?creada=1", locale: () => "en" })
+      s.request().flush(page(0, 20, 1))
+      await s.settle()
+      const status = s.element.querySelector('[role="status"]')!
+      expect(status.textContent).toMatch(/Case registered/i)
+      expect(status.textContent).toMatch(/did not return an identifier/i)
+      expect(s.element.textContent).toContain("1–1 of 1")
       s.http.expectNone(() => true)
     })
   })

@@ -13,6 +13,9 @@ import {
 } from "@spartan-ng/helm/empty"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { CustomerSupportError } from "@/app/features/customer-support/domain/errors/customer-support.error"
 import { SupportFollowUpView } from "@/app/features/customer-support/domain/models/support-views"
 import { SupportRequestsStore } from "@/app/features/customer-support/presentation/state/support-requests.store"
 import {
@@ -20,14 +23,30 @@ import {
   portalPagingParams,
   portalRouteId
 } from "@/app/experiences/portal/presentation/navigation/portal-paging"
+import {
+  portalSupportMessage,
+  PortalSupportMessageKey
+} from "@/app/experiences/portal/presentation/i18n/portal-support.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 
 type DetailField = readonly [label: string, value: string | number | null]
 
-// S7: the backend redacts the staff author as a null `autor`. The portal states that absence
-// explicitly instead of borrowing a name, an id, a role or any other field of the record.
-export const redactedAuthorLabel = "Autor no mostrado"
+/** Only a retryable read failure reaches this projection; `NOT_FOUND` keeps its own state. */
+function readErrorKey(code: CustomerSupportError["code"] | undefined): PortalSupportMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "detail.readForbidden"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "INVALID_RESPONSE":
+      return "detail.invalidResponse"
+    case "UNAVAILABLE":
+      return "detail.unavailableService"
+    default:
+      return "detail.readError"
+  }
+}
 
 /**
  * WP10 T5 / S7 — `/portal/support/:id`, one of the customer's own support attentions, read-only.
@@ -44,6 +63,10 @@ export const redactedAuthorLabel = "Autor no mostrado"
  * Privacy on this surface: a follow-up whose author is null renders an explicit redacted case, and
  * no internal staff contact data is projected anywhere. Nothing here writes: no reply, no state
  * change, no close and no administrative destination.
+ *
+ * Its copy is application-owned and resolved from the portal-scoped catalog, so this page follows
+ * the language of the loaded session; the supplied state text, subject, author and follow-ups never
+ * travel through it.
  *
  * Freshness (30000 ms, success-only), shared ref-counted reads, same-id stale data and session
  * fencing stay in the existing root `SupportRequestsStore`; this page owns only its route identity,
@@ -77,12 +100,12 @@ export class PortalSupportDetailPage {
   private readonly route = inject(ActivatedRoute)
   private readonly destroyRef = inject(DestroyRef)
   private readonly support = inject(SupportRequestsStore)
+  /** Runtime translations of this experience; the portal shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   /** `null` cancels the current observation without issuing a replacement read. */
   private readonly loads = new Subject<{ id: number; force: boolean } | null>()
   private readonly params = signal(this.route.snapshot.queryParamMap)
   readonly id = signal<number | null>(null)
-  /** The explicit redaction copy; the template never falls back to another field. */
-  readonly redactedAuthor = redactedAuthorLabel
   private readonly scope = createSessionReadScope(() => {
     // A replaced session must not inherit the previous identity's read or its verified record.
     this.loads.next(null)
@@ -118,11 +141,14 @@ export class PortalSupportDetailPage {
     const attention = this.record()?.request
     return attention
       ? [
-          ["Atención (ID)", attention.id],
-          ["Tipo de atención", attention.requestTypeName],
+          [this.t("detail.fieldId"), attention.id],
+          [this.t("detail.fieldType"), attention.requestTypeName],
           // Explicit offsets become UTC instants; neither date is re-zoned for display.
-          ["Registro (UTC)", attention.registeredAt.toISOString()],
-          ["Cierre (UTC)", attention.closedAt ? attention.closedAt.toISOString() : null]
+          [this.t("detail.fieldRegistered"), attention.registeredAt.toISOString()],
+          [
+            this.t("detail.fieldClosed"),
+            attention.closedAt ? attention.closedAt.toISOString() : null
+          ]
         ]
       : []
   })
@@ -130,20 +156,12 @@ export class PortalSupportDetailPage {
   readonly followUps = computed<readonly SupportFollowUpView[]>(
     () => this.record()?.followUps ?? []
   )
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No puedes consultar esta atención. Vuelve a Soporte."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNAVAILABLE":
-        return "El servicio de soporte no está disponible en este momento."
-      default:
-        return "No se pudo cargar la atención. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(readErrorKey(this.error()?.code)))
+
+  /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
+  t(key: PortalSupportMessageKey, params?: MessageParams): string {
+    return portalSupportMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.loads
@@ -185,7 +203,7 @@ export class PortalSupportDetailPage {
 
   /** Only the supplied orientation, never an identity. */
   originLabel(followUp: SupportFollowUpView): string {
-    return followUp.isFromCustomer ? "Del cliente" : "Del personal"
+    return followUp.isFromCustomer ? this.t("detail.originCustomer") : this.t("detail.originStaff")
   }
 
   /** Explicit retry: re-issues the same GET and nothing else. */

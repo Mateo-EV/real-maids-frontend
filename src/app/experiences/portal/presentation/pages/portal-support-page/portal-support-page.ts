@@ -22,6 +22,8 @@ import {
   HlmTr
 } from "@spartan-ng/helm/table"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CustomerSupportError } from "@/app/features/customer-support/domain/errors/customer-support.error"
 import { SupportRequestView } from "@/app/features/customer-support/domain/models/support-views"
 import { SupportRequestQuery } from "@/app/features/customer-support/domain/params/customer-support.params"
@@ -30,6 +32,10 @@ import {
   portalPageContext,
   portalPagingParams
 } from "@/app/experiences/portal/presentation/navigation/portal-paging"
+import {
+  portalSupportMessage,
+  PortalSupportMessageKey
+} from "@/app/experiences/portal/presentation/i18n/portal-support.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import { PaginationParams } from "@/app/shared/pagination/pagination.params"
@@ -41,6 +47,20 @@ import { lucidePlus } from "@ng-icons/lucide"
 type Query = Required<PaginationParams> & SupportRequestQuery
 type Page = PaginationResponse<SupportRequestView>
 
+/** The list read failures this page can render, as copy keys; the store's message is never printed. */
+function readErrorKey(code: CustomerSupportError["code"] | undefined): PortalSupportMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "support.readForbidden"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "UNAVAILABLE":
+      return "support.unavailable"
+    default:
+      return "support.readError"
+  }
+}
+
 /**
  * WP10 T5 / S7 — `/portal/support`, the customer's own read-only support attentions (P10).
  *
@@ -49,6 +69,9 @@ type Page = PaginationResponse<SupportRequestView>
  * back. There are no filters on this surface — the states are the backend's closed vocabulary and
  * its supplied display name, printed as received, so nothing here derives, translates or invents a
  * state and nothing encodes a transition (that is the staff screen's authority).
+ *
+ * Its copy is application-owned and resolved from the portal-scoped catalog, so this page follows
+ * the language of the loaded session; the supplied display text above never travels through it.
  *
  * Paging, freshness (30000 ms, success-only), same-key stale data, the pinned registry and session
  * fencing stay in the existing root `SupportRequestsStore`; this page owns only its query, its state
@@ -101,6 +124,8 @@ export class PortalSupportPage implements OnInit {
   private readonly store = inject(SupportRequestsStore)
   private readonly destroyRef = inject(DestroyRef)
   private readonly route = inject(ActivatedRoute)
+  /** Runtime translations of this experience; the portal shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   /** Captured once, through the portal's single paging contract: entry only, never a live binding. */
   private readonly entry = portalPageContext(this.route.snapshot.queryParamMap)
   /** Confirmed creation that reached this list without a record id to open. */
@@ -143,18 +168,12 @@ export class PortalSupportPage implements OnInit {
     this.rows().length ? this.result()!.offset + this.rows().length : 0
   )
   readonly error = computed(() => this.list().error ?? this.admissionError())
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar tus atenciones."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNAVAILABLE":
-        return "No se pudo iniciar la consulta de tus atenciones. Inténtalo de nuevo."
-      default:
-        return "No se pudieron cargar tus atenciones. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(readErrorKey(this.error()?.code)))
+
+  /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
+  t(key: PortalSupportMessageKey, params?: MessageParams): string {
+    return portalSupportMessage(this.i18n.language(), key, params)
+  }
 
   ngOnInit(): void {
     this.queries

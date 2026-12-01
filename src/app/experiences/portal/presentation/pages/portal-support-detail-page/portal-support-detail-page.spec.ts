@@ -6,6 +6,7 @@ import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -63,9 +64,20 @@ function detailDto(
   return { atencion: requestDto(id, overrides), seguimiento: followUps }
 }
 
-async function setup(options: { url?: string; server?: boolean; interceptor?: boolean } = {}) {
+async function setup(
+  options: {
+    url?: string
+    server?: boolean
+    interceptor?: boolean
+    /** Page-owned locale for the T4 cases: the portal shell installs the real scope in production. */
+    locale?: () => "es" | "en"
+  } = {}
+) {
   TestBed.resetTestingModule()
   const session = new BehaviorSubject<AuthSession | null>(customer())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       // The real seam: the auth interceptor the app installs, not only the page's own mapping.
@@ -88,7 +100,7 @@ async function setup(options: { url?: string; server?: boolean; interceptor?: bo
       provideCustomerSupportReads(),
       provideRouter([
         { path: "portal/support", component: PortalSupportDestination },
-        { path: "portal/support/:id", component: PortalSupportDetailPage }
+        { path: "portal/support/:id", component: PortalSupportDetailPage, ...scope }
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" },
@@ -130,7 +142,9 @@ async function setup(options: { url?: string; server?: boolean; interceptor?: bo
     await settle()
   }
   const retry = async () => {
-    const button = buttons().find(item => /reintentar/i.test(item.textContent ?? ""))
+    const button = buttons().find(item =>
+      /reintentar|^retry$/i.test(item.textContent?.trim() ?? "")
+    )
     expect(button, "Visible explicit retry action").toBeDefined()
     button!.click()
     await settle()
@@ -383,5 +397,114 @@ describe("PortalSupportDetailPage", () => {
   it("dispatches no read on the server platform", async () => {
     await setup({ server: true })
     TestBed.inject(HttpTestingController).expectNone(() => true)
+  })
+
+  /**
+   * T4/S1 — this page's copy is application-owned, so it follows the locale scope the portal shell
+   * installs. Backend content (subject, type, supplied state text, dates, author, follow-ups) is
+   * printed literally in every locale, and the read contract does not change.
+   */
+  describe("PortalSupportDetailPage in the English locale", () => {
+    it("renders its structural copy in English and keeps the supplied values literal", async () => {
+      const s = await setup({ locale: () => "en" })
+      expect(s.text()).toContain("Case detail")
+      expect(s.text()).toContain("Recorded information for your support case")
+      expect(s.text()).toMatch(/Loading case/)
+      expect(s.back().textContent).toMatch(/Back to support/)
+
+      s.pending().flush(detailDto())
+      await s.settle()
+
+      const record = s.element().querySelector("[data-detail-record]")!
+      const text = record.textContent!
+      // Supplied values stay exactly as the backend sent them.
+      expect(text).toContain("No puedo ver mi factura")
+      expect(text).toContain("Descripción literal de la atención")
+      expect(text).toContain("Consulta")
+      expect(record.querySelector("[data-support-state]")?.textContent?.trim()).toBe("En revisión")
+      expect(text).toContain("2026-03-02T09:30:00.000Z")
+      expect(text).toContain("Not registered")
+      // Field labels and section titles are application copy.
+      expect(text).toContain("Case (ID)")
+      expect(text).toContain("Case type")
+      expect(text).toContain("Registered (UTC)")
+      expect(text).toContain("Closed (UTC)")
+      expect(text).toContain("Description")
+      expect(text).toContain("Follow-up")
+      // The supplied author is printed as it arrived; the origin is the supplied orientation.
+      expect(s.author(91)?.textContent?.trim()).toBe("Agente de soporte")
+      expect(text).toContain("From staff")
+      expect(s.element().querySelector("ol[aria-label]")?.getAttribute("aria-label")).toBe(
+        "Case follow-ups"
+      )
+      // No page-owned Spanish copy survives in this locale.
+      expect(s.text()).not.toMatch(
+        /Detalle de atención|Volver a soporte|Cargando atención|Actualizando atención|Sin seguimientos|No registrado/
+      )
+      s.http.expectNone(candidate => candidate.method !== "GET")
+    })
+
+    it("states the invalid link and a redacted author in English", async () => {
+      const invalid = await setup({ url: "/portal/support/abc", locale: () => "en" })
+      expect(invalid.text()).toContain("Case unavailable")
+      expect(invalid.text()).toMatch(/not a valid case/)
+      invalid.http.expectNone(() => true)
+
+      const s = await setup({ locale: () => "en" })
+      s.pending().flush(
+        detailDto(17, {}, [followUpDto(90, null, false, "Mensaje sin autor visible")])
+      )
+      await s.settle()
+      // The redaction is stated as such; nothing stands in for the identity.
+      expect(s.author(90)?.textContent?.trim()).toBe("Author not shown")
+      expect(s.author(90)?.getAttribute("data-follow-up-author-redacted")).toBe("true")
+      s.http.expectNone(candidate => candidate.method !== "GET")
+    })
+
+    it("reports the caller-scoped 404 and a retryable failure in English", async () => {
+      const s = await setup({ locale: () => "en" })
+      s.pending().flush(
+        { mensaje: "RAW INTERNAL DETAIL" },
+        { status: 404, statusText: "Not Found" }
+      )
+      await s.settle()
+      const state = s.element().querySelector("[data-detail-unavailable]")!
+      expect(state.textContent).toContain("Case unavailable")
+      expect(state.textContent).toMatch(/not available in your account/)
+      expect(s.text()).not.toContain("RAW INTERNAL DETAIL")
+      expect(s.buttons()).toHaveLength(0)
+      s.http.expectNone(() => true)
+    })
+
+    it("keeps verified data with English stale feedback and a GET-only retry", async () => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+      const s = await setup({ locale: () => "en" })
+      s.pending().flush(detailDto())
+      await s.settle()
+      await s.navigate("/portal/support/18")
+      s.pending(18).flush(detailDto(18, { asunto: "Otro asunto" }))
+      await s.settle()
+
+      clock.mockReturnValue(31000 + 1000)
+      await s.navigate("/portal/support/17")
+      const refresh = s.pending(17)
+      expect(s.text()).toMatch(/Refreshing case/)
+      refresh.error(new ProgressEvent("error"))
+      await s.settle()
+      const error = s.element().querySelector("[data-detail-error]")!
+      expect(error.textContent).toMatch(/out of date/i)
+      expect(error.textContent).toMatch(/not available right now/i)
+      expect(s.element().querySelector("[data-detail-record]")?.textContent).toContain(
+        "No puedo ver mi factura"
+      )
+
+      await s.retry()
+      const retried = s.pending(17)
+      expect(retried.request.method).toBe("GET")
+      retried.flush(detailDto())
+      await s.settle()
+      expect(s.element().querySelector("[data-detail-error]")).toBeNull()
+      s.http.expectNone(candidate => candidate.method !== "GET")
+    })
   })
 })
