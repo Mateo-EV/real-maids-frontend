@@ -6,17 +6,41 @@ import { HlmAlert, HlmAlertDescription, HlmAlertTitle } from "@spartan-ng/helm/a
 import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { OperationsError } from "@/app/features/operations/domain/errors/operations.error"
 import { ServiceRequestsStore } from "@/app/features/operations/presentation/state/service-requests.store"
 import {
   portalPageContext,
   portalPagingParams,
   portalRouteId
 } from "@/app/experiences/portal/presentation/navigation/portal-paging"
+import {
+  portalRequestMessage,
+  PortalRequestMessageKey
+} from "@/app/experiences/portal/presentation/i18n/portal-requests.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 
 type DetailField = readonly [label: string, value: string | number | null]
+
+/** Only a retryable read failure reaches this projection; `NOT_FOUND` keeps its own state. */
+function readErrorKey(code: OperationsError["code"] | undefined): PortalRequestMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "request.readForbidden"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "INVALID_RESPONSE":
+      return "request.invalidResponse"
+    case "UNCONFIGURED":
+    case "UNAVAILABLE":
+      return "request.unavailableService"
+    default:
+      return "request.readError"
+  }
+}
 
 /**
  * WP10 T3 / S7 — `/portal/requests/:id`, one of the customer's own service requests, read-only.
@@ -55,6 +79,8 @@ export class PortalRequestDetailPage {
   private readonly route = inject(ActivatedRoute)
   private readonly destroyRef = inject(DestroyRef)
   private readonly requests = inject(ServiceRequestsStore)
+  /** Runtime translations of this experience; the portal shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   /** `null` cancels the current observation without issuing a replacement read. */
   private readonly loads = new Subject<{ id: number; force: boolean } | null>()
   private readonly params = signal(this.route.snapshot.queryParamMap)
@@ -94,30 +120,21 @@ export class PortalRequestDetailPage {
     const request = this.record()
     return request
       ? [
-          ["Solicitud (ID)", request.id],
-          ["Propiedad", request.propertyName],
-          ["Tipo de servicio", request.serviceTypeName],
-          ["Fecha deseada", request.desiredDate],
-          ["Registro (UTC)", request.registeredAt.toISOString()],
-          ["Última actualización (UTC)", request.updatedAt?.toISOString() ?? null]
+          [this.t("request.fieldId"), request.id],
+          [this.t("request.fieldProperty"), request.propertyName],
+          [this.t("request.fieldServiceType"), request.serviceTypeName],
+          [this.t("request.fieldDesiredDate"), request.desiredDate],
+          [this.t("request.fieldRegistered"), request.registeredAt.toISOString()],
+          [this.t("request.fieldUpdated"), request.updatedAt?.toISOString() ?? null]
         ]
       : []
   })
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No puedes consultar esta solicitud. Vuelve a Mis solicitudes."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-      case "UNAVAILABLE":
-        return "El servicio de solicitudes no está disponible en este momento."
-      default:
-        return "No se pudo cargar la solicitud. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(readErrorKey(this.error()?.code)))
+
+  /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
+  t(key: PortalRequestMessageKey, params?: MessageParams): string {
+    return portalRequestMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.loads

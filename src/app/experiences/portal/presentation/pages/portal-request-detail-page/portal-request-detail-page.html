@@ -1,33 +1,29 @@
+<!-- T4/S1: every string here is application copy resolved from the portal-scoped catalog the shell
+     installs. Backend content (property, service type, state, dates, description, ids) is raw. -->
 <main class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6">
   <app-catalog-frame
     titleId="portal-request-detail-title"
-    title="Detalle de solicitud"
-    description="Información registrada de tu solicitud de servicio"
+    [title]="t('request.title')"
+    [description]="t('request.description')"
     [busy]="!!detail()?.loading || !!detail()?.refreshing"
   >
     <div catalogControls class="flex flex-wrap gap-2">
-      <a hlmBtn variant="outline" routerLink="/portal/requests" [queryParams]="backContext()"
-        >Volver a mis solicitudes</a
-      >
+      <a hlmBtn variant="outline" routerLink="/portal/requests" [queryParams]="backContext()">{{
+        t("request.back")
+      }}</a>
     </div>
     @if (invalid()) {
       <div class="p-5" data-detail-invalid>
         <div hlmAlert role="alert">
-          <h2 hlmAlertTitle>Solicitud no disponible</h2>
-          <p hlmAlertDescription>
-            El enlace no corresponde a una solicitud válida. Vuelve a Mis solicitudes y abre una de
-            tu lista.
-          </p>
+          <h2 hlmAlertTitle>{{ t("request.unavailableTitle") }}</h2>
+          <p hlmAlertDescription>{{ t("request.invalidDescription") }}</p>
         </div>
       </div>
     } @else if (notFound()) {
       <div class="p-5" data-detail-unavailable>
         <div hlmAlert role="alert">
-          <h2 hlmAlertTitle>Solicitud no disponible</h2>
-          <p hlmAlertDescription>
-            Esta solicitud no está disponible en tu cuenta. Puede que ya no exista o que pertenezca
-            a otra cuenta.
-          </p>
+          <h2 hlmAlertTitle>{{ t("request.unavailableTitle") }}</h2>
+          <p hlmAlertDescription>{{ t("request.notAvailableDescription") }}</p>
         </div>
       </div>
     } @else {
@@ -37,11 +33,13 @@
           data-detail-loading
           class="flex min-h-64 items-center justify-center gap-3"
         >
-          <hlm-spinner />Cargando solicitud…
+          <hlm-spinner />{{ t("request.loading") }}
         </div>
       }
       @if (detail()?.refreshing) {
-        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">Actualizando solicitud…</p>
+        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">
+          {{ t("request.refreshing") }}
+        </p>
       }
       @if (error()) {
         <div class="p-5" data-detail-error>
@@ -49,7 +47,7 @@
             <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
             <div hlmAlertDescription>
               @if (record()) {
-                <p>Los datos pueden estar desactualizados.</p>
+                <p>{{ t("common.stale") }}</p>
               }
             </div>
           </div>
@@ -61,7 +59,7 @@
             [disabled]="detail()?.loading || detail()?.refreshing"
             (click)="retry()"
           >
-            Reintentar
+            {{ t("common.retry") }}
           </button>
         </div>
       }
@@ -79,14 +77,18 @@
             @for (field of profile(); track field[0]) {
               <div class="min-w-0">
                 <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                <dd class="mt-1 text-sm break-words">
+                  {{ field[1] ?? t("common.notRegistered") }}
+                </dd>
               </div>
             }
           </dl>
           <section aria-labelledby="portal-request-description-title" class="min-w-0">
-            <h2 id="portal-request-description-title" class="text-sm font-semibold">Descripción</h2>
+            <h2 id="portal-request-description-title" class="text-sm font-semibold">
+              {{ t("request.descriptionTitle") }}
+            </h2>
             <p class="mt-2 max-w-prose text-sm leading-relaxed break-words whitespace-pre-wrap">
-              {{ request.description ?? "No registrado" }}
+              {{ request.description ?? t("common.notRegistered") }}
             </p>
           </section>
         </div>

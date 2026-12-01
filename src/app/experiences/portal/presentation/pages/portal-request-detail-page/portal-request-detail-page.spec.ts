@@ -7,6 +7,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
@@ -22,6 +23,9 @@ class PortalRequestsDestination {}
 
 const api = "http://localhost:8080/api/solicitudes"
 const deadline = 4102444800000
+/** Whitespace-collapsed text: the assertion is about copy, not about template indentation. */
+const flat = (node: Node | null | undefined) =>
+  (node?.textContent ?? "").replace(/\s+/g, " ").trim()
 const customer = (id = 4, email = "cliente@example.test") =>
   AuthSession.create("Cliente Portal", email, "CLIENTE", deadline, id, 9, "es", [])
 
@@ -44,7 +48,15 @@ function dto(overrides: Record<string, unknown> = {}) {
   }
 }
 
-async function setup(options: { url?: string; server?: boolean; interceptor?: boolean } = {}) {
+async function setup(
+  options: {
+    url?: string
+    server?: boolean
+    interceptor?: boolean
+    /** Page-owned locale for the T4 cases: the portal shell installs the real scope in production. */
+    locale?: () => "es" | "en"
+  } = {}
+) {
   TestBed.resetTestingModule()
   const session = new BehaviorSubject<AuthSession | null>(customer())
   TestBed.configureTestingModule({
@@ -69,7 +81,13 @@ async function setup(options: { url?: string; server?: boolean; interceptor?: bo
       provideOperationsRequestReads(),
       provideRouter([
         { path: "portal/requests", component: PortalRequestsDestination },
-        { path: "portal/requests/:id", component: PortalRequestDetailPage }
+        {
+          path: "portal/requests/:id",
+          component: PortalRequestDetailPage,
+          ...(options.locale
+            ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+            : {})
+        }
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" },
@@ -304,5 +322,90 @@ describe("PortalRequestDetailPage", () => {
   it("dispatches no read on the server platform", async () => {
     await setup({ server: true })
     TestBed.inject(HttpTestingController).expectNone(() => true)
+  })
+})
+
+/**
+ * T4/S1 — the page copy is application-owned, so it follows the locale scope the portal shell
+ * installs. Supplied values (property, service type, state, dates, description) stay literal, and
+ * the caller-scoped read, the absence states and the GET-only retry do not change.
+ */
+describe("PortalRequestDetailPage in the English locale", () => {
+  it("renders the structural copy in English and keeps the supplied values literal", async () => {
+    const s = await setup({ locale: () => "en" })
+    expect(s.text()).toMatch(/Loading request/)
+    s.pending().flush(dto())
+    await s.settle()
+
+    expect(s.text()).toContain("Request detail")
+    expect(s.text()).toContain("Recorded information for your service request")
+    expect(s.back().textContent).toMatch(/Back to my requests/)
+
+    const record = s.element().querySelector("[data-detail-record]")!
+    expect(Array.from(record.querySelectorAll("dt")).map(dt => dt.textContent?.trim())).toEqual([
+      "Request (ID)",
+      "Property",
+      "Service type",
+      "Requested date",
+      "Registered (UTC)",
+      "Last update (UTC)"
+    ])
+    expect(record.querySelector("h2")?.textContent?.trim()).toBe("Description")
+    // The supplied record itself is never translated.
+    expect(flat(record)).toContain("Casa centro")
+    expect(flat(record)).toContain("Limpieza profunda")
+    expect(flat(record)).toContain("registrada")
+    expect(flat(record)).toContain("2026-03-10")
+    expect(flat(record)).toContain("Dejar la llave en portería")
+    // The absent timestamp uses this locale's absence copy.
+    expect(flat(record)).toContain("Not registered")
+    expect(s.text()).not.toMatch(
+      /Detalle de solicitud|Volver a mis solicitudes|No registrado|Descripción/
+    )
+    s.http.expectNone(() => true)
+  })
+
+  it("renders both absence states in English without offering a retry", async () => {
+    const invalid = await setup({ locale: () => "en", url: "/portal/requests/abc" })
+    expect(flat(invalid.element().querySelector("[data-detail-invalid]"))).toContain(
+      "Request unavailable"
+    )
+    expect(flat(invalid.element().querySelector("[data-detail-invalid]"))).toMatch(
+      /not a valid request/
+    )
+    expect(invalid.buttons()).toHaveLength(0)
+
+    const missing = await setup({ locale: () => "en" })
+    missing
+      .pending()
+      .flush({ mensaje: "RAW INTERNAL DETAIL" }, { status: 404, statusText: "Not Found" })
+    await missing.settle()
+    const state = missing.element().querySelector("[data-detail-unavailable]")!
+    expect(flat(state)).toContain("Request unavailable")
+    expect(flat(state)).toMatch(/not available in your account/)
+    expect(flat(state)).not.toMatch(/RAW INTERNAL DETAIL/)
+    expect(missing.element().querySelector("[data-detail-error]")).toBeNull()
+    expect(missing.buttons()).toHaveLength(0)
+    missing.http.expectNone(() => true)
+  })
+
+  it("reports a transient failure in English with a GET-only retry", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.pending().error(new ProgressEvent("error"))
+    await s.settle()
+    const error = s.element().querySelector("[data-detail-error]")!
+    // The adapter maps a transport failure to `UNAVAILABLE`, which the page already had as its own
+    // availability copy; the English text is resolved from the same key.
+    expect(flat(error)).toMatch(/The requests service is not available right now/)
+    const retry = s.buttons().find(button => button.textContent?.trim().toLowerCase() === "retry")
+    expect(retry).toBeDefined()
+    retry!.click()
+    await s.settle()
+    const retried = s.pending()
+    expect(retried.request.method).toBe("GET")
+    retried.flush(dto())
+    await s.settle()
+    expect(s.element().querySelector("[data-detail-error]")).toBeNull()
+    s.http.expectNone(candidate => candidate.method !== "GET")
   })
 })

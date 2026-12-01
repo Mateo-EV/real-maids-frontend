@@ -1,17 +1,21 @@
+<!-- T4/S1: every string here is application copy resolved from the portal-scoped catalog the shell
+     installs. Backend content (property, service type, state, dates, ids) is interpolated raw. -->
 <main class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6">
   <app-catalog-frame
     titleId="portal-requests-title"
-    title="Mis solicitudes"
-    description="Solicitudes de servicio que registramos a tu nombre"
+    [title]="t('requests.title')"
+    [description]="t('requests.description')"
     [busy]="list().loading || list().refreshing"
   >
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner />Cargando solicitudes…
+        <hlm-spinner />{{ t("requests.loading") }}
       </div>
     }
     @if (list().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando solicitudes…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("requests.refreshing") }}
+      </p>
     }
     @if (error()) {
       <div class="p-5">
@@ -19,7 +23,7 @@
           <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
           <div hlmAlertDescription>
             @if (result()) {
-              <p>Los datos pueden estar desactualizados.</p>
+              <p>{{ t("common.stale") }}</p>
             }
           </div>
         </div>
@@ -31,7 +35,7 @@
           (click)="retry()"
           [disabled]="list().loading || list().refreshing"
         >
-          Reintentar
+          {{ t("common.retry") }}
         </button>
       </div>
     }
@@ -40,17 +44,19 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Mis solicitudes de servicio
+              {{
+                t("requests.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Solicitud</th>
-                <th hlmTh scope="col">Propiedad</th>
-                <th hlmTh scope="col">Servicio</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Fecha deseada</th>
-                <th hlmTh scope="col">Registrada (UTC)</th>
-                <th hlmTh scope="col">Detalle</th>
+                <th hlmTh scope="col">{{ t("requests.columnRequest") }}</th>
+                <th hlmTh scope="col">{{ t("requests.columnProperty") }}</th>
+                <th hlmTh scope="col">{{ t("requests.columnService") }}</th>
+                <th hlmTh scope="col">{{ t("requests.columnStatus") }}</th>
+                <th hlmTh scope="col">{{ t("requests.columnDesiredDate") }}</th>
+                <th hlmTh scope="col">{{ t("requests.columnRegistered") }}</th>
+                <th hlmTh scope="col">{{ t("requests.columnDetail") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -70,7 +76,7 @@
                       >{{ request.status }}</span
                     >
                   </td>
-                  <td hlmTd>{{ request.desiredDate ?? "No registrado" }}</td>
+                  <td hlmTd>{{ request.desiredDate ?? t("common.notRegistered") }}</td>
                   <td hlmTd>{{ request.registeredAt.toISOString() }}</td>
                   <td hlmTd>
                     <a
@@ -79,8 +85,8 @@
                       size="sm"
                       [routerLink]="['/portal/requests', request.id]"
                       [queryParams]="paging()"
-                      [attr.aria-label]="'Ver detalle de la solicitud ' + request.id"
-                      >Ver detalle</a
+                      [attr.aria-label]="t('requests.viewDetailLabel', { id: request.id })"
+                      >{{ t("requests.viewDetail") }}</a
                     >
                   </td>
                 </tr>
@@ -88,7 +94,7 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Mis solicitudes de servicio">
+        <ul catalogMobile class="flex flex-col gap-4 p-4" [attr.aria-label]="t('requests.caption')">
           @for (request of rows(); track request.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <div class="flex flex-wrap items-center gap-3">
@@ -103,13 +109,15 @@
                   >{{ request.status }}</span
                 >
               </div>
-              <p class="mt-1 text-xs text-muted-foreground">Solicitud #{{ request.id }}</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                {{ t("requests.mobileId", { id: request.id }) }}
+              </p>
               <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Servicio</dt>
+                <dt class="text-muted-foreground">{{ t("requests.columnService") }}</dt>
                 <dd class="break-words">{{ request.serviceTypeName }}</dd>
-                <dt class="text-muted-foreground">Fecha deseada</dt>
-                <dd>{{ request.desiredDate ?? "No registrado" }}</dd>
-                <dt class="text-muted-foreground">Registrada (UTC)</dt>
+                <dt class="text-muted-foreground">{{ t("requests.columnDesiredDate") }}</dt>
+                <dd>{{ request.desiredDate ?? t("common.notRegistered") }}</dd>
+                <dt class="text-muted-foreground">{{ t("requests.columnRegistered") }}</dt>
                 <dd class="break-words">{{ request.registeredAt.toISOString() }}</dd>
               </dl>
               <a
@@ -119,8 +127,8 @@
                 class="mt-4"
                 [routerLink]="['/portal/requests', request.id]"
                 [queryParams]="paging()"
-                [attr.aria-label]="'Ver detalle de la solicitud ' + request.id"
-                >Ver detalle</a
+                [attr.aria-label]="t('requests.viewDetailLabel', { id: request.id })"
+                >{{ t("requests.viewDetail") }}</a
               >
             </li>
           }
@@ -129,15 +137,13 @@
         <div hlmEmpty class="min-h-64">
           <div hlmEmptyHeader>
             <h2 hlmEmptyTitle>
-              {{
-                page.total === 0 ? "Aún no tienes solicitudes" : "Esta página ya no tiene registros"
-              }}
+              {{ page.total === 0 ? t("requests.emptyTitle") : t("requests.pageEmptyTitle") }}
             </h2>
             <p hlmEmptyDescription>
               {{
                 page.total === 0
-                  ? "Cuando registremos una solicitud de servicio a tu nombre aparecerá aquí."
-                  : "La lista cambió. Vuelve a la primera página o reintenta."
+                  ? t("requests.emptyDescription")
+                  : t("requests.pageEmptyDescription")
               }}
             </p>
           </div>
@@ -149,7 +155,7 @@
               (click)="retry()"
               [disabled]="list().refreshing"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           }
         </div>
@@ -158,13 +164,13 @@
     <ng-container catalogFooter>
       <p class="text-xs text-muted-foreground" role="status">
         @if (result(); as page) {
-          {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} registros
+          {{ t("requests.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
         } @else {
-          Resultados sin verificar
+          {{ t("requests.rangeUnverified") }}
         }
       </p>
       <app-table-pagination
-        label="Paginación de mis solicitudes"
+        [label]="t('requests.paginationLabel')"
         [currentPage]="currentPage()"
         [pageCount]="pageCount()"
         [disabled]="list().loading || !result()"
