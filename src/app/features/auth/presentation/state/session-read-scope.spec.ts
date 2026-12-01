@@ -62,6 +62,22 @@ describe("session read scope", () => {
     expect(reset).toHaveBeenCalledTimes(2)
     expect(cancelled).toHaveBeenCalledTimes(2)
   })
+  it("keeps resources when only the confirmed locale changes", () => {
+    const { scope, changes, reset } = setup()
+    scope.check()
+    const generation = scope.generation()
+    const cancelled = vi.fn()
+    scope.cancelled$.subscribe(cancelled)
+    // T2/S3: publishing a new locale is the same account and the same fixed deadline, so open
+    // reads, drafts and filters are not reset by an own-preference write.
+    changes.next(
+      AuthSession.create("Tester", "tester@example.test", null, null, null, null, "en", null)
+    )
+    expect(scope.generation()).toBe(generation)
+    expect(reset).not.toHaveBeenCalled()
+    expect(cancelled).not.toHaveBeenCalled()
+    expect(scope.check()).toBe(true)
+  })
   it("denies reentry during synchronous initial observation and reset", () => {
     const { scope, session, observe, reset } = setup()
     const admitted = vi.fn()
