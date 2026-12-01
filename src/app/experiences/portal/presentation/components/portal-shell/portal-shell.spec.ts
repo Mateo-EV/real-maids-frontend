@@ -105,6 +105,38 @@ describe("PortalShell", () => {
     expect(nav(element)).toBe(navigation)
   })
 
+  it("localizes every section label in the English session and keeps the destinations", () => {
+    const { element } = setup(customer("en"))
+    const links = Array.from(nav(element)!.querySelectorAll("a"))
+    // T4/S1: the navigation is application-owned copy, so it follows the session language.
+    expect(links.map(link => link.textContent?.trim())).toEqual([
+      "My requests",
+      "My services",
+      "Support",
+      "My profile"
+    ])
+    // The destinations, order and active marking are untouched by the translation.
+    expect(links.map(link => link.getAttribute("href"))).toEqual([
+      "/portal/requests",
+      "/portal/services",
+      "/portal/support",
+      "/portal/profile"
+    ])
+    expect(nav(element)?.getAttribute("aria-label")).toBe("Portal navigation")
+    expect(links.every(link => link.querySelector("ng-icon") !== null)).toBe(true)
+  })
+
+  it("keeps the Spanish section labels for the source locale", () => {
+    const { element } = setup(customer("es"))
+    const links = Array.from(nav(element)!.querySelectorAll("a"))
+    expect(links.map(link => link.textContent?.trim())).toEqual([
+      "Mis solicitudes",
+      "Mis servicios",
+      "Soporte",
+      "Mi perfil"
+    ])
+  })
+
   it("logs the customer out from either locale", async () => {
     const auth = customer("en")
     const { fixture, element } = setup(auth)

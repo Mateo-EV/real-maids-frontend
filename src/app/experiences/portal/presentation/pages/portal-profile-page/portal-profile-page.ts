@@ -21,6 +21,8 @@ import {
 } from "@spartan-ng/helm/field"
 import { HlmInput } from "@spartan-ng/helm/input"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageKey } from "@/app/core/i18n/messages"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { CustomerErrorCode } from "@/app/features/customers/domain/errors/customer.error"
 import { CustomersStore } from "@/app/features/customers/presentation/state/customers.store"
@@ -37,6 +39,57 @@ type OwnProfileField = readonly [label: string, value: string | null]
 interface ProfileDraft {
   name: string
   phone: string
+}
+
+/** The two editable inputs, so a server rejection is bound to the field it names. */
+type ProfileField = "name" | "phone"
+
+/**
+ * Why a write failed, as a kind and never as a message: the copy is resolved from the catalog at
+ * render time, so a failure always reads in the locale that is currently applied and never carries
+ * server text. `UNCONFIRMED` is the case nothing here can classify; it is never replayed.
+ */
+type ProfileWriteFailure =
+  | "INVALID_INPUT"
+  | "FORBIDDEN"
+  | "UNLINKED"
+  | "CONFLICT"
+  | "SESSION"
+  | "UNAVAILABLE"
+  | "UNCONFIRMED"
+
+/** A `400` that names one documented field, bound to that input instead of the whole form. */
+type ProfileFieldFailure = "NAME_REJECTED" | "PHONE_REJECTED"
+
+const writeFailureKeys: Readonly<Record<ProfileWriteFailure, MessageKey>> = {
+  INVALID_INPUT: "portal.profileInvalidInput",
+  FORBIDDEN: "portal.profileForbiddenWrite",
+  UNLINKED: "portal.profileUnlinked",
+  CONFLICT: "portal.profileConflict",
+  SESSION: "portal.profileSession",
+  UNAVAILABLE: "portal.profileUnavailable",
+  UNCONFIRMED: "portal.profileUnconfirmed"
+}
+
+const fieldFailureKeys: Readonly<Record<ProfileFieldFailure, MessageKey>> = {
+  NAME_REJECTED: "portal.profileNameRejected",
+  PHONE_REJECTED: "portal.profilePhoneRejected"
+}
+
+/** The own read is caller-scoped, so its failures are the page's own copy, never server text. */
+function readErrorKey(code: CustomerErrorCode | undefined): MessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "portal.profileReadForbidden"
+    case "UNAUTHENTICATED":
+      return "portal.profileSession"
+    case "INVALID_RESPONSE":
+      return "portal.profileReadInvalid"
+    case "UNCONFIGURED":
+      return "portal.profileReadUnconfigured"
+    default:
+      return "portal.profileReadError"
+  }
 }
 
 /**
@@ -84,6 +137,8 @@ interface ProfileDraft {
 export class PortalProfilePage {
   private readonly destroyRef = inject(DestroyRef)
   private readonly customers = inject(CustomersStore)
+  /** Runtime translations of this experience; the shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   readonly nameLimit = nameLimit
   readonly phoneLimit = phoneLimit
   /** `null` cancels the current observation without issuing a replacement read. */
@@ -91,9 +146,12 @@ export class PortalProfilePage {
   readonly editing = signal(false)
   /** Confirmed write: never set by a failure or by optimism. */
   readonly saved = signal(false)
-  /** General inline write failure; `fieldError` carries the ones bound to an input. */
-  readonly writeError = signal("")
-  readonly fieldError = signal<{ field: "name" | "phone"; message: string } | null>(null)
+  /** Write failures as kinds; the template resolves them, so they follow the applied locale. */
+  private readonly writeFailure = signal<ProfileWriteFailure | null>(null)
+  private readonly fieldFailure = signal<{
+    field: ProfileField
+    failure: ProfileFieldFailure
+  } | null>(null)
   /** Draft only: captured when editing starts, built into the payload at dispatch. */
   readonly model = signal<ProfileDraft>({ name: "", phone: "" })
   private readonly scope = createSessionReadScope(() => {
@@ -101,8 +159,8 @@ export class PortalProfilePage {
     this.loads.next(null)
     this.editing.set(false)
     this.saved.set(false)
-    this.writeError.set("")
-    this.fieldError.set(null)
+    this.writeFailure.set(null)
+    this.fieldFailure.set(null)
     this.model.set({ name: "", phone: "" })
     const generation = this.scope.generation()
     queueMicrotask(() => {
@@ -126,37 +184,50 @@ export class PortalProfilePage {
   readonly pending = computed<boolean>(
     () => this.editor().submitting() || this.customers.writePending() > 0
   )
-  readonly nameServerError = computed(() =>
-    this.fieldError()?.field === "name" ? this.fieldError()!.message : ""
-  )
-  readonly phoneServerError = computed(() =>
-    this.fieldError()?.field === "phone" ? this.fieldError()!.message : ""
-  )
+  readonly nameServerErrorKey = computed<MessageKey | null>(() => {
+    const failure = this.fieldFailure()
+    return failure?.field === "name" ? fieldFailureKeys[failure.failure] : null
+  })
+  readonly phoneServerErrorKey = computed<MessageKey | null>(() => {
+    const failure = this.fieldFailure()
+    return failure?.field === "phone" ? fieldFailureKeys[failure.failure] : null
+  })
+  /** General inline write failure, resolved from the catalog in the applied locale. */
+  readonly writeErrorKey = computed<MessageKey | null>(() => {
+    const failure = this.writeFailure()
+    return failure === null ? null : writeFailureKeys[failure]
+  })
   /** Supplied fields only, printed literally: no ids, account state or timestamps. */
   readonly fields = computed<readonly OwnProfileField[]>(() => {
     const profile = this.record()
     return profile
       ? [
-          ["Nombre", profile.name],
-          ["Teléfono", profile.phone],
-          ["Tipo de cliente", profile.type]
+          [this.i18n.t("portal.profileName"), profile.name],
+          [this.i18n.t("portal.profilePhone"), profile.phone],
+          [this.i18n.t("portal.profileType"), profile.type]
         ]
       : []
   })
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No puedes consultar tu perfil desde esta cuenta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNCONFIGURED":
-        return "El servicio de clientes no está disponible en este entorno."
+  readonly errorMessage = computed(() => this.i18n.t(readErrorKey(this.error()?.code)))
+
+  /**
+   * Copy of a validation error, resolved from the catalog by the field that owns it: the validators
+   * only say which rule failed, so the message always reads in the active locale.
+   */
+  validationMessage(field: ProfileField, kind: string): string {
+    switch (kind) {
+      case "required":
+        return this.i18n.t("portal.profileNameRequired")
+      case "maxLength":
+        return this.i18n.t("portal.profileMaxLength", {
+          max: field === "phone" ? phoneLimit : nameLimit
+        })
+      case "phone":
+        return this.i18n.t("portal.profilePhoneInvalid")
       default:
-        return "No se pudo cargar tu perfil. Inténtalo de nuevo."
+        return this.i18n.t("portal.profileInvalidInput")
     }
-  })
+  }
 
   /** Draft form of the two editable fields; the payload is built at dispatch. */
   readonly editor = form(this.model, path => {
@@ -164,22 +235,17 @@ export class PortalProfilePage {
     disabled(path.phone, () => this.pending())
     validate(path.name, ({ value }) => {
       const name = value().trim()
-      if (!name) return { kind: "required", message: "Ingresa tu nombre." }
-      return name.length > nameLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${nameLimit} caracteres.` }
-        : undefined
+      if (!name) return { kind: "required" }
+      return name.length > nameLimit ? { kind: "maxLength" } : undefined
     })
     validate(path.phone, ({ value }) => {
       const phone = value().trim()
       if (!phone) return undefined
       return phone.length > phoneLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${phoneLimit} caracteres.` }
+        ? { kind: "maxLength" }
         : phonePattern.test(phone)
           ? undefined
-          : {
-              kind: "phone",
-              message: "Ingresa un teléfono válido de 7 a 30 caracteres."
-            }
+          : { kind: "phone" }
     })
   })
 
@@ -211,8 +277,7 @@ export class PortalProfilePage {
     const record = this.record()
     if (this.destroyRef.destroyed || this.pending() || !record) return
     this.saved.set(false)
-    this.writeError.set("")
-    this.fieldError.set(null)
+    this.clearFailure()
     this.model.set({ name: record.name, phone: record.phone ?? "" })
     this.editing.set(true)
   }
@@ -224,15 +289,14 @@ export class PortalProfilePage {
   }
 
   clearFailure(): void {
-    this.writeError.set("")
-    this.fieldError.set(null)
+    this.writeFailure.set(null)
+    this.fieldFailure.set(null)
   }
 
   save(): Promise<boolean> {
     if (this.destroyRef.destroyed || !this.editing() || this.pending())
       return Promise.resolve(false)
-    this.writeError.set("")
-    this.fieldError.set(null)
+    this.clearFailure()
     this.saved.set(false)
     return submit(this.editor, async () => {
       // `submitting()` is already true inside the action; only the shared write gate can refuse here.
@@ -266,8 +330,7 @@ export class PortalProfilePage {
 
   private closeEditor(): void {
     this.editing.set(false)
-    this.writeError.set("")
-    this.fieldError.set(null)
+    this.clearFailure()
   }
 
   private current(generation?: number): boolean {
@@ -283,48 +346,39 @@ export class PortalProfilePage {
     this.loads.next({ force })
   }
 
+  /** A documented refusal becomes a kind; the template renders its copy in the applied locale. */
   private reportFailure(code: CustomerErrorCode): void {
     switch (code) {
       case "CUSTOMER_NAME_INVALID":
-        this.writeError.set("")
-        this.fieldError.set({
-          field: "name",
-          message:
-            "El servicio rechazó el nombre. Revisa que no esté vacío y no supere 150 caracteres."
-        })
+        this.writeFailure.set(null)
+        this.fieldFailure.set({ field: "name", failure: "NAME_REJECTED" })
         return
       case "CUSTOMER_PHONE_INVALID":
-        this.writeError.set("")
-        this.fieldError.set({
-          field: "phone",
-          message:
-            "El servicio rechazó el teléfono. Usa de 7 a 30 caracteres: números, espacios, paréntesis, guiones y un «+» inicial opcional."
-        })
+        this.writeFailure.set(null)
+        this.fieldFailure.set({ field: "phone", failure: "PHONE_REJECTED" })
         return
       case "INVALID_INPUT":
-        this.writeError.set("Revisa los datos de tu perfil.")
+        this.writeFailure.set("INVALID_INPUT")
         return
       case "FORBIDDEN":
-        this.writeError.set("No tienes permiso para actualizar tu perfil desde esta cuenta.")
+        this.writeFailure.set("FORBIDDEN")
         return
       case "CUSTOMER_NOT_FOUND":
-        this.writeError.set("Tu cuenta no está vinculada a un perfil de cliente.")
+        this.writeFailure.set("UNLINKED")
         return
       case "CONFLICT":
-        this.writeError.set("Hay otra operación en curso. Espera un momento y vuelve a intentar.")
+        this.writeFailure.set("CONFLICT")
         return
       case "UNAUTHENTICATED":
-        this.writeError.set("La sesión no está disponible. Vuelve a iniciar sesión.")
+        this.writeFailure.set("SESSION")
         return
       case "NETWORK":
       case "UNCONFIGURED":
-        this.writeError.set("El servicio de clientes no está disponible en este momento.")
+        this.writeFailure.set("UNAVAILABLE")
         return
       default:
         // Nothing here proves whether the PUT reached the backend, so it is never resent by itself.
-        this.writeError.set(
-          "No pudimos confirmar la actualización. Revisa tu perfil antes de volver a intentarlo; no repetimos el envío por ti."
-        )
+        this.writeFailure.set("UNCONFIRMED")
     }
   }
 }

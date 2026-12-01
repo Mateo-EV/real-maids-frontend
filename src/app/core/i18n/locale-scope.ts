@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, InjectionToken, Provider } from "@angular/core"
 import { AppLocale, DEFAULT_LOCALE, toAppLocale } from "./locale"
-import { messageCatalog, MessageKey } from "./messages"
+import { messageCatalog, MessageKey, MessageParams, formatMessage } from "./messages"
 
 /**
  * The session language as the loaded profile supplies it, plus the two ways it can be absent: an
@@ -47,9 +47,12 @@ export class LocaleScope {
   /** Resolved catalog of the active locale. */
   readonly messages = computed(() => messageCatalog(this.language()))
 
-  /** Message for `key` in the active locale. */
-  t(key: MessageKey): string {
-    return this.messages()[key]
+  /**
+   * Message for `key` in the active locale, with the placeholders of authored copy resolved.
+   * It reads the catalog signal, so a template that calls it re-renders when the locale changes.
+   */
+  t(key: MessageKey, params?: MessageParams): string {
+    return formatMessage(this.messages()[key], params)
   }
 }
 

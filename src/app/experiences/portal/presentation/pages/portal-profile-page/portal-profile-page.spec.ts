@@ -1,12 +1,13 @@
 import { provideHttpClient, withInterceptors } from "@angular/common/http"
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing"
-import { Component, PLATFORM_ID } from "@angular/core"
+import { Component, PLATFORM_ID, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
@@ -52,7 +53,14 @@ const ownDto = (overrides: Record<string, unknown> = {}) => ({
 const flat = (node: Node | null | undefined) =>
   (node?.textContent ?? "").replace(/\s+/g, " ").trim()
 
-async function setup(options: { server?: boolean; interceptor?: boolean } = {}) {
+async function setup(
+  options: {
+    server?: boolean
+    interceptor?: boolean
+    /** Page-owned locale for the T4 cases: the shell installs the real scope in production. */
+    locale?: () => "es" | "en"
+  } = {}
+) {
   TestBed.resetTestingModule()
   const sessions = new BehaviorSubject<AuthSession | null>(customer())
   TestBed.configureTestingModule({
@@ -72,7 +80,13 @@ async function setup(options: { server?: boolean; interceptor?: boolean } = {}) 
         : []),
       provideHttpClientTesting(),
       provideRouter([
-        { path: "portal/profile", component: PortalProfilePage },
+        {
+          path: "portal/profile",
+          component: PortalProfilePage,
+          ...(options.locale
+            ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+            : {})
+        },
         { path: "portal/requests", component: RequestsDestination }
       ]),
       { provide: API_URL, useValue: origin },
@@ -492,5 +506,141 @@ describe("PortalProfilePage", () => {
   it("dispatches no read on the server platform", async () => {
     await setup({ server: true })
     TestBed.inject(HttpTestingController).expectNone(() => true)
+  })
+})
+
+/**
+ * T4/S1 — the portal copy is application-owned, so it follows the locale scope the shell installs.
+ * Backend-supplied content (name, phone, type, email) is printed literally in every locale, and the
+ * rules the page already had (caller-scoped read, pending gate, GET-only retry) do not change.
+ */
+describe("PortalProfilePage in the English locale", () => {
+  it("renders the structural copy in English and keeps the supplied values literal", async () => {
+    const locale = signal<"es" | "en">("en")
+    const s = await setup({ locale })
+    expect(s.text()).toMatch(/Loading your profile/)
+
+    s.pendingGet().flush(ownDto({ telefono: null }))
+    await s.settle()
+    const record = s.root().querySelector("[data-profile-record]")!
+    expect(record).not.toBeNull()
+    // The frame header is outside the record body; both are page-owned copy.
+    expect(s.text()).toContain("Your contact details for your services")
+    expect(s.text()).toContain("My profile")
+    expect(s.flat(record.querySelector('label[for="portal-profile-email"]'))).toBe("Email")
+    expect(s.flat(record.querySelector("#portal-profile-email-help"))).toBe(
+      "Only the office can change this email: it is the address you sign in with."
+    )
+    expect(record.querySelector<HTMLInputElement>("#portal-profile-email")!.value).toBe(
+      "ana@example.test"
+    )
+    // Labels are copy; the values are backend content.
+    expect(s.flat(record)).toContain("Name")
+    expect(s.flat(record)).toContain("Phone")
+    expect(s.flat(record)).toContain("Customer type")
+    expect(s.flat(record)).toContain("Not registered")
+    expect(s.flat(record)).toContain("Ana Pérez")
+    expect(s.flat(record)).toContain("residencial")
+    expect(s.button("Edit")).toBeDefined()
+    expect(s.text()).not.toContain("Tipo de cliente")
+    expect(s.text()).not.toContain("No registrado")
+
+    // The copy is resolved from the scope at render time: a locale change follows without a remount.
+    locale.set("es")
+    await s.settle()
+    expect(s.flat(s.root().querySelector('label[for="portal-profile-email"]'))).toBe("Correo")
+    expect(s.text()).toContain("No registrado")
+    s.expectNoWrite()
+  })
+
+  it("renders the editor copy, limits and validation messages in English", async () => {
+    const s = await setup({ locale: () => "en" })
+    await openVerifiedProfile(s)
+    await s.click("Edit")
+
+    expect(s.flat(s.root().querySelector("legend"))).toBe("Details you can edit")
+    expect(s.flat(s.root().querySelector('label[for="portal-profile-name"]'))).toBe("Name")
+    expect(s.flat(s.root().querySelector('label[for="portal-profile-phone"]'))).toBe(
+      "Phone (optional)"
+    )
+    expect(s.flat(s.root().querySelector("#portal-profile-name-help"))).toBe(
+      "Up to 150 characters. Leading and trailing spaces are trimmed."
+    )
+    expect(s.flat(s.root().querySelector("#portal-profile-phone-help"))).toMatch(
+      /^7 to 30 characters/
+    )
+    const actions = s.root().querySelector('form [role="group"][aria-label]')!
+    expect(actions.getAttribute("aria-label")).toBe("Profile actions")
+    expect(s.button("Cancel")).toBeDefined()
+    expect(s.button("Save changes")).toBeDefined()
+
+    await s.fill("#portal-profile-name", "   ")
+    await s.submit()
+    expect(s.flat(s.root().querySelector("#portal-profile-name-errors"))).toMatch(/Enter your name/)
+    await s.fill("#portal-profile-name", "Ana Pérez")
+    await s.fill("#portal-profile-phone", "12")
+    await s.submit()
+    expect(s.flat(s.root().querySelector("#portal-profile-phone-errors"))).toMatch(
+      /Enter a valid phone of 7 to 30 characters/
+    )
+    // Nothing left the browser: validation copy is not a request.
+    s.expectNoWrite()
+  })
+
+  it("reports read and write outcomes in English without printing server copy", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.pendingGet().error(new ProgressEvent("error"))
+    await s.settle()
+    const readError = s.root().querySelector("[data-profile-error]")!
+    expect(s.flat(readError)).toMatch(/Your profile could not be loaded/)
+
+    await s.click("Retry")
+    s.pendingGet().flush(ownDto())
+    await s.settle()
+    await s.click("Edit")
+    await s.fill("#portal-profile-name", "Ana P. Ruiz")
+    await s.submit()
+    s.pendingPut().flush(
+      { mensaje: "PRIVATE SERVER TEXT" },
+      { status: 400, statusText: "Bad Request" }
+    )
+    await s.settle()
+    const writeError = s.root().querySelector("[data-profile-write-error]")!
+    expect(s.flat(writeError)).toContain("Your profile was not updated")
+    expect(s.flat(writeError)).toContain("Check your profile details.")
+    expect(s.text()).not.toContain("PRIVATE SERVER TEXT")
+
+    // A documented field marker is bound to its input, in the same locale.
+    await s.submit()
+    s.pendingPut().flush(
+      { codigo: 400, mensaje: "PRIVATE", errores: { nombre: "marker" } },
+      { status: 400, statusText: "Bad Request" }
+    )
+    await s.settle()
+    expect(s.flat(s.root().querySelector("#portal-profile-name-errors"))).toMatch(
+      /The service rejected the name/
+    )
+    expect(
+      s.root().querySelector<HTMLInputElement>("#portal-profile-name")!.getAttribute("aria-invalid")
+    ).toBe("true")
+    s.expectNoWrite()
+  })
+
+  it("confirms a saved profile in English and re-reads once", async () => {
+    const s = await setup({ locale: () => "en" })
+    await openVerifiedProfile(s)
+    await s.click("Edit")
+    await s.fill("#portal-profile-name", "Ana Pérez Ruiz")
+    await s.submit()
+    expect(s.button("Saving…")?.disabled).toBe(true)
+    s.pendingPut().flush(ownDto({ nombre: "Ana Pérez Ruiz" }))
+    await s.settle()
+    const saved = s.root().querySelector("[data-profile-saved]")!
+    expect(saved).not.toBeNull()
+    expect(s.flat(saved)).toContain("Your profile changes were saved.")
+    s.pendingGet().flush(ownDto({ nombre: "Ana Pérez Ruiz" }))
+    await s.settle()
+    expect(s.flat(s.root().querySelector("[data-profile-record]"))).toContain("Ana Pérez Ruiz")
+    s.expectNoWrite()
   })
 })

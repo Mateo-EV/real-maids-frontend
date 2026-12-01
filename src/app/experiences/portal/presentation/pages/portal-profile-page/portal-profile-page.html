@@ -1,16 +1,18 @@
+<!-- T4/S1: every string here is application copy resolved from the catalog the portal shell installs.
+     Backend content (name, phone, type, email) is interpolated raw and never translated. -->
 <main
   class="bg-background text-foreground mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6"
 >
   <app-catalog-frame
     titleId="portal-profile-title"
-    title="Mi perfil"
-    description="Tus datos de contacto para los servicios"
+    [title]="i18n.t('portal.navProfile')"
+    [description]="i18n.t('portal.profileDescription')"
     [busy]="entry().loading || entry().refreshing"
   >
     <div catalogControls class="flex flex-wrap gap-2">
       @if (record() && !editing()) {
         <button hlmBtn type="button" size="sm" [disabled]="pending()" (click)="startEditing()">
-          Editar
+          {{ i18n.t("portal.profileEdit") }}
         </button>
       }
     </div>
@@ -18,11 +20,8 @@
     @if (noProfile()) {
       <div class="p-5" data-profile-missing>
         <div hlmAlert role="alert">
-          <h2 hlmAlertTitle>Sin perfil vinculado</h2>
-          <p hlmAlertDescription>
-            Tu cuenta todavía no está vinculada a un perfil de cliente, así que por ahora no hay
-            datos que mostrar ni editar aquí.
-          </p>
+          <h2 hlmAlertTitle>{{ i18n.t("portal.profileMissingTitle") }}</h2>
+          <p hlmAlertDescription>{{ i18n.t("portal.profileMissingDescription") }}</p>
         </div>
       </div>
     } @else {
@@ -32,11 +31,13 @@
           data-profile-loading
           class="flex min-h-48 items-center justify-center gap-3"
         >
-          <hlm-spinner />Cargando tu perfil…
+          <hlm-spinner />{{ i18n.t("portal.profileLoading") }}
         </div>
       }
       @if (entry().refreshing) {
-        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">Actualizando tu perfil…</p>
+        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">
+          {{ i18n.t("portal.profileRefreshing") }}
+        </p>
       }
       @if (error()) {
         <div class="p-5" data-profile-error>
@@ -44,7 +45,7 @@
             <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
             <div hlmAlertDescription>
               @if (record()) {
-                <p>Los datos que ves pueden estar desactualizados.</p>
+                <p>{{ i18n.t("portal.profileStale") }}</p>
               }
             </div>
           </div>
@@ -56,7 +57,7 @@
             [disabled]="entry().loading || entry().refreshing"
             (click)="retry()"
           >
-            Reintentar
+            {{ i18n.t("portal.profileRetry") }}
           </button>
         </div>
       }
@@ -65,20 +66,24 @@
         <div class="flex min-w-0 flex-col gap-6 p-5 sm:p-6" data-profile-record>
           @if (saved()) {
             <div hlmAlert data-profile-saved role="status">
-              <p hlmAlertTitle>Datos actualizados</p>
-              <p hlmAlertDescription>Se guardaron los cambios de tu perfil.</p>
+              <p hlmAlertTitle>{{ i18n.t("portal.profileSavedTitle") }}</p>
+              <p hlmAlertDescription>{{ i18n.t("portal.profileSavedDescription") }}</p>
             </div>
           }
           <dl class="grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
             @for (field of fields(); track field[0]) {
               <div class="min-w-0">
                 <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                <dd class="mt-1 text-sm break-words">
+                  {{ field[1] ?? i18n.t("portal.profileNotRegistered") }}
+                </dd>
               </div>
             }
           </dl>
           <div hlmField class="min-w-0 gap-1.5">
-            <label hlmFieldLabel for="portal-profile-email">Correo</label>
+            <label hlmFieldLabel for="portal-profile-email">{{
+              i18n.t("portal.profileEmail")
+            }}</label>
             <input
               hlmInput
               id="portal-profile-email"
@@ -89,7 +94,7 @@
               [value]="profile.email ?? ''"
             />
             <p hlmFieldDescription id="portal-profile-email-help">
-              Solo la oficina puede cambiar este correo: es la dirección con la que inicias sesión.
+              {{ i18n.t("portal.profileEmailHelp") }}
             </p>
           </div>
         </div>
@@ -101,69 +106,74 @@
             [formRoot]="editor"
             (submit)="save()"
           >
-            @if (writeError()) {
+            @if (writeErrorKey(); as key) {
               <div hlmAlert variant="destructive" role="alert" data-profile-write-error>
-                <p hlmAlertTitle>No se actualizó tu perfil</p>
-                <p hlmAlertDescription>{{ writeError() }}</p>
+                <p hlmAlertTitle>{{ i18n.t("portal.profileWriteErrorTitle") }}</p>
+                <p hlmAlertDescription>{{ i18n.t(key) }}</p>
               </div>
             }
             <fieldset hlmFieldSet class="grid min-w-0 gap-4" [disabled]="pending()">
-              <legend hlmFieldLegend class="sr-only">Datos que puedes editar</legend>
+              <legend hlmFieldLegend class="sr-only">
+                {{ i18n.t("portal.profileFormLegend") }}
+              </legend>
               <div hlmField class="min-w-0 gap-1.5">
-                <label hlmFieldLabel for="portal-profile-name">Nombre</label>
+                <label hlmFieldLabel for="portal-profile-name">
+                  {{ i18n.t("portal.profileName") }}
+                </label>
                 <input
                   hlmInput
                   id="portal-profile-name"
                   type="text"
                   aria-required="true"
                   autocomplete="off"
-                  [attr.aria-invalid]="nameServerError() ? 'true' : null"
+                  [attr.aria-invalid]="nameServerErrorKey() ? 'true' : null"
                   aria-describedby="portal-profile-name-help portal-profile-name-errors"
                   [formField]="editor.name"
                   (input)="clearFailure()"
                 />
                 <p hlmFieldDescription id="portal-profile-name-help">
-                  Hasta {{ nameLimit }} caracteres. Se omiten los espacios del inicio y del final.
+                  {{ i18n.t("portal.profileNameHelp", { max: nameLimit }) }}
                 </p>
                 <div id="portal-profile-name-errors">
                   @if (editor.name().touched()) {
                     @for (error of editor.name().errors(); track error.kind) {
                       <hlm-field-error [validator]="error.kind">{{
-                        error.message
+                        validationMessage("name", error.kind)
                       }}</hlm-field-error>
                     }
                   }
-                  @if (nameServerError()) {
-                    <p role="alert" class="text-xs text-destructive">{{ nameServerError() }}</p>
+                  @if (nameServerErrorKey(); as key) {
+                    <p role="alert" class="text-xs text-destructive">{{ i18n.t(key) }}</p>
                   }
                 </div>
               </div>
               <div hlmField class="min-w-0 gap-1.5">
-                <label hlmFieldLabel for="portal-profile-phone">Teléfono (opcional)</label>
+                <label hlmFieldLabel for="portal-profile-phone">
+                  {{ i18n.t("portal.profilePhoneOptional") }}
+                </label>
                 <input
                   hlmInput
                   id="portal-profile-phone"
                   type="tel"
                   autocomplete="off"
-                  [attr.aria-invalid]="phoneServerError() ? 'true' : null"
+                  [attr.aria-invalid]="phoneServerErrorKey() ? 'true' : null"
                   aria-describedby="portal-profile-phone-help portal-profile-phone-errors"
                   [formField]="editor.phone"
                   (input)="clearFailure()"
                 />
                 <p hlmFieldDescription id="portal-profile-phone-help">
-                  De 7 a {{ phoneLimit }} caracteres: números, espacios, paréntesis, guiones y un
-                  «+» inicial opcional. Déjalo vacío si no tienes teléfono.
+                  {{ i18n.t("portal.profilePhoneHelp", { max: phoneLimit }) }}
                 </p>
                 <div id="portal-profile-phone-errors">
                   @if (editor.phone().touched()) {
                     @for (error of editor.phone().errors(); track error.kind) {
                       <hlm-field-error [validator]="error.kind">{{
-                        error.message
+                        validationMessage("phone", error.kind)
                       }}</hlm-field-error>
                     }
                   }
-                  @if (phoneServerError()) {
-                    <p role="alert" class="text-xs text-destructive">{{ phoneServerError() }}</p>
+                  @if (phoneServerErrorKey(); as key) {
+                    <p role="alert" class="text-xs text-destructive">{{ i18n.t(key) }}</p>
                   }
                 </div>
               </div>
@@ -171,7 +181,7 @@
             <div
               class="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-end sm:gap-3"
               role="group"
-              aria-label="Acciones del perfil"
+              [attr.aria-label]="i18n.t('portal.profileActions')"
             >
               <button
                 hlmBtn
@@ -180,14 +190,14 @@
                 [disabled]="pending()"
                 (click)="cancelEditing()"
               >
-                Cancelar
+                {{ i18n.t("portal.profileCancel") }}
               </button>
               <button hlmBtn type="submit" [disabled]="pending()" [attr.aria-busy]="pending()">
                 @if (pending()) {
-                  <hlm-spinner aria-label="Guardando los cambios" />
-                  Guardando…
+                  <hlm-spinner [aria-label]="i18n.t('portal.profileSavingA11y')" />
+                  {{ i18n.t("portal.profileSaving") }}
                 } @else {
-                  Guardar cambios
+                  {{ i18n.t("portal.profileSave") }}
                 }
               </button>
             </div>

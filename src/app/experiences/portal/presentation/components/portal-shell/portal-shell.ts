@@ -12,10 +12,12 @@ import { HlmAvatar, HlmAvatarFallback } from "@spartan-ng/helm/avatar"
 import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
 import { LocaleScope, provideLocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageKey } from "@/app/core/i18n/messages"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 
+/** One portal destination. The label is a catalog key, so the navigation follows the session. */
 interface PortalSection {
-  readonly label: string
+  readonly key: MessageKey
   readonly path: string
   readonly icon: string
 }
@@ -65,13 +67,16 @@ export class PortalShell {
   /** Runtime translations of this experience; this shell owns the scope of its own subtree. */
   readonly i18n = inject(LocaleScope)
   readonly session = this.auth.session
-  // T1 keeps the section labels in the Spanish source: the portal copy is translated by T4.
+  /**
+   * T4/S1: the section labels are application copy, so they are catalog keys resolved at render
+   * time. Order, destinations and icons are the consumer contract and never depend on the locale.
+   */
   readonly sections: readonly PortalSection[] = [
-    { label: "Mis solicitudes", path: "/portal/requests", icon: "lucideFileText" },
-    { label: "Mis servicios", path: "/portal/services", icon: "lucideSparkles" },
-    { label: "Soporte", path: "/portal/support", icon: "lucideLifeBuoy" },
+    { key: "portal.navRequests", path: "/portal/requests", icon: "lucideFileText" },
+    { key: "portal.navServices", path: "/portal/services", icon: "lucideSparkles" },
+    { key: "portal.navSupport", path: "/portal/support", icon: "lucideLifeBuoy" },
     // WP10 T7: the own profile is a real destination, so the entry appears with its consumer.
-    { label: "Mi perfil", path: "/portal/profile", icon: "lucideUserRound" }
+    { key: "portal.navProfile", path: "/portal/profile", icon: "lucideUserRound" }
   ]
 
   sessionInitials(): string {

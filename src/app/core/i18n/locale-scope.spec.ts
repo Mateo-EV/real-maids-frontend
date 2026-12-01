@@ -116,6 +116,23 @@ describe("LocaleScope", () => {
     expect(locale.messages()["admin.status"]).toBe("System secure and active")
   })
 
+  it("resolves the placeholders of authored copy instead of leaking the token", () => {
+    const english = scope(() => "en")
+    const spanish = scope(() => "es")
+    expect(english.t("portal.profileMaxLength", { max: 150 })).toBe("Use 150 characters at most.")
+    expect(spanish.t("portal.profileMaxLength", { max: 30 })).toBe("Usa como máximo 30 caracteres.")
+    // The other entries travel untouched when they carry no placeholder.
+    expect(english.t("portal.profileCancel")).toBe("Cancel")
+    expect(spanish.t("portal.profileCancel")).toBe("Cancelar")
+  })
+
+  it("leaves an unsupplied placeholder untouched instead of rendering undefined", () => {
+    const english = scope(() => "en")
+    expect(english.t("portal.profileMaxLength")).toBe("Use {max} characters at most.")
+    expect(english.t("portal.profileMaxLength", {})).toBe("Use {max} characters at most.")
+    expect(english.t("portal.profileMaxLength", { other: 1 })).toBe("Use {max} characters at most.")
+  })
+
   it("renders the Spanish source from the root default when no private scope is installed", () => {
     // A consumer created outside `/admin` and `/portal` (an app-level test, a future shared piece)
     // resolves the root instance and stays in the Spanish source instead of failing to inject.
