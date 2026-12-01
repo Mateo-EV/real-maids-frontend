@@ -10,6 +10,15 @@ export interface AuthCredentials {
   readonly accessExpiresAt: number
   readonly sessionExpiresAt: number
 }
+/**
+ * One read of the mutable credential storage: the raw snapshot and the credentials validated from
+ * that same snapshot. Callers that must not mix two generations take this instead of `raw()` plus
+ * `read()`, which are two independent reads of a store another tab can replace in between.
+ */
+export interface AuthSnapshot {
+  readonly raw: string
+  readonly credentials: AuthCredentials | null
+}
 interface Envelope {
   readonly version: 1
   readonly origin: string
@@ -105,7 +114,11 @@ export class AuthPersistentSession {
     }
   }
 
-  read(): AuthCredentials | null {
+  /**
+   * Reads the store once and validates what that same read returned. `raw` is exactly the snapshot
+   * the credentials were parsed from, so a caller that pairs both never mixes generations.
+   */
+  snapshot(): AuthSnapshot | null {
     const raw = this.raw()
     if (!raw) return null
     try {
@@ -117,7 +130,7 @@ export class AuthPersistentSession {
         !nonblank(envelope.revision)
       )
         throw new Error("Invalid storage")
-      if (envelope.credentials === null) return null
+      if (envelope.credentials === null) return { raw, credentials: null }
       const c = envelope.credentials
       if (
         !c ||
@@ -132,15 +145,22 @@ export class AuthPersistentSession {
       }
       this.schedule(c.sessionExpiresAt)
       return {
-        token: c.token,
-        refreshToken: c.refreshToken,
-        accessExpiresAt: c.accessExpiresAt,
-        sessionExpiresAt: c.sessionExpiresAt
+        raw,
+        credentials: {
+          token: c.token,
+          refreshToken: c.refreshToken,
+          accessExpiresAt: c.accessExpiresAt,
+          sessionExpiresAt: c.sessionExpiresAt
+        }
       }
     } catch {
       this.clear(raw)
       return null
     }
+  }
+
+  read(): AuthCredentials | null {
+    return this.snapshot()?.credentials ?? null
   }
 
   write(credentials: AuthCredentials | null, expected: string | null): boolean {

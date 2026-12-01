@@ -13,6 +13,13 @@ export type AuthErrorCode =
   | "FORBIDDEN"
   /** The backend rejected the own password change (wrong current password or a business rule). */
   | "INVALID_PASSWORD_CHANGE"
+  /**
+   * The requested language is not one of the two documented wire values, or the backend refused it:
+   * nothing was applied and the published locale stays as it was.
+   */
+  | "INVALID_LANGUAGE"
+  /** A second own-preference write was submitted while the first one is still in flight. */
+  | "CONFLICT"
 
 export class AuthError extends Error {
   constructor(public readonly code: AuthErrorCode) {
