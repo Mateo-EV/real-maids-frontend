@@ -1,33 +1,30 @@
+<!-- T4/S1: every string here is application copy resolved from the portal-scoped catalog the shell
+     installs. Backend content (code, property, service type, state name, calendar date and clock
+     text, amounts, staff name/role, observation, ids) is printed literally. -->
 <main class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6">
   <app-catalog-frame
     titleId="portal-service-detail-title"
-    title="Detalle del servicio"
-    description="Información registrada de tu servicio de limpieza"
+    [title]="t('service.title')"
+    [description]="t('service.description')"
     [busy]="!!detail()?.loading || !!detail()?.refreshing"
   >
     <div catalogControls class="flex flex-wrap gap-2">
-      <a hlmBtn variant="outline" routerLink="/portal/services" [queryParams]="backContext()"
-        >Volver a mis servicios</a
-      >
+      <a hlmBtn variant="outline" routerLink="/portal/services" [queryParams]="backContext()">{{
+        t("service.back")
+      }}</a>
     </div>
     @if (invalid()) {
       <div class="p-5" data-detail-invalid>
         <div hlmAlert role="alert">
-          <h2 hlmAlertTitle>Servicio no disponible</h2>
-          <p hlmAlertDescription>
-            El enlace no corresponde a un servicio válido. Vuelve a Mis servicios y abre uno de tu
-            lista.
-          </p>
+          <h2 hlmAlertTitle>{{ t("service.unavailableTitle") }}</h2>
+          <p hlmAlertDescription>{{ t("service.invalidDescription") }}</p>
         </div>
       </div>
     } @else if (notFound()) {
       <div class="p-5" data-detail-unavailable>
         <div hlmAlert role="alert">
-          <h2 hlmAlertTitle>Servicio no disponible</h2>
-          <p hlmAlertDescription>
-            Este servicio no está disponible en tu cuenta. Puede que ya no exista o que pertenezca a
-            otra cuenta.
-          </p>
+          <h2 hlmAlertTitle>{{ t("service.unavailableTitle") }}</h2>
+          <p hlmAlertDescription>{{ t("service.notAvailableDescription") }}</p>
         </div>
       </div>
     } @else {
@@ -37,11 +34,13 @@
           data-detail-loading
           class="flex min-h-64 items-center justify-center gap-3"
         >
-          <hlm-spinner />Cargando servicio…
+          <hlm-spinner />{{ t("service.loading") }}
         </div>
       }
       @if (detail()?.refreshing) {
-        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">Actualizando servicio…</p>
+        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">
+          {{ t("service.refreshing") }}
+        </p>
       }
       @if (error()) {
         <div class="p-5" data-detail-error>
@@ -49,7 +48,7 @@
             <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
             <div hlmAlertDescription>
               @if (record()) {
-                <p>Los datos pueden estar desactualizados.</p>
+                <p>{{ t("common.stale") }}</p>
               }
             </div>
           </div>
@@ -61,7 +60,7 @@
             [disabled]="detail()?.loading || detail()?.refreshing"
             (click)="retry()"
           >
-            Reintentar
+            {{ t("common.retry") }}
           </button>
         </div>
       }
@@ -83,48 +82,62 @@
             @for (field of profile(); track field[0]) {
               <div class="min-w-0">
                 <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                <dd class="mt-1 text-sm break-words">
+                  {{ field[1] ?? t("common.notRegistered") }}
+                </dd>
               </div>
             }
           </dl>
           <section aria-labelledby="portal-service-property-title" class="min-w-0">
-            <h2 id="portal-service-property-title" class="text-sm font-semibold">Propiedad</h2>
+            <h2 id="portal-service-property-title" class="text-sm font-semibold">
+              {{ t("service.sectionProperty") }}
+            </h2>
             <dl class="mt-3 grid min-w-0 gap-x-8 gap-y-4 sm:grid-cols-2">
               <div class="min-w-0 sm:col-span-2">
-                <dt class="text-xs text-muted-foreground">Propiedad del servicio</dt>
+                <dt class="text-xs text-muted-foreground">
+                  {{ t("service.fieldServiceProperty") }}
+                </dt>
                 <dd class="mt-1 text-sm break-words">{{ service.order.propertyName }}</dd>
               </div>
               @for (field of propertyFields(); track field[0]) {
                 <div class="min-w-0">
                   <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                  <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                  <dd class="mt-1 text-sm break-words">
+                    {{ field[1] ?? t("common.notRegistered") }}
+                  </dd>
                 </div>
               }
             </dl>
           </section>
           <section aria-labelledby="portal-service-schedule-title" class="min-w-0">
-            <h2 id="portal-service-schedule-title" class="text-sm font-semibold">Programación</h2>
+            <h2 id="portal-service-schedule-title" class="text-sm font-semibold">
+              {{ t("service.sectionSchedule") }}
+            </h2>
             @if (schedule(); as planned) {
               <dl class="mt-3 grid min-w-0 gap-x-8 gap-y-4 sm:grid-cols-3">
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Fecha</dt>
+                  <dt class="text-xs text-muted-foreground">{{ t("service.fieldDate") }}</dt>
                   <dd class="mt-1 text-sm break-words">{{ planned.date }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Hora de inicio</dt>
+                  <dt class="text-xs text-muted-foreground">{{ t("service.fieldStartTime") }}</dt>
                   <dd class="mt-1 text-sm">{{ planned.startTime }}</dd>
                 </div>
                 <div class="min-w-0">
-                  <dt class="text-xs text-muted-foreground">Hora de fin</dt>
-                  <dd class="mt-1 text-sm">{{ planned.endTime ?? "No registrado" }}</dd>
+                  <dt class="text-xs text-muted-foreground">{{ t("service.fieldEndTime") }}</dt>
+                  <dd class="mt-1 text-sm">
+                    {{ planned.endTime ?? t("common.notRegistered") }}
+                  </dd>
                 </div>
               </dl>
             } @else {
-              <p class="mt-2 text-sm text-muted-foreground">Sin programación</p>
+              <p class="mt-2 text-sm text-muted-foreground">{{ t("service.noSchedule") }}</p>
             }
           </section>
           <section aria-labelledby="portal-service-staff-title" class="min-w-0">
-            <h2 id="portal-service-staff-title" class="text-sm font-semibold">Equipo asignado</h2>
+            <h2 id="portal-service-staff-title" class="text-sm font-semibold">
+              {{ t("service.sectionStaff") }}
+            </h2>
             @if (staff().length) {
               <ul class="mt-3 flex flex-col gap-2">
                 @for (member of staff(); track $index) {
@@ -135,13 +148,15 @@
                 }
               </ul>
             } @else {
-              <p class="mt-2 text-sm text-muted-foreground">Sin personal asignado</p>
+              <p class="mt-2 text-sm text-muted-foreground">{{ t("service.noStaff") }}</p>
             }
           </section>
           <section aria-labelledby="portal-service-observation-title" class="min-w-0">
-            <h2 id="portal-service-observation-title" class="text-sm font-semibold">Observación</h2>
+            <h2 id="portal-service-observation-title" class="text-sm font-semibold">
+              {{ t("service.sectionObservation") }}
+            </h2>
             <p class="mt-2 max-w-prose text-sm leading-relaxed break-words whitespace-pre-wrap">
-              {{ observation() ?? "No registrado" }}
+              {{ observation() ?? t("common.notRegistered") }}
             </p>
           </section>
         </div>

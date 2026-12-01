@@ -7,6 +7,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
@@ -142,9 +143,20 @@ function customerScopedDetailDto() {
   )
 }
 
-async function setup(options: { url?: string; server?: boolean; interceptor?: boolean } = {}) {
+async function setup(
+  options: {
+    url?: string
+    server?: boolean
+    interceptor?: boolean
+    /** Page-owned locale for the T4 cases: the portal shell installs the real scope in production. */
+    locale?: () => "es" | "en"
+  } = {}
+) {
   TestBed.resetTestingModule()
   const session = new BehaviorSubject<AuthSession | null>(customer())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       // The real seam: the auth interceptor the app installs, not only the page's own mapping.
@@ -167,7 +179,7 @@ async function setup(options: { url?: string; server?: boolean; interceptor?: bo
       provideOperationsRequestReads(),
       provideRouter([
         { path: "portal/services", component: PortalServicesDestination },
-        { path: "portal/services/:id", component: PortalServiceDetailPage }
+        { path: "portal/services/:id", component: PortalServiceDetailPage, ...scope }
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" },
@@ -449,5 +461,111 @@ describe("PortalServiceDetailPage", () => {
   it("dispatches no read on the server platform", async () => {
     await setup({ server: true })
     TestBed.inject(HttpTestingController).expectNone(() => true)
+  })
+})
+
+/**
+ * T4/S1 — the detail's copy is application-owned and follows the portal locale scope. Supplied
+ * order, property, staff and calendar values are printed literally in every locale.
+ */
+describe("PortalServiceDetailPage in the English locale", () => {
+  const retryButton = (element: HTMLElement) =>
+    Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find(
+      button => button.textContent?.trim() === "Retry"
+    )
+
+  it("renders the supplied record with English structural copy", async () => {
+    const s = await setup({ locale: () => "en", url: "/portal/services/17?page=2&size=10" })
+    expect(s.element().querySelector("h1")?.textContent?.trim()).toBe("Service detail")
+    expect(s.text()).toContain("Recorded information for your cleaning service")
+    expect(s.text()).toMatch(/Loading service/)
+
+    s.pending().flush(detailDto())
+    await s.settle()
+
+    const record = s.element().querySelector("[data-detail-record]")!
+    // Supplied values stay exactly as the backend sent them.
+    expect(record.textContent).toContain("OS-2026-000017")
+    expect(record.textContent).toContain("Programada")
+    expect(record.textContent).toContain("Casa centro")
+    expect(record.textContent).toContain("Limpieza profunda")
+    expect(record.textContent).toContain("Casa del centro")
+    expect(record.textContent).toContain("Av. Siempre Viva 742")
+    expect(record.textContent).toContain("Dejar la llave en portería")
+    expect(record.textContent).toContain("2026-03-12")
+    expect(record.textContent).toContain("08:30:00")
+    expect(record.textContent).toContain("2026-03-02T09:30:00.000Z")
+    expect(record.textContent).toContain("Personal 21")
+    expect(record.textContent).toContain("RESPONSABLE")
+
+    // Section headings and field labels are English; the pets boolean is app copy.
+    expect(record.textContent).toContain("Assigned team")
+    expect(record.textContent).toContain("Observation")
+    expect(record.textContent).toContain("Pets")
+    expect(record.textContent).toContain("Yes")
+    expect(record.textContent).toContain("Estimated amount")
+    expect(record.textContent).toContain("Start time")
+    expect(s.back().textContent).toMatch(/Back to my services/)
+    expect(new URL(s.back().href).search).toBe("?page=2&size=10")
+    expect(s.text()).not.toMatch(
+      /Detalle del servicio|Volver a mis servicios|Equipo asignado|Sin personal asignado|Propiedad del servicio|No registrado|Cargando servicio/
+    )
+    s.http.expectNone(candidate => candidate.method !== "GET")
+  })
+
+  it("reports the invalid link and the caller-scoped 404 in English", async () => {
+    const invalid = await setup({ locale: () => "en", url: "/portal/services/abc" })
+    expect(invalid.element().querySelector("[data-detail-invalid]")).not.toBeNull()
+    expect(invalid.text()).toContain("Service unavailable")
+    expect(invalid.text()).not.toMatch(/permiso/i)
+    invalid.http.expectNone(() => true)
+
+    const s = await setup({ locale: () => "en" })
+    s.pending().flush({ mensaje: "RAW INTERNAL DETAIL" }, { status: 404, statusText: "Not Found" })
+    await s.settle()
+    const state = s.element().querySelector("[data-detail-unavailable]")!
+    expect(state).not.toBeNull()
+    expect(state.textContent).toContain("Service unavailable")
+    expect(state.textContent).toMatch(/not available in your account/i)
+    expect(state.textContent).not.toMatch(/permiso/i)
+    expect(s.text()).not.toContain("RAW INTERNAL DETAIL")
+    expect(s.buttons()).toHaveLength(0)
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the verified record with English stale feedback and a GET-only retry", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+    const s = await setup({ locale: () => "en" })
+    s.pending().flush(detailDto())
+    await s.settle()
+    await s.navigate("/portal/services/18")
+    s.pending(18).flush(detailDto({ idOrden: 18, propiedad: "Otra propiedad" }))
+    await s.settle()
+
+    clock.mockReturnValue(31000)
+    await s.navigate("/portal/services/17")
+    const refresh = s.pending(17)
+    expect(s.element().querySelector("[data-detail-record]")?.textContent).toContain("Casa centro")
+    expect(s.text()).toMatch(/Refreshing service/)
+
+    refresh.error(new ProgressEvent("error"))
+    await s.settle()
+    const error = s.element().querySelector("[data-detail-error]")!
+    expect(error.textContent).toMatch(/The data shown may be out of date/)
+    // A transport failure maps to the same typed read error the page owns copy for.
+    expect(error.textContent).toMatch(/The orders service is not available right now/)
+    expect(s.element().querySelector("[data-detail-record]")?.textContent).toContain("Casa centro")
+
+    const retry = retryButton(s.element())
+    expect(retry).toBeDefined()
+    expect(retry!.disabled).toBe(false)
+    retry!.click()
+    await s.settle()
+    const retried = s.pending(17)
+    expect(retried.request.method).toBe("GET")
+    retried.flush(detailDto())
+    await s.settle()
+    expect(s.element().querySelector("[data-detail-error]")).toBeNull()
+    s.http.expectNone(candidate => candidate.method !== "GET")
   })
 })

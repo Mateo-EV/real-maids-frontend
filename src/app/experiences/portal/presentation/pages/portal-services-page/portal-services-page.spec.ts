@@ -7,6 +7,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { EMPTY } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
@@ -76,17 +77,27 @@ function page(pagina = 0, tamanio = 20, totalElementos = 12, first = dto()) {
   }
 }
 
-async function setup(options: { url?: string; server?: boolean } = {}) {
+async function setup(
+  options: {
+    url?: string
+    server?: boolean
+    /** Page-owned locale for the T4 cases: the portal shell installs the real scope in production. */
+    locale?: () => "es" | "en"
+  } = {}
+) {
   TestBed.resetTestingModule()
   const session = signal<AuthSession | null>(customer())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
       provideHttpClientTesting(),
       provideOperationsRequestReads(),
       provideRouter([
-        { path: "portal/services", component: PortalServicesPage },
-        { path: "portal/services/:id", component: PortalServiceDetailPage }
+        { path: "portal/services", component: PortalServicesPage, ...scope },
+        { path: "portal/services/:id", component: PortalServiceDetailPage, ...scope }
       ]),
       { provide: API_URL, useValue: "http://localhost:8080" },
       { provide: AuthStore, useValue: { session: () => session() } },
@@ -391,3 +402,112 @@ function detailDto() {
     programaciones: []
   }
 }
+
+/**
+ * T4/S1 — this page's copy is application-owned, so it follows the locale scope the portal shell
+ * installs. Backend content (property, service type, state, schedule text, code, ids) is printed
+ * literally in every locale, and the read/paging contract does not change.
+ */
+describe("PortalServicesPage in the English locale", () => {
+  it("renders the structural copy in English and keeps the supplied values literal", async () => {
+    const s = await setup({ locale: () => "en" })
+    expect(s.element.querySelector("h1")?.textContent?.trim()).toBe("My services")
+    expect(s.element.textContent).toContain("Cleaning services we scheduled for you")
+    expect(s.element.textContent).toMatch(/Loading services/)
+
+    s.request().flush(page(0, 20, 12))
+    await s.settle()
+
+    const text = s.element.textContent!
+    // Supplied values stay exactly as the backend sent them.
+    expect(text).toContain("OS-2026-000017")
+    expect(text).toContain("Casa centro")
+    expect(text).toContain("Limpieza profunda")
+    expect(text).toContain("Programada")
+    expect(text).toContain("2026-03-12")
+    expect(text).toContain("08:30:00")
+    expect(text).toContain("11:00:00")
+    expect(text).toContain("1–12 of 12 records")
+
+    expect(s.element.querySelector("table caption")?.textContent?.trim()).toBe(
+      "My cleaning services"
+    )
+    expect(s.element.querySelector("ul[aria-label]")?.getAttribute("aria-label")).toBe(
+      "My cleaning services"
+    )
+    expect(Array.from(s.element.querySelectorAll("th")).map(th => th.textContent?.trim())).toEqual([
+      "Service",
+      "Property",
+      "Service type",
+      "Status",
+      "Schedule",
+      "Detail"
+    ])
+    const link = s.element.querySelector<HTMLAnchorElement>("table a[href]")!
+    expect(link.textContent?.trim()).toBe("View detail")
+    expect(link.getAttribute("aria-label")).toBe("View service 17 detail")
+    expect(
+      Array.from(s.element.querySelectorAll("nav[aria-label]")).map(nav =>
+        nav.getAttribute("aria-label")
+      )
+    ).toContain("My services pagination")
+    // No page-owned Spanish copy survives in this locale.
+    expect(text).not.toMatch(/Mis servicios|Ver detalle|Cargando|Actualizando|Sin programación/)
+    s.http.expectNone(() => true)
+  })
+
+  it("reports a denied read and the verified empty in English", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.request().flush({ mensaje: "RAW INTERNAL DETAIL" }, { status: 403, statusText: "Forbidden" })
+    await s.settle()
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toMatch(/permission/i)
+    expect(s.element.textContent).toMatch(/Unverified results/)
+    expect(s.element.textContent).not.toMatch(/Aún no tienes servicios|RAW INTERNAL DETAIL/)
+
+    await s.click("Retry")
+    s.request().flush(page(0, 20, 0))
+    await s.settle()
+    expect(s.element.textContent).toMatch(/You have no services yet/)
+    expect(s.element.textContent).toContain("0–0 of 0 records")
+    expect(s.element.querySelector('[role="alert"]')).toBeNull()
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the verified page with English stale feedback and a GET-only retry", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+    const s = await setup({ locale: () => "en" })
+    s.request().flush(page(0, 20, 45))
+    await s.settle()
+
+    // A same-query revisit after the freshness window is what re-reads the verified page.
+    await s.router.navigateByUrl("/portal/services/17")
+    await s.settle()
+    s.http.expectOne(`${api}/17`).flush(detailDto())
+    await s.settle()
+    clock.mockReturnValue(31000)
+    await s.router.navigateByUrl(portalServices)
+    await s.settle()
+    const list = s.harness.routeNativeElement!
+    const refresh = s.request()
+    expect(list.textContent).toMatch(/Refreshing services/)
+    expect(list.textContent).toContain("Casa centro")
+
+    refresh.error(new ProgressEvent("error"))
+    await s.settle()
+    expect(list.querySelector('[role="alert"]')?.textContent).toMatch(
+      /The data shown may be out of date/
+    )
+    expect(list.textContent).toContain("Casa centro")
+
+    const retry = Array.from(list.querySelectorAll<HTMLButtonElement>("button")).find(
+      button => button.textContent?.trim() === "Retry" && !button.disabled
+    )
+    expect(retry).toBeDefined()
+    retry!.click()
+    await s.settle()
+    s.request().flush(page(0, 20, 45))
+    await s.settle()
+    expect(list.querySelector('[role="alert"]')).toBeNull()
+    s.http.expectNone(() => true)
+  })
+})

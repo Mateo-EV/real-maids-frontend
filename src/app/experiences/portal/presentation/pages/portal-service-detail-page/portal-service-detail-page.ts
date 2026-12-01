@@ -7,16 +7,40 @@ import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { OperationsError } from "@/app/features/operations/domain/errors/operations.error"
 import { ServiceOrdersStore } from "@/app/features/operations/presentation/state/service-orders.store"
 import {
   portalPageContext,
   portalPagingParams,
   portalRouteId
 } from "@/app/experiences/portal/presentation/navigation/portal-paging"
+import {
+  portalServiceMessage,
+  PortalServiceMessageKey
+} from "@/app/experiences/portal/presentation/i18n/portal-services.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 
 type DetailField = readonly [label: string, value: string | number | null]
+
+/** Only a retryable read failure reaches this projection; `NOT_FOUND` keeps its own state. */
+function readErrorKey(code: OperationsError["code"] | undefined): PortalServiceMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "service.readForbidden"
+    case "INVALID_RESPONSE":
+      return "service.invalidResponse"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "UNCONFIGURED":
+    case "UNAVAILABLE":
+      return "service.unavailableService"
+    default:
+      return "service.readError"
+  }
+}
 
 /**
  * WP10 T4 / S7 — `/portal/services/:id`, one of the customer's own service orders, read-only.
@@ -60,6 +84,8 @@ export class PortalServiceDetailPage {
   private readonly route = inject(ActivatedRoute)
   private readonly destroyRef = inject(DestroyRef)
   private readonly orders = inject(ServiceOrdersStore)
+  /** Runtime translations of this experience; the portal shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   /** `null` cancels the current observation without issuing a replacement read. */
   private readonly loads = new Subject<{ id: number; force: boolean } | null>()
   private readonly params = signal(this.route.snapshot.queryParamMap)
@@ -99,14 +125,14 @@ export class PortalServiceDetailPage {
     const order = this.record()?.order
     return order
       ? [
-          ["Servicio (ID)", order.id],
-          ["Código", order.code],
-          ["Solicitud de origen (ID)", order.requestId],
-          ["Tipo de servicio", order.serviceTypeName],
-          ["Duración estimada (minutos)", order.estimatedDurationMinutes],
-          ["Monto estimado", order.estimatedAmount],
-          ["Registro (UTC)", order.createdAt.toISOString()],
-          ["Última actualización (UTC)", order.updatedAt?.toISOString() ?? null]
+          [this.t("service.fieldId"), order.id],
+          [this.t("service.fieldCode"), order.code],
+          [this.t("service.fieldRequestId"), order.requestId],
+          [this.t("service.fieldServiceType"), order.serviceTypeName],
+          [this.t("service.fieldEstimatedDuration"), order.estimatedDurationMinutes],
+          [this.t("service.fieldEstimatedAmount"), order.estimatedAmount],
+          [this.t("service.fieldCreated"), order.createdAt.toISOString()],
+          [this.t("service.fieldUpdated"), order.updatedAt?.toISOString() ?? null]
         ]
       : []
   })
@@ -118,15 +144,18 @@ export class PortalServiceDetailPage {
     const property = this.record()?.property
     return property
       ? [
-          ["Alias", property.alias],
-          ["Dirección", property.address],
-          ["Ciudad", property.city],
-          ["Región", property.region],
-          ["Código postal", property.postalCode],
-          ["Área (m²)", property.areaSquareMeters],
-          ["Ambientes", property.roomCount],
-          ["Baños", property.bathroomCount],
-          ["Mascotas", property.hasPets ? "Sí" : "No"]
+          [this.t("service.fieldAlias"), property.alias],
+          [this.t("service.fieldAddress"), property.address],
+          [this.t("service.fieldCity"), property.city],
+          [this.t("service.fieldRegion"), property.region],
+          [this.t("service.fieldPostalCode"), property.postalCode],
+          [this.t("service.fieldArea"), property.areaSquareMeters],
+          [this.t("service.fieldRooms"), property.roomCount],
+          [this.t("service.fieldBathrooms"), property.bathroomCount],
+          [
+            this.t("service.fieldPets"),
+            property.hasPets ? this.t("service.yes") : this.t("service.no")
+          ]
         ]
       : []
   })
@@ -138,21 +167,12 @@ export class PortalServiceDetailPage {
     )
   )
   readonly observation = computed(() => this.record()?.order.observation ?? null)
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No puedes consultar este servicio. Vuelve a Mis servicios."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-      case "UNAVAILABLE":
-        return "El servicio de órdenes no está disponible en este momento."
-      default:
-        return "No se pudo cargar el servicio. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(readErrorKey(this.error()?.code)))
+
+  /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
+  t(key: PortalServiceMessageKey, params?: MessageParams): string {
+    return portalServiceMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.loads

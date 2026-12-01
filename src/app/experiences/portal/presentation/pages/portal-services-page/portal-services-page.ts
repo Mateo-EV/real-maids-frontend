@@ -22,6 +22,8 @@ import {
   HlmTr
 } from "@spartan-ng/helm/table"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { OperationsError } from "@/app/features/operations/domain/errors/operations.error"
 import { ServiceOrderSummary } from "@/app/features/operations/domain/models/operations-read.models"
 import { ServiceOrdersStore } from "@/app/features/operations/presentation/state/service-orders.store"
@@ -29,6 +31,10 @@ import {
   portalPageContext,
   portalPagingParams
 } from "@/app/experiences/portal/presentation/navigation/portal-paging"
+import {
+  portalServiceMessage,
+  PortalServiceMessageKey
+} from "@/app/experiences/portal/presentation/i18n/portal-services.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import { PaginationParams } from "@/app/shared/pagination/pagination.params"
@@ -37,6 +43,22 @@ import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 
 type Query = Required<PaginationParams>
 type Page = PaginationResponse<ServiceOrderSummary>
+
+/** The list read failures this page can render, as copy keys; the store's message is never printed. */
+function readErrorKey(code: OperationsError["code"] | undefined): PortalServiceMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "services.readForbidden"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "UNCONFIGURED":
+      return "services.unconfigured"
+    case "UNAVAILABLE":
+      return "services.unavailable"
+    default:
+      return "services.readError"
+  }
+}
 
 /**
  * WP10 T4 / S7 — `/portal/services`, the customer's own read-only service orders.
@@ -90,6 +112,8 @@ export class PortalServicesPage implements OnInit {
   private readonly store = inject(ServiceOrdersStore)
   private readonly destroyRef = inject(DestroyRef)
   private readonly route = inject(ActivatedRoute)
+  /** Runtime translations of this experience; the portal shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   /** Captured once, through the portal's single paging contract: entry only, never a live binding. */
   private readonly entry = portalPageContext(this.route.snapshot.queryParamMap)
   private readonly requested = signal<Query>(this.entry)
@@ -130,20 +154,12 @@ export class PortalServicesPage implements OnInit {
     this.rows().length ? this.result()!.offset + this.rows().length : 0
   )
   readonly error = computed(() => this.list().error ?? this.admissionError())
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar tus servicios."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-        return "El servicio de órdenes no está disponible en este entorno."
-      case "UNAVAILABLE":
-        return "No se pudo iniciar la consulta de tus servicios. Inténtalo de nuevo."
-      default:
-        return "No se pudieron cargar tus servicios. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(readErrorKey(this.error()?.code)))
+
+  /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
+  t(key: PortalServiceMessageKey, params?: MessageParams): string {
+    return portalServiceMessage(this.i18n.language(), key, params)
+  }
 
   ngOnInit(): void {
     this.queries
