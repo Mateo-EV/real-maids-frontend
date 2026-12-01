@@ -35,12 +35,18 @@ import { HlmNativeSelect } from "@spartan-ng/helm/native-select"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
 import { HlmTextarea } from "@spartan-ng/helm/textarea"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CustomerSupportErrorCode } from "@/app/features/customer-support/domain/errors/customer-support.error"
 import { SupportRequestTypeView } from "@/app/features/customer-support/domain/models/support-views"
 import { SupportRequestsStore } from "@/app/features/customer-support/presentation/state/support-requests.store"
 import { ServiceOrderSummary } from "@/app/features/operations/domain/models/operations-read.models"
 import { ServiceOrdersStore } from "@/app/features/operations/presentation/state/service-orders.store"
 import { portalFirstPage } from "@/app/experiences/portal/presentation/navigation/portal-paging"
+import {
+  portalSupportMessage,
+  PortalSupportMessageKey
+} from "@/app/experiences/portal/presentation/i18n/portal-support.messages"
 import {
   CatalogCombobox,
   CatalogComboboxOption
@@ -87,6 +93,9 @@ const orderLabel = (order: ServiceOrderSummary) =>
  * dev server's `ɵɵnamespaces` array, where a revision skew between that array and the loaded chunk
  * threw `Cannot read properties of undefined (reading 'HlmTextarea')` and left this form unrendered.
  * Naming the classes of each Helm group keeps exactly the same directive set.
+ *
+ * Its copy is application-owned and resolved from the portal-scoped catalog, so the form follows the
+ * language of the loaded session; the supplied type names and order labels never travel through it.
  */
 @Component({
   selector: "app-portal-support-create-page",
@@ -125,6 +134,8 @@ export class PortalSupportCreatePage implements OnInit {
   private readonly orders = inject(ServiceOrdersStore)
   private readonly router = inject(Router)
   private readonly destroyRef = inject(DestroyRef)
+  /** Runtime translations of this experience; the portal shell owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   readonly subjectLimit = subjectLimit
   readonly descriptionLimit = descriptionLimit
   /** Draft only: the payload is built at dispatch, never derived from anything else. */
@@ -149,7 +160,14 @@ export class PortalSupportCreatePage implements OnInit {
   private readonly verifiedOrders = signal<ReadonlyMap<number, number>>(new Map())
   /** The draft could not be left behind because a write is in flight. */
   readonly leaveBlocked = signal(false)
-  readonly error = signal("")
+  /**
+   * The failure as a copy key, never a resolved string: the alert resolves it at render, so a
+   * session language change re-renders it instead of leaving text in the previous language.
+   */
+  readonly error = signal<PortalSupportMessageKey | "">("")
+  readonly errorMessage = computed(() =>
+    this.error() ? this.t(this.error() as PortalSupportMessageKey) : ""
+  )
   /** The client cannot prove whether this POST reached the backend. */
   readonly ambiguous = signal(false)
   /** A confirmed creation allows the navigation it triggers itself. */
@@ -185,7 +203,7 @@ export class PortalSupportCreatePage implements OnInit {
     const options = loaded.map(type => ({ value: String(type.id), label: type.name }))
     const value = this.model().requestTypeId
     if (!value || options.some(option => option.value === value)) return options
-    return [...options, { value, label: "Tipo no disponible en el catálogo actual" }]
+    return [...options, { value, label: this.t("create.typeUnavailable") }]
   })
 
   readonly orderEntry = computed(() => this.orders.selectOrders(this.requestedOrders()))
@@ -213,7 +231,7 @@ export class PortalSupportCreatePage implements OnInit {
     if (!choice || loaded.some(option => option.value === choice.value)) return loaded
     return [
       ...loaded,
-      { value: choice.value, label: `${choice.label} · no disponible en esta página` }
+      { value: choice.value, label: `${choice.label} · ${this.t("create.orderUnavailable")}` }
     ]
   })
   readonly orderLabel = computed(() => this.orderChoice()?.label ?? "")
@@ -224,32 +242,34 @@ export class PortalSupportCreatePage implements OnInit {
     validate(path.requestTypeId, ({ value }) =>
       this.verifiedType(value())
         ? undefined
-        : { kind: "choice", message: "Selecciona un tipo de atención verificado." }
+        : { kind: "choice", message: this.t("create.typeRequired") }
     )
     // Absent is valid: the own service is optional. A value must come from a verified own read.
     validate(path.orderId, ({ value }) =>
       this.verifiedOrder(value())
         ? undefined
-        : {
-            kind: "choice",
-            message: "Actualiza tus servicios y elige el servicio de nuevo."
-          }
+        : { kind: "choice", message: this.t("create.orderRequired") }
     )
     validate(path.subject, ({ value }) => {
       const subject = value().trim()
-      if (!subject) return { kind: "required", message: "El asunto es obligatorio." }
+      if (!subject) return { kind: "required", message: this.t("create.subjectRequired") }
       return subject.length > subjectLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${subjectLimit} caracteres.` }
+        ? { kind: "maxLength", message: this.t("create.maxLength", { max: subjectLimit }) }
         : undefined
     })
     validate(path.description, ({ value }) => {
       const description = value().trim()
-      if (!description) return { kind: "required", message: "La descripción es obligatoria." }
+      if (!description) return { kind: "required", message: this.t("create.descriptionRequired") }
       return description.length > descriptionLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${descriptionLimit} caracteres.` }
+        ? { kind: "maxLength", message: this.t("create.maxLength", { max: descriptionLimit }) }
         : undefined
     })
   })
+
+  /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
+  t(key: PortalSupportMessageKey, params?: MessageParams): string {
+    return portalSupportMessage(this.i18n.language(), key, params)
+  }
 
   ngOnInit(): void {
     this.orderQueries
@@ -368,11 +388,11 @@ export class PortalSupportCreatePage implements OnInit {
       const value = this.model()
       if (!this.current()) return
       if (!this.verifiedType(value.requestTypeId)) {
-        this.error.set("Actualiza el catálogo de tipos antes de guardar.")
+        this.error.set("create.typeStale")
         return
       }
       if (!this.verifiedOrder(value.orderId)) {
-        this.error.set("Actualiza tus servicios y elige el servicio otra vez.")
+        this.error.set("create.orderStale")
         return
       }
       const subject = value.subject.trim()
@@ -480,31 +500,29 @@ export class PortalSupportCreatePage implements OnInit {
     switch (code) {
       case "FORBIDDEN":
         this.ambiguous.set(false)
-        this.error.set("No tienes permiso para registrar esta atención.")
+        this.error.set("create.forbidden")
         return
       case "VALIDATION":
         this.ambiguous.set(false)
-        this.error.set("Revisa el asunto, la descripción y las opciones seleccionadas.")
+        this.error.set("create.validation")
         return
       case "NOT_FOUND":
         this.ambiguous.set(false)
-        this.error.set("El tipo de atención o el servicio elegido ya no están disponibles.")
+        this.error.set("create.notFound")
         return
       case "CONFLICT":
         this.ambiguous.set(false)
-        this.error.set("Hay otra operación en curso. Espera un momento y vuelve a enviar.")
+        this.error.set("create.conflict")
         return
       case "UNAUTHENTICATED":
         this.ambiguous.set(false)
-        this.error.set("La sesión no está disponible. Vuelve a iniciar sesión.")
+        this.error.set("common.session")
         return
       default:
         // Nothing here proves whether the POST reached the backend, so the copy says so and the
         // page never resends on its own.
         this.ambiguous.set(true)
-        this.error.set(
-          "No pudimos confirmar el registro. Revisa «Soporte» antes de volver a intentarlo; no repetimos el envío por ti."
-        )
+        this.error.set("create.unconfirmed")
     }
   }
 }

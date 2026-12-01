@@ -1,30 +1,38 @@
+<!-- T4/S1: every string here is application copy resolved from the portal-scoped catalog the shell
+     installs. Supplied catalog values (type names, order codes and labels) are interpolated raw. -->
 <main
   class="bg-background text-foreground mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6"
 >
   <section hlmCard aria-labelledby="portal-support-create-title">
     <div hlmCardHeader class="gap-2">
-      <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Soporte</p>
+      <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        {{ t("create.eyebrow") }}
+      </p>
       <h1 hlmCardTitle id="portal-support-create-title" class="text-2xl tracking-tight">
-        Nueva atención
+        {{ t("create.title") }}
       </h1>
       <p hlmCardDescription class="max-w-prose leading-6">
-        Registramos la atención a tu nombre. Podrás seguir su estado en «Soporte»; el estado lo
-        actualiza el equipo de soporte.
+        {{ t("create.description") }}
       </p>
     </div>
 
     <div hlmCardContent>
       <form class="flex flex-col gap-5" [formRoot]="profile" (submit)="save()">
-        @if (error()) {
+        @if (errorMessage()) {
           <div hlmAlert variant="destructive" role="alert" aria-live="assertive">
             <ng-icon name="lucideCircleAlert" aria-hidden="true" />
             <p hlmAlertTitle>
-              {{ ambiguous() ? "No pudimos confirmar el registro" : "No se registró la atención" }}
+              {{ ambiguous() ? t("create.errorUnconfirmedTitle") : t("create.errorTitle") }}
             </p>
-            <p hlmAlertDescription>{{ error() }}</p>
+            <p hlmAlertDescription>{{ errorMessage() }}</p>
             @if (ambiguous()) {
-              <a hlmBtn variant="outline" size="sm" class="mt-2 w-fit" routerLink="/portal/support"
-                >Ver mis atenciones</a
+              <a
+                hlmBtn
+                variant="outline"
+                size="sm"
+                class="mt-2 w-fit"
+                routerLink="/portal/support"
+                >{{ t("create.errorViewList") }}</a
               >
             }
           </div>
@@ -32,37 +40,37 @@
 
         @if (leaveBlocked() && pending()) {
           <p role="status" class="text-xs text-muted-foreground">
-            Espera a que termine el registro para salir de esta página.
+            {{ t("create.leaveBlocked") }}
           </p>
         }
 
         <fieldset hlmFieldSet class="grid min-w-0 gap-4" [disabled]="pending()">
-          <legend hlmFieldLegend class="sr-only">Datos de la atención</legend>
+          <legend hlmFieldLegend class="sr-only">{{ t("create.legend") }}</legend>
 
           <div hlmField class="min-w-0 gap-1.5">
-            <label hlmFieldLabel for="portal-support-create-typeId"
-              >Tipo de atención (obligatorio)</label
-            >
+            <label hlmFieldLabel for="portal-support-create-typeId">{{
+              t("create.typeLabel")
+            }}</label>
             <hlm-native-select
               selectId="portal-support-create-typeId"
               [formField]="profile.requestTypeId"
               aria-describedby="portal-support-create-typeId-status portal-support-create-typeId-errors"
               class="w-full"
             >
-              <option value="">Selecciona tipo de atención</option>
+              <option value="">{{ t("create.typePlaceholder") }}</option>
               @for (type of typeOptions(); track type.value) {
                 <option [value]="type.value">{{ type.label }}</option>
               }
             </hlm-native-select>
             <div id="portal-support-create-typeId-status">
               @if (typeEntry().loading) {
-                <p role="status" class="text-xs text-muted-foreground">Cargando tipos…</p>
+                <p role="status" class="text-xs text-muted-foreground">
+                  {{ t("create.typeLoading") }}
+                </p>
               }
               @if (typeFailed()) {
                 <div class="flex flex-wrap items-center gap-2">
-                  <p role="alert" class="text-xs text-destructive">
-                    No se pudieron cargar los tipos de atención.
-                  </p>
+                  <p role="alert" class="text-xs text-destructive">{{ t("create.typeError") }}</p>
                   <button
                     hlmBtn
                     type="button"
@@ -71,12 +79,12 @@
                     [disabled]="typeBusy() || pending()"
                     (click)="loadTypes(true)"
                   >
-                    Reintentar
+                    {{ t("common.retry") }}
                   </button>
                 </div>
               } @else if (typeEntry().result && !typeOptions().length) {
                 <p role="status" class="text-xs text-muted-foreground">
-                  No hay tipos de atención en el catálogo recibido.
+                  {{ t("create.typeEmpty") }}
                 </p>
               }
             </div>
@@ -91,18 +99,18 @@
 
           <div hlmField class="min-w-0 gap-1.5">
             <label hlmFieldLabel for="portal-support-create-orderId">
-              Servicio relacionado (opcional)
+              {{ t("create.orderLabel") }}
             </label>
             <app-catalog-combobox
               [id]="'portal-support-create-orderId'"
-              [label]="'Servicio relacionado (opcional)'"
-              [placeholder]="'Sin servicio asociado'"
-              [emptyLabel]="'No hay servicios en esta página.'"
+              [label]="t('create.orderLabel')"
+              [placeholder]="t('create.orderPlaceholder')"
+              [emptyLabel]="t('create.orderEmpty')"
               [searchable]="false"
               [selectedLabel]="orderLabel()"
               [options]="orderOptions()"
               [loading]="orderBusy()"
-              [errorLabel]="orderFailed() ? 'No se pudieron cargar tus servicios.' : ''"
+              [errorLabel]="orderFailed() ? t('create.orderError') : ''"
               [page]="currentOrderPage()"
               [pageCount]="orderPageCount()"
               (selectChange)="orderChanged($event)"
@@ -119,18 +127,17 @@
                   [disabled]="pending()"
                   (click)="clearOrder()"
                 >
-                  Quitar servicio asociado
+                  {{ t("create.orderClear") }}
                 </button>
               }
               <p hlmFieldDescription id="portal-support-create-orderId-help">
-                Solo se listan tus servicios. Si no necesitas asociar ninguno, deja esta opción
-                vacía.
+                {{ t("create.orderHelp") }}
               </p>
             </div>
             <div id="portal-support-create-orderId-status">
               @if (orderEntry().result && !orderOptions().length && !orderFailed()) {
                 <p role="status" class="text-xs text-muted-foreground">
-                  No hay servicios registrados para asociar.
+                  {{ t("create.orderEmptyVerified") }}
                 </p>
               }
             </div>
@@ -144,7 +151,9 @@
           </div>
 
           <div hlmField class="min-w-0 gap-1.5">
-            <label hlmFieldLabel for="portal-support-create-subject">Asunto (obligatorio)</label>
+            <label hlmFieldLabel for="portal-support-create-subject">{{
+              t("create.subjectLabel")
+            }}</label>
             <input
               hlmInput
               id="portal-support-create-subject"
@@ -156,7 +165,7 @@
               (input)="clearFailure()"
             />
             <p hlmFieldDescription id="portal-support-create-subject-help">
-              Hasta {{ subjectLimit }} caracteres. Se omiten espacios al inicio y al final.
+              {{ t("create.subjectHelp", { max: subjectLimit }) }}
             </p>
             <div id="portal-support-create-subject-errors">
               @if (profile.subject().touched()) {
@@ -168,9 +177,9 @@
           </div>
 
           <div hlmField class="min-w-0 gap-1.5">
-            <label hlmFieldLabel for="portal-support-create-description"
-              >Descripción (obligatoria)</label
-            >
+            <label hlmFieldLabel for="portal-support-create-description">{{
+              t("create.descriptionLabel")
+            }}</label>
             <textarea
               hlmTextarea
               id="portal-support-create-description"
@@ -181,7 +190,7 @@
               (input)="clearFailure()"
             ></textarea>
             <p hlmFieldDescription id="portal-support-create-description-help">
-              Hasta {{ descriptionLimit }} caracteres. Se omiten espacios al inicio y al final.
+              {{ t("create.descriptionHelp", { max: descriptionLimit }) }}
             </p>
             <div id="portal-support-create-description-errors">
               @if (profile.description().touched()) {
@@ -196,18 +205,18 @@
         <div
           class="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-end sm:gap-3"
           role="group"
-          aria-label="Acciones de la atención"
+          [attr.aria-label]="t('create.actions')"
         >
           <button hlmBtn type="button" variant="outline" [disabled]="pending()" (click)="cancel()">
-            Cancelar
+            {{ t("create.cancel") }}
           </button>
           <button hlmBtn type="submit" [disabled]="pending()" [attr.aria-busy]="pending()">
             @if (pending()) {
-              <hlm-spinner aria-label="Registrando la atención" />
-              Registrando…
+              <hlm-spinner [attr.aria-label]="t('create.submittingA11y')" />
+              {{ t("create.submitting") }}
             } @else {
               <ng-icon name="lucideLifeBuoy" aria-hidden="true" />
-              Registrar atención
+              {{ t("create.submit") }}
             }
           </button>
         </div>

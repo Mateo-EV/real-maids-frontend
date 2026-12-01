@@ -8,6 +8,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, EMPTY, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
@@ -105,9 +106,12 @@ const createdDto = (id = 23, overrides: Record<string, unknown> = {}) => ({
   seguimiento: []
 })
 
-async function setup(options: { server?: boolean } = {}) {
+async function setup(options: { server?: boolean; locale?: () => "es" | "en" } = {}) {
   TestBed.resetTestingModule()
   const sessions = new BehaviorSubject<AuthSession | null>(customer())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -119,7 +123,8 @@ async function setup(options: { server?: boolean } = {}) {
         {
           path: "portal/support/new",
           component: PortalSupportCreatePage,
-          canDeactivate: [portalPendingLeaveGuard]
+          canDeactivate: [portalPendingLeaveGuard],
+          ...scope
         },
         { path: "portal/support/:id", component: DetailStub }
       ]),
@@ -504,6 +509,95 @@ describe("Portal own-attention creation", () => {
     await s.settle()
     expect(s.router.url).toBe(createUrl)
     await s.submit()
+    s.http.expectNone(() => true)
+  })
+})
+
+/**
+ * T4/S1 — this page's copy is application-owned, so it follows the locale scope the portal shell
+ * installs. Backend content (type names, order codes and labels) is printed literally in every
+ * locale, and the write contract does not change.
+ */
+describe("Portal own-attention creation in the English locale", () => {
+  it("renders its structural copy in English and keeps the supplied catalog values literal", async () => {
+    const s = await setup({ locale: () => "en" })
+    const element = await enter(s)
+    expect(element.textContent).toContain("New case")
+    expect(element.textContent).toMatch(/We register the case in your name/)
+    // The supplied type names stay as the catalog returned them.
+    const select = element.querySelector<HTMLSelectElement>("#portal-support-create-typeId")!
+    expect([...select.options].map(option => [option.value, option.textContent?.trim()])).toEqual([
+      ["", "Select a case type"],
+      ["4", "Consulta"],
+      ["7", "Queja"]
+    ])
+    expect(element.textContent).toContain("Related service (optional)")
+    expect(element.textContent).toContain("Up to 150 characters")
+    expect(element.textContent).toContain("Up to 4000 characters")
+    expect(element.textContent).toContain("Register case")
+    expect(element.textContent).toContain("Cancel")
+    expect(element.querySelector('[role="group"][aria-label="Case actions"]')).not.toBeNull()
+    // No page-owned Spanish copy survives in this locale.
+    expect(element.textContent).not.toMatch(
+      /Nueva atención|Servicio relacionado|Hasta 150|Hasta 4000|Registrar atención|Cancelar/
+    )
+    s.http.expectNone(() => true)
+  })
+
+  it("reports the required fields in English before any dispatch", async () => {
+    const s = await setup({ locale: () => "en" })
+    const element = await enter(s)
+    await s.submit()
+    const errors = (field: string) =>
+      element.querySelector(`#portal-support-create-${field}-errors`)?.textContent ?? ""
+    expect(errors("typeId")).toMatch(/Select a verified case type/)
+    expect(errors("subject")).toMatch(/subject is required/)
+    expect(errors("description")).toMatch(/description is required/)
+    s.expectNoPost()
+    s.http.expectNone(() => true)
+  })
+
+  it("follows a session language change without a remount", async () => {
+    const locale = signal<"es" | "en">("en")
+    const s = await setup({ locale: () => locale() })
+    const element = await enter(s)
+    const errors = (field: string) =>
+      element.querySelector(`#portal-support-create-${field}-errors`)?.textContent ?? ""
+
+    await s.submit()
+    expect(errors("subject")).toMatch(/subject is required/)
+
+    // The same nodes, resolved against the newly applied catalog: no reload, no remount.
+    locale.set("es")
+    await s.settle()
+    expect(element.textContent).toContain("Nueva atención")
+    expect(errors("subject")).toMatch(/El asunto es obligatorio/)
+    s.expectNoPost()
+    s.http.expectNone(() => true)
+  })
+
+  it("reports the refusal and the unconfirmed outcome in English", async () => {
+    const s = await setup({ locale: () => "en" })
+    const element = await enter(s)
+    await s.fill("#portal-support-create-typeId", "4", "change", element)
+    await s.fill("#portal-support-create-subject", "Sin permiso", "input", element)
+    await s.fill("#portal-support-create-description", "Descripción sin permiso", "input", element)
+    await s.submit()
+    s.openPost().flush("forbidden", { status: 403, statusText: "Forbidden" })
+    await s.settle()
+    expect(element.querySelector('[role="alert"]')?.textContent).toMatch(/permission/i)
+    expect(element.textContent).not.toMatch(/No tienes permiso/)
+
+    // A write whose outcome cannot be proven says so, offers the list and is never resent.
+    await s.submit()
+    s.openPost().flush("unavailable", { status: 503, statusText: "Service Unavailable" })
+    await s.settle()
+    const alert = element.querySelector('[role="alert"]')!
+    expect(alert.textContent).toMatch(/could not confirm/i)
+    expect(alert.textContent).toMatch(/do not resend/i)
+    expect(alert.textContent).toContain("View my cases")
+    expect(s.router.url).toBe(createUrl)
+    s.expectNoPost()
     s.http.expectNone(() => true)
   })
 })
