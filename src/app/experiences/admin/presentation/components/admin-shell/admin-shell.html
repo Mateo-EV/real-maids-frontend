@@ -8,16 +8,16 @@
         <button
           hlmSidebarTrigger
           type="button"
-          srOnlyText="Alternar navegación"
+          [srOnlyText]="i18n.t('shell.toggleNavigation')"
           class="status-trigger bg-transparent"
           [attr.aria-expanded]="sidebar.isMobile() ? sidebar.openMobile() : sidebar.open()"
         ></button>
         <span hlmBadge variant="outline" class="system-status gap-1.5">
           <span class="status-dot" aria-hidden="true"></span>
-          Sistema seguro y activo
+          {{ i18n.t("admin.status") }}
         </span>
         <span class="status-divider" aria-hidden="true">|</span>
-        <span>Entorno: {{ environmentLabel }}</span>
+        <span>{{ i18n.t("admin.environment") }}: {{ environmentLabel }}</span>
       </div>
       <div class="flex items-center gap-2">
         <label for="admin-language" class="text-xs font-medium">Idioma:</label>
@@ -51,7 +51,7 @@
               The Real Maids
               <span hlmBadge variant="outline" class="brand-accent">CORE BACKOFFICE</span>
             </p>
-            <p class="text-xs text-muted-foreground">Seguridad, Control de Acceso y Auditoría</p>
+            <p class="text-xs text-muted-foreground">{{ i18n.t("admin.tagline") }}</p>
           </div>
         </div>
         <div class="session-controls flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
@@ -65,7 +65,7 @@
             }}</span></hlm-avatar
           >
           <button hlmBtn variant="ghost" size="sm" type="button" (click)="logout()">
-            <ng-icon name="lucideLogOut" aria-hidden="true" />Salir
+            <ng-icon name="lucideLogOut" aria-hidden="true" />{{ i18n.t("shell.signOut") }}
           </button>
         </div>
       </div>

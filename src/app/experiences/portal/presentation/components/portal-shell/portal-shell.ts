@@ -11,6 +11,7 @@ import {
 import { HlmAvatar, HlmAvatarFallback } from "@spartan-ng/helm/avatar"
 import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
+import { LocaleScope, provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 
 interface PortalSection {
@@ -43,15 +44,28 @@ interface PortalSection {
     HlmButton
   ],
   providers: [
-    provideIcons({ lucideFileText, lucideLifeBuoy, lucideLogOut, lucideSparkles, lucideUserRound })
+    provideIcons({ lucideFileText, lucideLifeBuoy, lucideLogOut, lucideSparkles, lucideUserRound }),
+    // T1/S1: the portal's runtime locale scope. The reader closes over the root session signal, so
+    // the shell renders the Spanish source until a verified session names English, and a later
+    // change re-renders it without a remount. The routed children inherit this same instance.
+    ...provideLocaleScope(() => {
+      const auth = inject(AuthStore)
+      return () => auth.session()?.language ?? null
+    })
   ],
   templateUrl: "./portal-shell.html",
-  styleUrl: "./portal-shell.css"
+  styleUrl: "./portal-shell.css",
+  // T1/S1: same scope, same annotation. The portal declares the locale of its own translated
+  // chrome and never mutates the document; public and `/staff` documents are out of reach here.
+  host: { "[attr.lang]": "i18n.language()" }
 })
 export class PortalShell {
   private readonly auth = inject(AuthStore)
   private readonly router = inject(Router)
+  /** Runtime translations of this experience; this shell owns the scope of its own subtree. */
+  readonly i18n = inject(LocaleScope)
   readonly session = this.auth.session
+  // T1 keeps the section labels in the Spanish source: the portal copy is translated by T4.
   readonly sections: readonly PortalSection[] = [
     { label: "Mis solicitudes", path: "/portal/requests", icon: "lucideFileText" },
     { label: "Mis servicios", path: "/portal/services", icon: "lucideSparkles" },

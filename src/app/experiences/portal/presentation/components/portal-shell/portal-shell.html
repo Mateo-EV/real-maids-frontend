@@ -8,9 +8,11 @@
             class="flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight text-primary"
           >
             The Real Maids
-            <span hlmBadge variant="outline" class="brand-accent">PORTAL DEL CLIENTE</span>
+            <span hlmBadge variant="outline" class="brand-accent">{{
+              i18n.t("portal.badge")
+            }}</span>
           </p>
-          <p class="text-xs text-muted-foreground">Tus servicios, en un solo lugar</p>
+          <p class="text-xs text-muted-foreground">{{ i18n.t("portal.tagline") }}</p>
         </div>
       </div>
       <div class="session-controls flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
@@ -22,11 +24,14 @@
           ><span hlmAvatarFallback class="session-avatar">{{ sessionInitials() }}</span></hlm-avatar
         >
         <button hlmBtn variant="ghost" size="sm" type="button" (click)="logout()">
-          <ng-icon name="lucideLogOut" aria-hidden="true" />Salir
+          <ng-icon name="lucideLogOut" aria-hidden="true" />{{ i18n.t("shell.signOut") }}
         </button>
       </div>
     </div>
-    <nav aria-label="Navegación del portal" class="mx-auto mt-3 flex w-full flex-wrap gap-1">
+    <nav
+      [attr.aria-label]="i18n.t('portal.navigation')"
+      class="mx-auto mt-3 flex w-full flex-wrap gap-1"
+    >
       @for (section of sections; track section.path) {
         <a
           hlmBtn
