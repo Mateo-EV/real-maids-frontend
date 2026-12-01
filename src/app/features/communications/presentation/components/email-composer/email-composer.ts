@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, OnInit, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, OnInit, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
@@ -12,10 +12,16 @@ import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTextareaImports } from "@spartan-ng/helm/textarea"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CrmEmail } from "../../../domain/entities/crm-email.entity"
 import { CommunicationsErrorCode } from "../../../domain/errors/communications.error"
 import { CrmTargetKind } from "../../../domain/params/crm-communications.params"
 import { CrmCommunicationsStore } from "../../state/crm-communications.store"
+import {
+  crmCommunicationMessage,
+  CrmCommunicationMessageKey
+} from "../../i18n/crm-communications.messages"
 
 export interface EmailComposerContext {
   kind: CrmTargetKind
@@ -23,28 +29,34 @@ export interface EmailComposerContext {
   targetName: string | null
   /** The address the server already holds for this record; the client never sends one. */
   recipient: string | null
+  /**
+   * Locale of the panel that opened this dialog, as a signal. The dialog is created by the root
+   * `HlmDialogService`, so it never reaches the admin shell's element injector; receiving the read
+   * from the panel keeps one source of truth and stays reactive while the dialog is open.
+   */
+  locale: Signal<AppLocale>
   owner: DestroyRef
   ownerChanged$: Observable<void>
   current: () => boolean
   onSent: (email: CrmEmail) => void
 }
 
-/** A refused send is reported as an uncertain attempt: it is never retried by this dialog. */
-export function emailSendError(code: CommunicationsErrorCode): string {
+/** A refused send is a kind, never a message: the copy is resolved at render time. */
+export function emailSendError(code: CommunicationsErrorCode): CrmCommunicationMessageKey {
   switch (code) {
     case "FORBIDDEN":
-      return "No tienes permiso para enviar correos."
+      return "composer.sendForbidden"
     case "CONFLICT":
     case "INVALID_INPUT":
-      return "El registro no tiene un correo válido o la solicitud fue rechazada. Revisa el correo del registro."
+      return "composer.sendNoAddress"
     case "UNAUTHENTICATED":
-      return "La sesión no está disponible. Vuelve a iniciar sesión."
+      return "common.session"
     case "NETWORK":
-      return "No se pudo conectar. Revisa el historial de correos antes de reintentar."
+      return "composer.sendNetwork"
     case "UNCONFIGURED":
-      return "El envío de correos no está configurado en este entorno."
+      return "composer.sendUnconfigured"
     default:
-      return "No se pudo confirmar el envío. El intento pudo quedar registrado como fallido: revisa el historial de correos antes de reintentar."
+      return "composer.sendUnexpected"
   }
 }
 
@@ -74,8 +86,25 @@ export class EmailComposer implements OnInit {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(CrmCommunicationsStore)
-  readonly error = signal("")
+  /** Why the last send did not apply, as a copy key; the message is resolved in the active locale. */
+  private readonly failure = signal<CrmCommunicationMessageKey | null>(null)
+  readonly error = computed(() => {
+    const failure = this.failure()
+    return failure === null ? "" : this.t(failure)
+  })
   readonly templates = computed(() => this.store.selectTemplates())
+  readonly record = computed(() =>
+    this.t("composer.record", {
+      kind: this.t(this.context.kind === "customer" ? "common.customer" : "common.lead"),
+      name: this.context.targetName ?? this.t("common.notRegistered"),
+      id: this.context.targetId
+    })
+  )
+  readonly recipientContext = computed(() =>
+    this.t("composer.recipient", {
+      recipient: this.context.recipient ?? this.t("composer.noRecipient")
+    })
+  )
   readonly model = signal({ templateId: "", subject: "", body: "" })
   readonly profile = form(this.model, path => {
     disabled(path.subject, () => this.store.writing())
@@ -84,19 +113,23 @@ export class EmailComposer implements OnInit {
       if (this.model().templateId) return undefined
       return value().trim()
         ? undefined
-        : { kind: "required", message: "Escribe el asunto o elige una plantilla." }
+        : { kind: "required", message: this.t("composer.subjectRequired") }
     })
     validate(path.body, ({ value }) => {
       if (this.model().templateId) return undefined
       return value().trim()
         ? undefined
-        : { kind: "required", message: "Escribe el cuerpo o elige una plantilla." }
+        : { kind: "required", message: this.t("composer.bodyRequired") }
     })
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(emailSendError("UNAUTHENTICATED"))
+    () => this.failure.set(emailSendError("UNAUTHENTICATED"))
   )
+  /** Copy of this dialog in the locale the opening panel hands over. */
+  t(key: CrmCommunicationMessageKey, params?: MessageParams): string {
+    return crmCommunicationMessage(this.context.locale(), key, params)
+  }
   ngOnInit(): void {
     if (!this.lifecycle.current()) return
     this.store.loadTemplates().pipe(takeUntilDestroyed(this.destroyRef)).subscribe()
@@ -128,10 +161,10 @@ export class EmailComposer implements OnInit {
   }
   save(): Promise<boolean> {
     if (!this.current() || this.profile().submitting() || this.store.writing()) {
-      this.error.set("Espera a que termine la operación en curso.")
+      this.failure.set("common.pending")
       return Promise.resolve(false)
     }
-    this.error.set("")
+    this.failure.set(null)
     return submit(this.profile, async () => {
       const model = this.model()
       const target = { kind: this.context.kind, id: this.context.targetId }
@@ -152,17 +185,16 @@ export class EmailComposer implements OnInit {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(emailSendError(result.error.code))
+        if (!result.success) this.failure.set(emailSendError(result.error.code))
         else {
           this.context.onSent(result.data)
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current()) this.error.set(emailSendError("UNEXPECTED"))
+        if (this.current()) this.failure.set(emailSendError("UNEXPECTED"))
       }
     }).then(sent => {
-      if (!sent && this.current())
-        this.error.set("Revisa el asunto y el cuerpo, o elige una plantilla, antes de enviar.")
+      if (!sent && this.current()) this.failure.set("composer.invalid")
       return sent
     })
   }

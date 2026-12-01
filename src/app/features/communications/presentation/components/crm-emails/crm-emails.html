@@ -1,25 +1,25 @@
+<!-- T5b/S1: every string here is application copy resolved from the CRM catalog the admin shell
+     scope provides. Backend content (subject, body, recipient, author, recorded detail, ids,
+     instants and the stored state codes) is interpolated raw. -->
 <app-catalog-frame
   titleId="crm-emails-title"
-  title="Correos"
-  description="Envíos registrados del registro · Solo lectura del historial"
+  [title]="t('emails.title')"
+  [description]="t('emails.description')"
   [busy]="busy()"
 >
   <button catalogControls hlmBtn type="button" size="sm" (click)="compose()">
-    Redactar correo
+    {{ t("emails.compose") }}
   </button>
   <div class="p-4">
     @if (busy()) {
       <p role="status" class="flex items-center gap-2">
-        <hlm-spinner />{{ readEntry().loaded ? "Actualizando correos…" : "Cargando correos…" }}
+        <hlm-spinner />{{ t(readEntry().loaded ? "emails.refreshing" : "emails.loading") }}
       </p>
     }
     @if (readEntry().denied) {
       <div hlmAlert variant="destructive" role="alert" data-emails-denied>
-        <h2 hlmAlertTitle>No tienes permiso para consultar los correos.</h2>
-        <p hlmAlertDescription>
-          El servidor rechazó la consulta para esta sesión. No se muestra historial ni se asume que
-          no exista; puedes reintentar la consulta.
-        </p>
+        <h2 hlmAlertTitle>{{ t("emails.deniedTitle") }}</h2>
+        <p hlmAlertDescription>{{ t("emails.deniedDescription") }}</p>
       </div>
       <button
         hlmBtn
@@ -30,18 +30,14 @@
         [disabled]="busy()"
         (click)="retry()"
       >
-        Reintentar correos
+        {{ t("emails.retry") }}
       </button>
     } @else {
       @if (readEntry().error) {
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>No se pudo consultar el historial de correos.</h2>
+          <h2 hlmAlertTitle>{{ t("emails.errorTitle") }}</h2>
           <p hlmAlertDescription>
-            {{
-              readEntry().loaded
-                ? "Los datos pueden estar desactualizados."
-                : "Vuelve a intentarlo."
-            }}
+            {{ t(readEntry().loaded ? "common.stale" : "common.tryAgain") }}
           </p>
         </div>
         <button
@@ -53,19 +49,19 @@
           [disabled]="busy()"
           (click)="retry()"
         >
-          Reintentar correos
+          {{ t("emails.retry") }}
         </button>
       }
       @if (page(); as current) {
         @if (!current.items.length) {
           <div hlmEmpty>
             <div hlmEmptyHeader>
-              <h2 hlmEmptyTitle>No se ha registrado ningún correo</h2>
-              <p hlmEmptyDescription>El servidor devolvió una página vacía para este registro.</p>
+              <h2 hlmEmptyTitle>{{ t("emails.emptyTitle") }}</h2>
+              <p hlmEmptyDescription>{{ t("emails.emptyDescription") }}</p>
             </div>
           </div>
         } @else {
-          <ul class="flex flex-col gap-3" aria-label="Correos registrados del registro">
+          <ul class="flex flex-col gap-3" [attr.aria-label]="t('emails.listLabel')">
             @for (email of current.items; track email.id) {
               <li class="min-w-0 rounded-xl border p-4 text-sm" [attr.data-email-id]="email.id">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -77,17 +73,15 @@
                     badgeToneKind="catalog-name"
                     [attr.data-email-status]="email.status"
                   >
-                    {{ email.status === "INTENTO" ? "Sin confirmar" : email.status }}
+                    {{ statusLabel(email.status) }}
                   </span>
                 </div>
                 <p class="mt-1 text-xs text-muted-foreground break-words">
-                  Destinatario: {{ email.recipient }} · Envío (UTC)
-                  {{ email.sentAt.toISOString() }}
+                  {{ recipientLine(email) }}
                 </p>
                 @if (email.status === "INTENTO") {
                   <p class="mt-2 max-w-prose leading-relaxed break-words" data-email-unknown>
-                    No se pudo confirmar el resultado de este envío. Es posible que el destinatario
-                    ya lo haya recibido.
+                    {{ t("emails.unknown") }}
                   </p>
                 }
                 <p class="mt-2 max-w-prose leading-relaxed break-words whitespace-pre-wrap">
@@ -95,28 +89,21 @@
                 </p>
                 @if (email.errorDetail) {
                   <p class="mt-2 text-destructive break-words" data-email-error>
-                    Detalle registrado: {{ email.errorDetail }}
+                    {{ t("emails.errorDetail", { detail: email.errorDetail }) }}
                   </p>
                 }
-                <p class="mt-2 text-xs text-muted-foreground">
-                  Autor {{ email.author }} (ID {{ email.authorId }})
-                  @if (email.templateId !== null) {
-                    · Plantilla (ID) {{ email.templateId }}
-                  } @else {
-                    · Sin plantilla
-                  }
-                </p>
+                <p class="mt-2 text-xs text-muted-foreground">{{ authorLine(email) }}</p>
               </li>
             }
           </ul>
           <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p class="text-xs text-muted-foreground tabular-nums">Correos {{ range() }}</p>
+            <p class="text-xs text-muted-foreground tabular-nums">{{ range() }}</p>
             @if (pageCount() > 1) {
               <app-table-pagination
                 [currentPage]="current.offset / current.limit + 1"
                 [pageCount]="pageCount()"
                 [disabled]="busy()"
-                label="Paginación de correos"
+                [label]="t('emails.paginationLabel')"
                 (pageSelected)="selectPage($event)"
               />
             }
@@ -125,7 +112,5 @@
       }
     }
   </div>
-  <p catalogFooter class="text-xs text-muted-foreground">
-    CRM · Cada envío queda registrado con su estado; no se reenvía automáticamente
-  </p>
+  <p catalogFooter class="text-xs text-muted-foreground">{{ t("emails.footer") }}</p>
 </app-catalog-frame>

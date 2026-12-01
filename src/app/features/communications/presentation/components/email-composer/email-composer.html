@@ -1,55 +1,53 @@
+<!-- T5b/S1: application copy of this dialog, resolved in the locale the opening panel hands over.
+     The record name, the stored recipient address and the template event/language are raw. -->
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Redactar correo</h2>
+  <h2 hlmDialogTitle>{{ t("composer.title") }}</h2>
   <p hlmDialogDescription>
-    {{ context.kind === "customer" ? "Cliente" : "Prospecto" }}:
-    {{ context.targetName ?? "No registrado" }} · ID {{ context.targetId }}
-    <span class="block">
-      Destinatario registrado:
-      {{ context.recipient ?? "Sin correo válido registrado" }}
-    </span>
+    {{ record() }}
+    <span class="block">{{ recipientContext() }}</span>
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
   @if (error()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se registró el correo</p>
+      <p hlmAlertTitle>{{ t("composer.errorTitle") }}</p>
       <p hlmAlertDescription>{{ error() }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-3.5" [disabled]="profile().submitting()">
-    <legend hlmFieldLegend class="sr-only">Correo para el registro</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("composer.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="email-template">Plantilla (opcional)</label>
+      <label hlmFieldLabel for="email-template">{{ t("composer.templateLabel") }}</label>
       <hlm-native-select
         selectId="email-template"
         [value]="model().templateId"
         (valueChange)="chooseTemplate($event)"
         aria-describedby="email-template-help"
       >
-        <option value="">Sin plantilla: asunto y cuerpo propios</option>
+        <option value="">{{ t("composer.templateNone") }}</option>
         @for (template of templates().data ?? []; track template.id) {
           <option [value]="'' + template.id">{{ template.event }} · {{ template.language }}</option>
         }
       </hlm-native-select>
       <p hlmFieldDescription id="email-template-help">
-        Elegir una plantilla copia su asunto y su cuerpo; puedes ajustarlos antes de enviar.
+        {{ t("composer.templateHelp") }}
         @if (templates().pendingReads) {
-          <span> Actualizando plantillas…</span>
+          <span> {{ t("composer.templatesRefreshing") }}</span>
         }
         @if (templates().denied) {
-          <span> No tienes permiso para consultar las plantillas.</span>
+          <span> {{ t("composer.templatesDenied") }}</span>
         } @else if (templates().error) {
-          <span> No se pudieron consultar las plantillas.</span>
+          <span> {{ t("composer.templatesError") }}</span>
         }
       </p>
       @if (templates().error) {
         <button hlmBtn type="button" variant="outline" size="sm" (click)="retryTemplates()">
-          Reintentar plantillas
+          {{ t("composer.templatesRetry") }}
         </button>
       }
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="email-subject">Asunto</label>
+      <label hlmFieldLabel for="email-subject">{{ t("composer.subjectLabel") }}</label>
       <input
         hlmInput
         id="email-subject"
@@ -57,9 +55,7 @@
         [formField]="profile.subject"
         aria-describedby="email-subject-help email-subject-errors"
       />
-      <p hlmFieldDescription id="email-subject-help">
-        En blanco se usa el asunto de la plantilla elegida.
-      </p>
+      <p hlmFieldDescription id="email-subject-help">{{ t("composer.subjectHelp") }}</p>
       <div id="email-subject-errors">
         @if (profile.subject().touched()) {
           @for (item of profile.subject().errors(); track item.kind) {
@@ -69,7 +65,7 @@
       </div>
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="email-body">Cuerpo</label>
+      <label hlmFieldLabel for="email-body">{{ t("composer.bodyLabel") }}</label>
       <textarea
         hlmTextarea
         id="email-body"
@@ -77,10 +73,7 @@
         [formField]="profile.body"
         aria-describedby="email-body-help email-body-errors"
       ></textarea>
-      <p hlmFieldDescription id="email-body-help">
-        En blanco se usa el cuerpo de la plantilla elegida. El servidor registra el envío y decide
-        si el intento queda como enviado o fallido.
-      </p>
+      <p hlmFieldDescription id="email-body-help">{{ t("composer.bodyHelp") }}</p>
       <div id="email-body-errors">
         @if (profile.body().touched()) {
           @for (item of profile.body().errors(); track item.kind) {
@@ -99,7 +92,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("composer.cancel") }}
     </button>
     <button
       hlmBtn
@@ -108,9 +101,9 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Enviando" />
+        <hlm-spinner [attr.aria-label]="t('composer.sendingLabel')" />
       }
-      {{ profile().submitting() ? "Enviando…" : "Enviar correo" }}
+      {{ t(profile().submitting() ? "composer.sending" : "composer.send") }}
     </button>
   </hlm-dialog-footer>
 </form>

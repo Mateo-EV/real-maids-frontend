@@ -22,10 +22,16 @@ import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-fram
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { Result } from "@/app/shared/utils/result"
 import { CrmEmail } from "../../../domain/entities/crm-email.entity"
 import { CrmTargetKind } from "../../../domain/params/crm-communications.params"
 import { CrmCommunicationsStore } from "../../state/crm-communications.store"
+import {
+  crmCommunicationMessage,
+  CrmCommunicationMessageKey
+} from "../../i18n/crm-communications.messages"
 import { EmailComposer } from "../email-composer/email-composer"
 
 /**
@@ -59,6 +65,8 @@ export class CrmEmails implements OnInit {
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
   private readonly destroyRef = inject(DestroyRef)
+  /** Locale scope the admin shell installs; a fixture without it keeps the Spanish source. */
+  readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private read: Subscription | undefined
   private ended = false
@@ -83,8 +91,28 @@ export class CrmEmails implements OnInit {
     if (!page) return ""
     const first = page.items.length ? page.offset + 1 : 0
     const last = page.items.length ? page.offset + page.items.length : 0
-    return `${first}–${last} de ${page.total}`
+    return this.t("emails.range", { start: first, end: last, total: page.total })
   })
+
+  /** Copy of this panel in the locale the admin shell applies, with placeholders resolved. */
+  t(key: CrmCommunicationMessageKey, params?: MessageParams): string {
+    return crmCommunicationMessage(this.i18n.language(), key, params)
+  }
+  /** The stored `INTENTO` code is an unsettled attempt; the other two codes print literally. */
+  statusLabel(status: CrmEmail["status"]): string {
+    return status === "INTENTO" ? this.t("emails.unconfirmed") : status
+  }
+  recipientLine(email: CrmEmail): string {
+    return this.t("emails.recipient", {
+      recipient: email.recipient,
+      date: email.sentAt.toISOString()
+    })
+  }
+  authorLine(email: CrmEmail): string {
+    return email.templateId === null
+      ? `${this.t("emails.author", { author: email.author, id: email.authorId })} · ${this.t("emails.noTemplate")}`
+      : `${this.t("emails.author", { author: email.author, id: email.authorId })} · ${this.t("emails.templateId", { id: email.templateId })}`
+  }
 
   ngOnInit(): void {
     this.owner = this.targetId()
@@ -155,6 +183,9 @@ export class CrmEmails implements OnInit {
         targetId,
         targetName: this.targetName(),
         recipient: this.recipient(),
+        // The dialog is built by the root dialog service, so it never reaches this shell's element
+        // injector: it receives the locale the panel resolved, and reads it reactively.
+        locale: this.i18n.language,
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged$(),
         current,
@@ -162,10 +193,9 @@ export class CrmEmails implements OnInit {
           if (!current()) return
           // A recorded outcome is reported as recorded: the attempt is never retried by itself, and
           // an unsettled `INTENTO` is reported as unknown instead of sent or failed.
-          if (email.status === "ENVIADO") this.toast.success("Correo registrado como enviado.")
-          else if (email.status === "INTENTO")
-            this.toast.warning("Correo registrado; no se pudo confirmar la entrega.")
-          else this.toast.error("El intento de envío quedó registrado como fallido.")
+          if (email.status === "ENVIADO") this.toast.success(this.t("emails.sentToast"))
+          else if (email.status === "INTENTO") this.toast.warning(this.t("emails.unknownToast"))
+          else this.toast.error(this.t("emails.failedToast"))
         }
       },
       showCloseButton: false,
