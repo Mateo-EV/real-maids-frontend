@@ -1,23 +1,24 @@
+<!-- T5b/S1: every string here is application copy resolved from the CRM catalog the admin shell
+     scope provides. Backend content (author, content, ids, instants) is interpolated raw. -->
 <app-catalog-frame
   titleId="crm-notes-title"
-  title="Notas"
-  description="Notas guardadas del registro · Solo su autor puede editarlas"
+  [title]="t('notes.title')"
+  [description]="t('notes.description')"
   [busy]="busy()"
 >
-  <button catalogControls hlmBtn type="button" size="sm" (click)="create()">Nueva nota</button>
+  <button catalogControls hlmBtn type="button" size="sm" (click)="create()">
+    {{ t("notes.create") }}
+  </button>
   <div class="p-4">
     @if (busy()) {
       <p role="status" class="flex items-center gap-2">
-        <hlm-spinner />{{ readEntry().loaded ? "Actualizando notas…" : "Cargando notas…" }}
+        <hlm-spinner />{{ t(readEntry().loaded ? "notes.refreshing" : "notes.loading") }}
       </p>
     }
     @if (readEntry().denied) {
       <div hlmAlert variant="destructive" role="alert" data-notes-denied>
-        <h2 hlmAlertTitle>No tienes permiso para consultar las notas.</h2>
-        <p hlmAlertDescription>
-          El servidor rechazó la consulta para esta sesión. No se muestran notas ni se asume que no
-          existan; puedes reintentar la consulta.
-        </p>
+        <h2 hlmAlertTitle>{{ t("notes.deniedTitle") }}</h2>
+        <p hlmAlertDescription>{{ t("notes.deniedDescription") }}</p>
       </div>
       <button
         hlmBtn
@@ -28,18 +29,14 @@
         [disabled]="busy()"
         (click)="retry()"
       >
-        Reintentar notas
+        {{ t("notes.retry") }}
       </button>
     } @else {
       @if (readEntry().error) {
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>No se pudieron consultar las notas.</h2>
+          <h2 hlmAlertTitle>{{ t("notes.errorTitle") }}</h2>
           <p hlmAlertDescription>
-            {{
-              readEntry().loaded
-                ? "Los datos pueden estar desactualizados."
-                : "Vuelve a intentarlo."
-            }}
+            {{ t(readEntry().loaded ? "common.stale" : "common.tryAgain") }}
           </p>
         </div>
         <button
@@ -51,27 +48,31 @@
           [disabled]="busy()"
           (click)="retry()"
         >
-          Reintentar notas
+          {{ t("notes.retry") }}
         </button>
       }
       @if (page(); as current) {
         @if (!current.items.length) {
           <div hlmEmpty>
             <div hlmEmptyHeader>
-              <h2 hlmEmptyTitle>No hay notas registradas</h2>
-              <p hlmEmptyDescription>El servidor devolvió una página vacía para este registro.</p>
+              <h2 hlmEmptyTitle>{{ t("notes.emptyTitle") }}</h2>
+              <p hlmEmptyDescription>{{ t("notes.emptyDescription") }}</p>
             </div>
           </div>
         } @else {
-          <ul class="flex flex-col gap-3" aria-label="Notas del registro">
+          <ul class="flex flex-col gap-3" [attr.aria-label]="t('notes.listLabel')">
             @for (note of current.items; track note.id) {
               <li class="min-w-0 rounded-xl border p-4 text-sm" [attr.data-note-id]="note.id">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div class="min-w-0">
                     <p class="font-semibold break-words">{{ note.author }}</p>
                     <p class="text-xs text-muted-foreground">
-                      Autor (ID) {{ note.authorId }} · Registro (UTC)
-                      {{ note.registeredAt.toISOString() }}
+                      {{
+                        t("notes.byline", {
+                          authorId: note.authorId,
+                          date: note.registeredAt.toISOString()
+                        })
+                      }}
                     </p>
                   </div>
                   @if (canEdit(note)) {
@@ -80,10 +81,10 @@
                       type="button"
                       variant="outline"
                       size="sm"
-                      [attr.aria-label]="'Editar nota ' + note.id"
+                      [attr.aria-label]="t('notes.editLabel', { id: note.id })"
                       (click)="edit(note)"
                     >
-                      Editar nota
+                      {{ t("notes.edit") }}
                     </button>
                   }
                 </div>
@@ -100,23 +101,23 @@
                     [appBadgeTone]="note.editedAt ? 'si' : 'no'"
                     badgeToneKind="active-state"
                   >
-                    {{ note.editedAt ? "Editada" : "Sin editar" }}
+                    {{ t(note.editedAt ? "notes.edited" : "notes.notEdited") }}
                   </span>
                   @if (note.editedAt) {
-                    <span>Edición (UTC): {{ note.editedAt.toISOString() }}</span>
+                    <span>{{ t("notes.editedAt", { date: note.editedAt.toISOString() }) }}</span>
                   }
                 </div>
               </li>
             }
           </ul>
           <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p class="text-xs text-muted-foreground tabular-nums">Notas {{ range() }}</p>
+            <p class="text-xs text-muted-foreground tabular-nums">{{ range() }}</p>
             @if (pageCount() > 1) {
               <app-table-pagination
                 [currentPage]="current.offset / current.limit + 1"
                 [pageCount]="pageCount()"
                 [disabled]="busy()"
-                label="Paginación de notas"
+                [label]="t('notes.paginationLabel')"
                 (pageSelected)="selectPage($event)"
               />
             }
@@ -125,7 +126,5 @@
       }
     }
   </div>
-  <p catalogFooter class="text-xs text-muted-foreground">
-    CRM · Las notas no se eliminan y solo su autor puede editarlas
-  </p>
+  <p catalogFooter class="text-xs text-muted-foreground">{{ t("notes.footer") }}</p>
 </app-catalog-frame>

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal } from "@angular/core"
+import { Component, computed, DestroyRef, Signal, inject, signal } from "@angular/core"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
@@ -10,16 +10,28 @@ import { HlmFieldImports } from "@spartan-ng/helm/field"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTextareaImports } from "@spartan-ng/helm/textarea"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CrmNote } from "../../../domain/entities/crm-note.entity"
 import { CommunicationsErrorCode } from "../../../domain/errors/communications.error"
 import { CrmTargetKind } from "../../../domain/params/crm-communications.params"
 import { CrmCommunicationsStore } from "../../state/crm-communications.store"
+import {
+  crmCommunicationMessage,
+  CrmCommunicationMessageKey
+} from "../../i18n/crm-communications.messages"
 
 export interface NoteEditorContext {
   kind: CrmTargetKind
   targetId: number
   targetName: string | null
   note: CrmNote | null
+  /**
+   * Locale of the panel that opened this dialog, as a signal. The dialog is created by the root
+   * `HlmDialogService`, so it never reaches the admin shell's element injector; receiving the read
+   * from the panel keeps one source of truth and stays reactive while the dialog is open.
+   */
+  locale: Signal<AppLocale>
   owner: DestroyRef
   ownerChanged$: Observable<void>
   current: () => boolean
@@ -29,25 +41,25 @@ export interface NoteEditorContext {
 /** Documented content limit for one note. */
 export const noteContentMax = 4000
 
-/** Note content is trimmed before it travels; blank or over-long input never dispatches. */
-export function noteWriteError(code: CommunicationsErrorCode): string {
+/** A refused save is a kind, never a message: the copy is resolved at render time. */
+export function noteWriteError(code: CommunicationsErrorCode): CrmCommunicationMessageKey {
   switch (code) {
     case "FORBIDDEN":
-      return "No tienes permiso para guardar esta nota. Solo su autor puede editarla."
+      return "noteEditor.writeForbidden"
     case "NOT_FOUND":
-      return "La nota ya no está disponible. Vuelve a consultar las notas."
+      return "noteEditor.writeNotFound"
     case "INVALID_INPUT":
-      return "Revisa el contenido de la nota."
+      return "noteEditor.writeInvalidInput"
     case "UNAUTHENTICATED":
-      return "La sesión no está disponible. Vuelve a iniciar sesión."
+      return "common.session"
     case "CONFLICT":
-      return "La nota entró en conflicto. Vuelve a consultar las notas antes de reintentar."
+      return "noteEditor.writeConflict"
     case "NETWORK":
-      return "No se pudo conectar. Puedes reintentar."
+      return "noteEditor.writeNetwork"
     case "UNCONFIGURED":
-      return "El servicio de comunicaciones no está disponible en este entorno."
+      return "noteEditor.writeUnconfigured"
     default:
-      return "No se pudo confirmar el guardado. Consulta las notas antes de reintentar."
+      return "noteEditor.writeUnexpected"
   }
 }
 
@@ -75,25 +87,43 @@ export class NoteEditor {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(CrmCommunicationsStore)
-  readonly error = signal("")
+  /** Documented content limit, resolved into the field label. */
+  readonly contentMax = noteContentMax
+  /** Why the last save did not apply, as a copy key; the message is resolved in the active locale. */
+  private readonly failure = signal<CrmCommunicationMessageKey | null>(null)
+  readonly error = computed(() => {
+    const failure = this.failure()
+    return failure === null ? "" : this.t(failure)
+  })
   readonly model = signal({ content: this.context.note?.content ?? "" })
+  readonly record = computed(() =>
+    this.t("noteEditor.record", {
+      kind: this.t(this.context.kind === "customer" ? "common.customer" : "common.lead"),
+      name: this.context.targetName ?? this.t("common.notRegistered"),
+      id: this.context.targetId
+    })
+  )
   readonly profile = form(this.model, path => {
     disabled(path.content, () => this.store.writing())
     validate(path.content, ({ value }) => {
       const content = value().trim()
-      if (!content) return { kind: "required", message: "Escribe el contenido de la nota." }
+      if (!content) return { kind: "required", message: this.t("noteEditor.required") }
       return content.length > noteContentMax
         ? {
             kind: "maxLength",
-            message: `Usa como máximo ${noteContentMax} caracteres.`
+            message: this.t("noteEditor.maxLength", { max: noteContentMax })
           }
         : undefined
     })
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(noteWriteError("UNAUTHENTICATED"))
+    () => this.failure.set(noteWriteError("UNAUTHENTICATED"))
   )
+  /** Copy of this dialog in the locale the opening panel hands over. */
+  t(key: CrmCommunicationMessageKey, params?: MessageParams): string {
+    return crmCommunicationMessage(this.context.locale(), key, params)
+  }
   private current(): boolean {
     return (
       !this.context.owner.destroyed &&
@@ -104,10 +134,10 @@ export class NoteEditor {
   }
   save(): Promise<boolean> {
     if (!this.current() || this.profile().submitting() || this.store.writing()) {
-      this.error.set("Espera a que termine la operación en curso.")
+      this.failure.set("common.pending")
       return Promise.resolve(false)
     }
-    this.error.set("")
+    this.failure.set(null)
     return submit(this.profile, async () => {
       const content = this.model().content.trim()
       const target = { kind: this.context.kind, id: this.context.targetId }
@@ -124,21 +154,17 @@ export class NoteEditor {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(noteWriteError(result.error.code))
+        if (!result.success) this.failure.set(noteWriteError(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el guardado. Consulta las notas antes de reintentar."
-          )
+        if (this.current()) this.failure.set(noteWriteError("UNEXPECTED"))
       }
     }).then(saved => {
       // `submit` refuses to run the action on invalid input: say so instead of staying silent.
-      if (!saved && this.current())
-        this.error.set("Revisa el contenido de la nota antes de guardar.")
+      if (!saved && this.current()) this.failure.set("noteEditor.invalid")
       return saved
     })
   }

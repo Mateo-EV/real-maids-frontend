@@ -23,10 +23,16 @@ import { TablePagination } from "@/app/shared/components/table-pagination/table-
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { Result } from "@/app/shared/utils/result"
 import { CrmNote } from "../../../domain/entities/crm-note.entity"
 import { CrmTargetKind } from "../../../domain/params/crm-communications.params"
 import { CrmCommunicationsStore } from "../../state/crm-communications.store"
+import {
+  crmCommunicationMessage,
+  CrmCommunicationMessageKey
+} from "../../i18n/crm-communications.messages"
 import { NoteEditor } from "../note-editor/note-editor"
 
 /**
@@ -60,6 +66,8 @@ export class CrmNotes implements OnInit {
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
   private readonly destroyRef = inject(DestroyRef)
+  /** Locale scope the admin shell installs; a fixture without it keeps the Spanish source. */
+  readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private read: Subscription | undefined
   private ended = false
@@ -84,8 +92,13 @@ export class CrmNotes implements OnInit {
     if (!page) return ""
     const first = page.items.length ? page.offset + 1 : 0
     const last = page.items.length ? page.offset + page.items.length : 0
-    return `${first}–${last} de ${page.total}`
+    return this.t("notes.range", { start: first, end: last, total: page.total })
   })
+
+  /** Copy of this panel in the locale the admin shell applies, with placeholders resolved. */
+  t(key: CrmCommunicationMessageKey, params?: MessageParams): string {
+    return crmCommunicationMessage(this.i18n.language(), key, params)
+  }
 
   ngOnInit(): void {
     this.owner = this.targetId()
@@ -173,14 +186,15 @@ export class CrmNotes implements OnInit {
         targetId,
         targetName: this.targetName(),
         note,
+        // The dialog is built by the root dialog service, so it never reaches this shell's element
+        // injector: it receives the locale the panel resolved, and reads it reactively.
+        locale: this.i18n.language,
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged$(),
         current,
         onSaved: () => {
           if (!current()) return
-          this.toast.success(
-            note ? "Nota actualizada correctamente." : "Nota registrada correctamente."
-          )
+          this.toast.success(this.t(note ? "notes.updatedToast" : "notes.createdToast"))
           // Root invalidation already refreshes this observed page exactly once.
         }
       },

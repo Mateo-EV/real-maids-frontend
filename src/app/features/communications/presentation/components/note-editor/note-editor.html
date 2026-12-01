@@ -1,26 +1,33 @@
+<!-- T5b/S1: application copy of this dialog, resolved in the locale the opening panel hands over.
+     The record name and the stored note author are interpolated raw. -->
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>{{ context.note ? "Editar nota" : "Nueva nota" }}</h2>
+  <h2 hlmDialogTitle>
+    {{ t(context.note ? "noteEditor.editTitle" : "noteEditor.createTitle") }}
+  </h2>
   <p hlmDialogDescription>
-    {{ context.kind === "customer" ? "Cliente" : "Prospecto" }}:
-    {{ context.targetName ?? "No registrado" }} · ID {{ context.targetId }}
+    {{ record() }}
     @if (context.note; as note) {
-      <span class="block">Nota: ID {{ note.id }} · {{ note.author }}</span>
+      <span class="block">
+        {{ t("noteEditor.noteContext", { id: note.id, author: note.author }) }}
+      </span>
     } @else {
-      <span class="block">El autor y la fecha los registra el servidor con tu sesión.</span>
+      <span class="block">{{ t("noteEditor.serverOwned") }}</span>
     }
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
   @if (error()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se guardó la nota</p>
+      <p hlmAlertTitle>{{ t("noteEditor.errorTitle") }}</p>
       <p hlmAlertDescription>{{ error() }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-3.5" [disabled]="profile().submitting()">
-    <legend hlmFieldLegend class="sr-only">Contenido de la nota</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("noteEditor.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="note-content">Contenido (obligatorio, máximo 4000)</label>
+      <label hlmFieldLabel for="note-content">{{
+        t("noteEditor.label", { max: contentMax })
+      }}</label>
       <textarea
         hlmTextarea
         id="note-content"
@@ -28,10 +35,7 @@
         [formField]="profile.content"
         aria-describedby="note-content-help note-content-errors"
       ></textarea>
-      <p hlmFieldDescription id="note-content-help">
-        Se omiten espacios al inicio y al final. Las notas no se eliminan; solo su autor puede
-        editarlas.
-      </p>
+      <p hlmFieldDescription id="note-content-help">{{ t("noteEditor.help") }}</p>
       <div id="note-content-errors">
         @if (profile.content().touched()) {
           @for (item of profile.content().errors(); track item.kind) {
@@ -50,7 +54,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("noteEditor.cancel") }}
     </button>
     <button
       hlmBtn
@@ -59,9 +63,9 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [attr.aria-label]="t('noteEditor.savingLabel')" />
       }
-      {{ profile().submitting() ? "Guardando…" : "Guardar nota" }}
+      {{ t(profile().submitting() ? "noteEditor.saving" : "noteEditor.save") }}
     </button>
   </hlm-dialog-footer>
 </form>
