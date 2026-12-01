@@ -3,6 +3,7 @@ import { TestBed } from "@angular/core/testing"
 import { provideRouter } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { describe, expect, it } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { CrmCatalogNavigation } from "./crm-catalog-navigation"
 
 @Component({ imports: [CrmCatalogNavigation], template: "<app-crm-catalog-navigation />" })
@@ -59,5 +60,39 @@ describe("CrmCatalogNavigation", () => {
     expect(nav().querySelectorAll('[aria-current="page"]')).toHaveLength(1)
     expect(nav().querySelector('[aria-current="page"]')?.textContent?.trim()).toBe("Etapas")
     expect(nav().querySelector("button, [role=tab]")).toBeNull()
+  })
+
+  // T5/S1: the destinations and their accessible label follow the session language; the
+  // hrefs, the single active page and the keyboard reachability stay untouched.
+  it("renders its destinations and accessible label in the session language", async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        ...provideLocaleScope(() => () => "en"),
+        provideRouter([
+          { path: "admin/customers", component: CatalogDestination },
+          { path: "admin/customers/leads", component: CatalogDestination },
+          { path: "admin/customers/origins", component: CatalogDestination },
+          { path: "admin/customers/stages", component: CatalogDestination }
+        ])
+      ]
+    })
+    const harness = await RouterTestingHarness.create("/admin/customers/leads")
+    const nav = () => harness.routeNativeElement!.querySelector('nav[aria-label="CRM catalogs"]')!
+    expect(nav()).not.toBeNull()
+    expect([...nav().querySelectorAll("a")].map(link => link.textContent?.trim())).toEqual([
+      "Clients",
+      "Prospects",
+      "Origins",
+      "Stages"
+    ])
+    expect(nav().querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+    expect(nav().querySelector('[aria-current="page"]')?.textContent?.trim()).toBe("Prospects")
+    expect([...nav().querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual([
+      "/admin/customers",
+      "/admin/customers/leads",
+      "/admin/customers/origins",
+      "/admin/customers/stages"
+    ])
+    expect(nav().textContent).not.toContain("Prospectos")
   })
 })

@@ -5,6 +5,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { Result } from "@/app/shared/utils/result"
@@ -26,7 +27,7 @@ type LeadStatisticsResult = Result<ProspectoEstadisticas, CustomerError>
 const customerTotals: ClienteEstadisticas = { total: 32, activos: 30, inactivos: 2 }
 const leadTotals: ProspectoEstadisticas = { total: 45, convertidos: 5, pendientes: 40 }
 
-function configure(server = false) {
+function configure(server = false, locale?: "en") {
   const customerRequests: Subject<CustomerStatisticsResult>[] = []
   const leadRequests: Subject<LeadStatisticsResult>[] = []
   const readCustomers = vi.fn(() => {
@@ -58,6 +59,7 @@ function configure(server = false) {
       { provide: GetLeadStatisticsUseCase, useValue: { execute: readLeads } },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => () => locale) : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -98,8 +100,8 @@ function cards(element: HTMLElement) {
   }
 }
 
-async function mount() {
-  const state = configure()
+async function mount(locale?: "en") {
+  const state = configure(false, locale)
   const harness = await RouterTestingHarness.create("/admin/customers")
   const element = harness.routeNativeElement as HTMLElement
   const shell = () => harness.routeDebugElement!.componentInstance as CrmShell
@@ -275,5 +277,54 @@ describe("CrmShell", () => {
       "Estadísticas sin verificar"
     )
     fixture.destroy()
+  })
+
+  // T5/S1: the frame copy and every card state follow the session language, while the numbers
+  // and the state labels the server supplies keep being printed exactly as returned.
+  it("renders the frame, cards and their feedback in the session language", async () => {
+    const s = await mount("en")
+    expect(
+      s.element.querySelector('app-crm-catalog-navigation nav[aria-label="CRM catalogs"]')
+    ).not.toBeNull()
+    const metrics = cards(s.element)
+    expect(metrics.metrics.getAttribute("aria-label")).toBe("CRM summary")
+    expect(metrics.labels).toEqual(["Clients", "Prospects", "Converted", "Pending"])
+    expect(metrics.description(0)).toBe("Loading statistics…")
+    expect(metrics.description(2)).toBe("Statistics not verified")
+    expect(s.element.textContent).not.toContain("Resumen del CRM")
+
+    await s.respondCustomers(Result.success(customerTotals))
+    await s.respondLeads(Result.success(leadTotals))
+    await s.settle()
+    expect(metrics.values()).toEqual(["32", "45", "5", "40"])
+    expect(metrics.description(0)).toBe("30 active · 2 inactive")
+    expect(metrics.description(1)).toBe("5 converted · 40 pending")
+    expect(metrics.description(2)).toBe("From the server total")
+
+    s.shell().retryCustomers()
+    await s.settle()
+    expect(s.element.textContent).toContain("Refreshing statistics…")
+    await s.respondCustomers(Result.failure(new CustomerError("NETWORK")))
+    await s.settle()
+    expect(metrics.values()[0]).toBe("32")
+    expect(s.element.textContent).toContain("These statistics may be out of date.")
+    expect(s.element.textContent).toContain("Customer statistics could not be loaded.")
+    const retry = Array.from(s.element.querySelectorAll("button")).find(
+      button => button.textContent?.trim() === "Retry customer statistics"
+    )!
+    expect(retry).toBeDefined()
+    retry.click()
+    await s.settle()
+    expect(s.readCustomers).toHaveBeenCalledTimes(3)
+    await s.respondCustomers(Result.failure(new CustomerError("NETWORK")))
+    await s.settle()
+    expect(s.element.textContent).toContain("Customer statistics could not be loaded.")
+    expect(s.element.textContent).toContain("These statistics may be out of date.")
+    expect(
+      Array.from(s.element.querySelectorAll("button")).some(
+        button => button.textContent?.trim() === "Retry customer statistics"
+      )
+    ).toBe(true)
+    expect(s.readLeads).toHaveBeenCalledOnce()
   })
 })

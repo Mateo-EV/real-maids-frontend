@@ -1,12 +1,14 @@
-import { ChangeDetectionStrategy, Component } from "@angular/core"
+import { ChangeDetectionStrategy, Component, inject } from "@angular/core"
 import { RouterLink, RouterLinkActive } from "@angular/router"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { crmCatalogMessage, CrmCatalogMessageKey } from "../../i18n/crm-catalog.messages"
 
 @Component({
   selector: "app-crm-catalog-navigation",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, RouterLinkActive],
   template: `
-    <nav class="border-b bg-card px-4 sm:px-6" aria-label="Catálogos CRM">
+    <nav class="border-b bg-card px-4 sm:px-6" [attr.aria-label]="t('navigation.label')">
       <div class="flex flex-wrap items-center gap-x-4">
         <a
           routerLink="/admin/customers"
@@ -18,13 +20,13 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
             fragment: 'ignored'
           }"
           ariaCurrentWhenActive="page"
-          >Clientes</a
+          >{{ t("navigation.customers") }}</a
         >
         <a
           routerLink="/admin/customers/leads"
           routerLinkActive="active-catalog"
           ariaCurrentWhenActive="page"
-          >Prospectos</a
+          >{{ t("navigation.leads") }}</a
         >
         <a
           routerLink="/admin/customers/origins"
@@ -36,7 +38,7 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
             fragment: 'ignored'
           }"
           ariaCurrentWhenActive="page"
-          >Orígenes</a
+          >{{ t("navigation.origins") }}</a
         >
         <a
           routerLink="/admin/customers/stages"
@@ -48,7 +50,7 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
             fragment: 'ignored'
           }"
           ariaCurrentWhenActive="page"
-          >Etapas</a
+          >{{ t("navigation.stages") }}</a
         >
       </div>
     </nav>
@@ -75,4 +77,12 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
     }
   `
 })
-export class CrmCatalogNavigation {}
+export class CrmCatalogNavigation {
+  /** Inherited from the `/admin` shell: this component never installs its own scope. */
+  private readonly i18n = inject(LocaleScope)
+
+  /** Copy of these destinations in the locale the admin shell applies. */
+  t(key: CrmCatalogMessageKey): string {
+    return crmCatalogMessage(this.i18n.language(), key)
+  }
+}

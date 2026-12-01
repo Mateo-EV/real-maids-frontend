@@ -1,14 +1,16 @@
+<!-- T5/S1: the frame and card labels are application copy resolved from the admin-scoped catalog the
+     shell inherits; the totals and the card tones the server supplies are printed literally. -->
 <app-crm-catalog-navigation />
 <div class="bg-background text-foreground">
   <!-- Mounted once by the shell: the routed consumer changes below, this block never re-mounts. -->
   <div class="mx-auto w-full px-4 pt-6 sm:px-6 lg:px-6">
     <section
       class="catalog-metrics grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      aria-label="Resumen del CRM"
+      [attr.aria-label]="t('metrics.label')"
     >
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Clientes</p>
+          <p class="kpi-label">{{ t("metrics.customers") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="navy"
             ><ng-icon name="lucideUsers" aria-hidden="true" size="24"
           /></span>
@@ -17,25 +19,26 @@
           </p>
           <p hlmCardDescription>
             @if (customerStatistics().result; as totals) {
-              {{ totals.activos }} activos · {{ totals.inactivos }} inactivos
-            } @else {
               {{
-                customerStatistics().loading
-                  ? "Cargando estadísticas…"
-                  : "Estadísticas sin verificar"
+                t("metrics.customersDetail", {
+                  activos: totals.activos,
+                  inactivos: totals.inactivos
+                })
               }}
+            } @else {
+              {{ customerStatistics().loading ? t("metrics.loading") : t("metrics.unverified") }}
             }
           </p>
           @if (customerStatistics().refreshing) {
-            <p role="status" class="text-sm">Actualizando estadísticas…</p>
+            <p role="status" class="text-sm">{{ t("metrics.refreshing") }}</p>
           }
           @if (customerStatistics().error) {
             @if (customerStatistics().result) {
-              <p role="alert" class="text-sm text-destructive">
-                Las estadísticas pueden estar desactualizadas.
-              </p>
+              <p role="alert" class="text-sm text-destructive">{{ t("metrics.stale") }}</p>
             }
-            <p role="alert" class="text-sm text-destructive">{{ customerStatisticsError }}</p>
+            <p role="alert" class="text-sm text-destructive">
+              {{ t("metrics.customersError") }}
+            </p>
             <button
               hlmBtn
               type="button"
@@ -44,14 +47,14 @@
               (click)="retryCustomers()"
               [disabled]="customerStatistics().loading || customerStatistics().refreshing"
             >
-              Reintentar estadísticas de clientes
+              {{ t("metrics.retryCustomers") }}
             </button>
           }
         </div>
       </article>
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Prospectos</p>
+          <p class="kpi-label">{{ t("metrics.leads") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="green"
             ><ng-icon name="lucideTag" aria-hidden="true" size="24"
           /></span>
@@ -60,23 +63,26 @@
           </p>
           <p hlmCardDescription>
             @if (leadStatistics().data; as totals) {
-              {{ totals.convertidos }} convertidos · {{ totals.pendientes }} pendientes
-            } @else {
               {{
-                leadStatistics().loading ? "Cargando estadísticas…" : "Estadísticas sin verificar"
+                t("metrics.leadsDetail", {
+                  convertidos: totals.convertidos,
+                  pendientes: totals.pendientes
+                })
               }}
+            } @else {
+              {{ leadStatistics().loading ? t("metrics.loading") : t("metrics.unverified") }}
             }
           </p>
           @if (leadStatistics().refreshing) {
-            <p role="status" class="text-sm">Actualizando estadísticas…</p>
+            <p role="status" class="text-sm">{{ t("metrics.refreshing") }}</p>
           }
           @if (leadStatistics().error) {
             @if (leadStatistics().data) {
-              <p role="alert" class="text-sm text-destructive">
-                Las estadísticas pueden estar desactualizadas.
-              </p>
+              <p role="alert" class="text-sm text-destructive">{{ t("metrics.stale") }}</p>
             }
-            <p role="alert" class="text-sm text-destructive">{{ leadStatisticsError }}</p>
+            <p role="alert" class="text-sm text-destructive">
+              {{ t("metrics.leadsError") }}
+            </p>
             <button
               hlmBtn
               type="button"
@@ -85,14 +91,14 @@
               (click)="retryLeads()"
               [disabled]="leadStatistics().loading || leadStatistics().refreshing"
             >
-              Reintentar estadísticas de prospectos
+              {{ t("metrics.retryLeads") }}
             </button>
           }
         </div>
       </article>
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Convertidos</p>
+          <p class="kpi-label">{{ t("metrics.converted") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="amber"
             ><ng-icon name="lucideCircleCheck" aria-hidden="true" size="24"
           /></span>
@@ -100,13 +106,13 @@
             {{ leadStatistics().data?.convertidos ?? "—" }}
           </p>
           <p hlmCardDescription>
-            {{ leadStatistics().data ? "Del total del servidor" : "Estadísticas sin verificar" }}
+            {{ leadStatistics().data ? t("metrics.serverTotal") : t("metrics.unverified") }}
           </p>
         </div>
       </article>
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Pendientes</p>
+          <p class="kpi-label">{{ t("metrics.pending") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="blue"
             ><ng-icon name="lucideClock" aria-hidden="true" size="24"
           /></span>
@@ -114,7 +120,7 @@
             {{ leadStatistics().data?.pendientes ?? "—" }}
           </p>
           <p hlmCardDescription>
-            {{ leadStatistics().data ? "Del total del servidor" : "Estadísticas sin verificar" }}
+            {{ leadStatistics().data ? t("metrics.serverTotal") : t("metrics.unverified") }}
           </p>
         </div>
       </article>
