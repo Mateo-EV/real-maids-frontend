@@ -5,6 +5,7 @@ import { NgIcon } from "@ng-icons/core"
 import { provideRouter, Router } from "@angular/router"
 import { HlmSidebarService } from "@spartan-ng/helm/sidebar"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { AdminSidebar } from "./admin-sidebar"
 
 @Component({ template: "" })
@@ -107,6 +108,75 @@ describe("AdminSidebar RRHH navigation", () => {
       await fixture.whenStable()
       expect(router.url).toBe("/admin/customers")
     }
+  })
+})
+
+// T3/S1,S3: the navigation is part of the same chrome, so it cannot stay Spanish in an English shell.
+describe("AdminSidebar session locale", () => {
+  it("renders its app-owned copy in the scope locale and keeps every destination", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      }
+    )
+    TestBed.configureTestingModule({
+      imports: [AdminSidebar],
+      providers: [
+        HlmSidebarService,
+        // The shell installs the scope; here it is installed directly with a verified English one.
+        ...provideLocaleScope(() => () => "en"),
+        provideRouter([
+          { path: "admin", component: Destination },
+          { path: "admin/customers", component: Destination },
+          { path: "admin/users", component: Destination }
+        ])
+      ]
+    })
+    const fixture = TestBed.createComponent(AdminSidebar)
+    fixture.detectChanges()
+    await fixture.whenStable()
+    const element = fixture.nativeElement as HTMLElement
+    expect(element.querySelector('nav[aria-label="Admin navigation"]')).not.toBeNull()
+    const general = element.querySelector('[role="group"][aria-label="General"]')!
+    const administration = element.querySelector('[role="group"][aria-label="Administration"]')!
+    expect(general.querySelector("[hlmSidebarGroupLabel]")?.textContent?.trim()).toBe("General")
+    expect(administration.querySelector("[hlmSidebarGroupLabel]")?.textContent?.trim()).toBe(
+      "Administration"
+    )
+    expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
+      "Home",
+      "Landing",
+      "CRM",
+      "HR",
+      "Operations",
+      "Support",
+      "Reports",
+      "QuickBooks"
+    ])
+    expect(element.querySelector(".brand-subtitle")?.textContent?.trim()).toBe("Administration")
+
+    // Destinations are untouched: the translated labels still open their own routes.
+    const home = general.querySelector<HTMLAnchorElement>('a[href="/admin"]')!
+    expect(home.textContent?.trim()).toBe("Home")
+    const router = TestBed.inject(Router)
+    home.click()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(router.url).toBe("/admin")
+    expect(home.getAttribute("aria-current")).toBe("page")
+    await router.navigateByUrl("/admin/users")
+    fixture.detectChanges()
+    expect(home.hasAttribute("aria-current")).toBe(false)
+    expect(administration.querySelector('a[href="/admin/users"]')?.textContent?.trim()).toBe("IAM")
+    // Landing stays the single disabled placeholder, now without a Spanish label above it.
+    const buttons = Array.from(general.querySelectorAll<HTMLButtonElement>("button"))
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].textContent?.trim()).toBe("Landing")
+    expect(buttons[0].disabled).toBe(true)
+    expect(general.querySelectorAll("a")).toHaveLength(7)
   })
 })
 

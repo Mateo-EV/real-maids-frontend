@@ -11,6 +11,7 @@ import { provideFieldOperationsReads } from "@/app/features/field-operations/fie
 import { FIELD_OPERATIONS_ROUTES } from "@/app/features/field-operations/field-operations.routes"
 import { FieldStaffStore } from "@/app/features/field-operations/presentation/state/field-staff.store"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
+import { AuthError } from "@/app/features/auth/domain/errors/auth.error"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { UserListQuery } from "@/app/features/users/domain/models/user-list-query"
 import { Result } from "@/app/shared/utils/result"
@@ -48,7 +49,9 @@ function setup(authenticated: boolean) {
     logout: vi.fn(() => {
       session.set(null)
       sessionChanges.next(null)
-    })
+    }),
+    languageUpdating: signal(false),
+    updateLanguage: vi.fn(() => of(Result.failure(new AuthError("UNEXPECTED"))))
   }
   TestBed.configureTestingModule({
     providers: [
@@ -117,7 +120,9 @@ describe("Admin staff route integration", () => {
     const auth = {
       session,
       restoreSession: vi.fn(() => of(currentAuth.value)),
-      logout: vi.fn()
+      logout: vi.fn(),
+      languageUpdating: signal(false),
+      updateLanguage: vi.fn(() => of(Result.failure(new AuthError("UNEXPECTED"))))
     }
     TestBed.configureTestingModule({
       providers: [
@@ -778,7 +783,9 @@ describe("Admin QuickBooks route integration", () => {
     const auth = {
       session,
       restoreSession: vi.fn(() => of(currentAuth.value)),
-      logout: vi.fn()
+      logout: vi.fn(),
+      languageUpdating: signal(false),
+      updateLanguage: vi.fn(() => of(Result.failure(new AuthError("UNEXPECTED"))))
     }
     TestBed.configureTestingModule({
       providers: [

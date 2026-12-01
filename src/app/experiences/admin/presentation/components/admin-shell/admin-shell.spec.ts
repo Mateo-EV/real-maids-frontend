@@ -1,18 +1,33 @@
 import { signal } from "@angular/core"
-import { TestBed } from "@angular/core/testing"
+import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
+import { finalize, of, Subject } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
+import { AuthError } from "@/app/features/auth/domain/errors/auth.error"
 import { authGuard } from "@/app/features/auth/presentation/guards/auth.guard"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
-import { Lang } from "@/app/features/users/domain/entities/user.entity"
+import { Result } from "@/app/shared/utils/result"
 import { environment } from "@/environments/environment"
 import { environment as production } from "@/environments/environment.production"
 import { ADMIN_ROUTES } from "../../../admin.routes"
 import { AdminShell } from "./admin-shell"
 
 const identity = { name: "Actual Identity", email: "identity@example.test" }
+
+/**
+ * The members `AdminShell` requires from the store. A double that omits one hides a real
+ * dependency, so every shell test builds its store double here.
+ */
+function authDouble(session: () => unknown) {
+  return {
+    session,
+    languageUpdating: signal(false),
+    updateLanguage: vi.fn(() => of(Result.failure(new AuthError("UNEXPECTED")))),
+    logout: vi.fn()
+  }
+}
 
 describe("AdminShell", () => {
   const originalScrollIntoView = HTMLElement.prototype.scrollIntoView
@@ -42,7 +57,7 @@ describe("AdminShell", () => {
         provideRouter([]),
         {
           provide: AuthStore,
-          useValue: { session: signal(identity), logout: vi.fn() }
+          useValue: authDouble(signal(identity))
         }
       ]
     })
@@ -64,28 +79,214 @@ describe("AdminShell", () => {
     }
   }
 
-  it("uses enum-backed Spanish default and permits only visual Spanish/English changes", async () => {
-    const { fixture, shell, element } = await setup()
-    expect(shell.language()).toBe(Lang.ES)
-    expect(element.querySelector("hlm-select-value")?.textContent).toBe("Español")
-    const trigger = element.querySelector<HTMLButtonElement>("#admin-language")!
-    expect(trigger.tagName).toBe("BUTTON")
-    trigger.click()
-    fixture.detectChanges()
-    await fixture.whenStable()
-    const options = Array.from(document.querySelectorAll<HTMLElement>("hlm-select-item"))
-    expect(options.map(option => option.textContent?.trim())).toEqual(["Español", "Inglés"])
-    options[1].click()
-    fixture.detectChanges()
-    await fixture.whenStable()
-    expect(shell.language()).toBe(Lang.EN)
-    expect(element.querySelector("hlm-select-value")?.textContent).toBe("Inglés")
-    shell.setLanguage("fr")
-    expect(shell.language()).toBe(Lang.EN)
-    shell.setLanguage(Lang.ES)
-    expect(shell.language()).toBe(Lang.ES)
-    expect(TestBed.inject(AuthStore).session()).toBe(identity)
-    expect(TestBed.inject(AuthStore).logout).not.toHaveBeenCalled()
+  // T3/S1,S3: the selector is the session preference, not a local visual switch.
+  describe("session language selector", () => {
+    type Write = Subject<Result<AuthSession, AuthError>>
+
+    function languageAuth(initial: AuthSession | null) {
+      const session = signal<AuthSession | null>(initial)
+      const updating = signal(false)
+      const writes: Write[] = []
+      const updateLanguage = vi.fn(() => {
+        const write = new Subject<Result<AuthSession, AuthError>>()
+        writes.push(write)
+        updating.set(true)
+        return write.pipe(finalize(() => updating.set(false)))
+      })
+      TestBed.overrideProvider(AuthStore, {
+        useValue: { session, languageUpdating: updating, updateLanguage, logout: vi.fn() }
+      })
+      return { session, updating, updateLanguage, writes }
+    }
+
+    const trigger = (element: HTMLElement) =>
+      element.querySelector<HTMLButtonElement>("#admin-language")!
+
+    /** The text the trigger claims: it must always be the applied session language. */
+    const shownLanguage = (element: HTMLElement) =>
+      element.querySelector("hlm-select-value")?.textContent?.trim()
+
+    const groupLabel = (element: HTMLElement) =>
+      element.querySelector('label[for="admin-language"]')?.textContent?.trim()
+
+    async function openPanel(fixture: ComponentFixture<AdminShell>, element: HTMLElement) {
+      trigger(element).click()
+      fixture.detectChanges()
+      await fixture.whenStable()
+      return Array.from(document.querySelectorAll<HTMLElement>("hlm-select-item"))
+    }
+
+    const labels = (items: HTMLElement[]) => items.map(item => item.textContent?.trim())
+
+    it("reads the verified session language at entry and follows a later confirmed change", async () => {
+      const { session, updateLanguage } = languageAuth(
+        AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es")
+      )
+      const { fixture, element } = await setup()
+      expect(shownLanguage(element)).toBe("Español")
+      expect(groupLabel(element)).toBe("Idioma:")
+      expect(element.getAttribute("lang")).toBe("es")
+      expect(updateLanguage).not.toHaveBeenCalled()
+
+      session.set(AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en"))
+      fixture.detectChanges()
+      await fixture.whenStable()
+      fixture.detectChanges()
+      expect(shownLanguage(element)).toBe("English")
+      expect(groupLabel(element)).toBe("Language:")
+      expect(element.getAttribute("lang")).toBe("en")
+      expect(labels(await openPanel(fixture, element))).toEqual(["Spanish", "English"])
+
+      session.set(AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es"))
+      fixture.detectChanges()
+      await fixture.whenStable()
+      fixture.detectChanges()
+      expect(shownLanguage(element)).toBe("Español")
+      expect(updateLanguage).not.toHaveBeenCalled()
+    })
+
+    it("writes a different valid language once and switches only after the confirmed session", async () => {
+      const spanish = AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es")
+      const english = AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en")
+      const { session, updating, updateLanguage, writes } = languageAuth(spanish)
+      const { fixture, shell, element } = await setup()
+      expect(shownLanguage(element)).toBe("Español")
+      const items = await openPanel(fixture, element)
+      expect(labels(items)).toEqual(["Español", "Inglés"])
+      items[1].click()
+      fixture.detectChanges()
+      await fixture.whenStable()
+
+      // One write, carrying only the documented wire value.
+      expect(updateLanguage).toHaveBeenCalledTimes(1)
+      expect(updateLanguage).toHaveBeenCalledWith({ language: "en" })
+      // Nothing is optimistic: the control, the copy and the scope still hold the applied Spanish.
+      expect(updating()).toBe(true)
+      expect(shell.language()).toBe("es")
+      expect(shownLanguage(element)).toBe("Español")
+      expect(element.getAttribute("lang")).toBe("es")
+      expect(element.textContent).toContain("Sistema seguro y activo")
+      expect(element.textContent).not.toContain("System secure and active")
+      // The pending gate refuses a duplicate submit instead of dispatching a second write.
+      expect(trigger(element).disabled).toBe(true)
+      shell.selectLanguage("en")
+      expect(updateLanguage).toHaveBeenCalledTimes(1)
+
+      // Only the confirmed session switches this shell and its navigation.
+      session.set(english)
+      writes[0].next(Result.success(english))
+      writes[0].complete()
+      fixture.detectChanges()
+      await fixture.whenStable()
+      fixture.detectChanges()
+      expect(updating()).toBe(false)
+      expect(shell.language()).toBe("en")
+      expect(shownLanguage(element)).toBe("English")
+      expect(groupLabel(element)).toBe("Language:")
+      expect(element.getAttribute("lang")).toBe("en")
+      expect(element.textContent).toContain("System secure and active")
+      expect(element.querySelector('[role="alert"]')).toBeNull()
+      expect(trigger(element).disabled).toBe(false)
+      expect(labels(await openPanel(fixture, element))).toEqual(["Spanish", "English"])
+    })
+
+    it.each([
+      ["INVALID_RESPONSE" as const, "No se pudo actualizar el idioma"],
+      ["CANCELLED" as const, "La sesión cambió"]
+    ])(
+      "keeps the applied language on %s and states it in the rendered locale",
+      async (code, copy) => {
+        const spanish = AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es")
+        const { updateLanguage, writes } = languageAuth(spanish)
+        const { fixture, shell, element } = await setup()
+        const items = await openPanel(fixture, element)
+        items[1].click()
+        fixture.detectChanges()
+        await fixture.whenStable()
+        writes[0].next(Result.failure(new AuthError(code)))
+        writes[0].complete()
+        fixture.detectChanges()
+        await fixture.whenStable()
+        fixture.detectChanges()
+
+        // A refusal changes no language: the applied one stays and the shell keeps rendering it.
+        expect(shell.language()).toBe("es")
+        expect(shownLanguage(element)).toBe("Español")
+        expect(element.getAttribute("lang")).toBe("es")
+        expect(element.textContent).not.toContain("System secure and active")
+        const alert = element.querySelector('[role="alert"]')
+        expect(alert, "Missing the actionable failure message").not.toBeNull()
+        expect(alert!.textContent).toContain(copy)
+        // Project-owned copy only: no error code, no server data, no raw transport detail.
+        expect(alert!.textContent).not.toContain(code)
+        // No automatic retry: the message waits for an explicit new choice.
+        expect(updateLanguage).toHaveBeenCalledTimes(1)
+        expect(trigger(element).disabled).toBe(false)
+      }
+    )
+
+    it("ignores the language already applied and any undocumented value", async () => {
+      const english = AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en")
+      const { session, updateLanguage } = languageAuth(english)
+      const { shell, element } = await setup()
+      expect(shownLanguage(element)).toBe("English")
+      shell.selectLanguage("en")
+      shell.selectLanguage("fr")
+      shell.selectLanguage(null)
+      shell.selectLanguage(undefined)
+      expect(updateLanguage).not.toHaveBeenCalled()
+      expect(session()?.language).toBe("en")
+      expect(shownLanguage(element)).toBe("English")
+    })
+
+    it("states a failure in the locale still applied and clears it on the next choice", async () => {
+      const english = AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en")
+      const { updateLanguage, writes } = languageAuth(english)
+      const { fixture, shell, element } = await setup()
+      expect(element.querySelector('[role="alert"]')).toBeNull()
+      const items = await openPanel(fixture, element)
+      items[0].click()
+      fixture.detectChanges()
+      await fixture.whenStable()
+      writes[0].next(Result.failure(new AuthError("UNEXPECTED")))
+      writes[0].complete()
+      fixture.detectChanges()
+      await fixture.whenStable()
+      fixture.detectChanges()
+      expect(shell.language()).toBe("en")
+      expect(shownLanguage(element)).toBe("English")
+      const alert = element.querySelector('[role="alert"]')!
+      expect(alert.textContent).toContain("The language could not be updated")
+      expect(alert.textContent).not.toContain("No se pudo actualizar")
+
+      // A new explicit choice clears the previous message before it is answered.
+      const again = await openPanel(fixture, element)
+      again[0].click()
+      fixture.detectChanges()
+      await fixture.whenStable()
+      expect(element.querySelector('[role="alert"]')).toBeNull()
+      expect(updateLanguage).toHaveBeenCalledTimes(2)
+      expect(updateLanguage).toHaveBeenLastCalledWith({ language: "es" })
+    })
+
+    it("stops observing the write when the shell is destroyed", async () => {
+      const { session, writes } = languageAuth(
+        AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es")
+      )
+      const { fixture, shell, element } = await setup()
+      const items = await openPanel(fixture, element)
+      items[1].click()
+      fixture.detectChanges()
+      await fixture.whenStable()
+      fixture.destroy()
+      // The subscription died with the shell: a late refusal neither throws nor is published.
+      expect(() => {
+        writes[0].next(Result.failure(new AuthError("INVALID_RESPONSE")))
+        writes[0].complete()
+      }).not.toThrow()
+      expect(shell.languageError()).toBeNull()
+      expect(session()?.language).toBe("es")
+    })
   })
 
   it("shows public labels and retains session identity and logout", async () => {
@@ -106,7 +307,7 @@ describe("AdminShell", () => {
 
   it("uses email when the backend supplies no name without displaying the removed demo notice", async () => {
     TestBed.overrideProvider(AuthStore, {
-      useValue: { session: signal({ name: null, email: "fake@example.test" }), logout: vi.fn() }
+      useValue: authDouble(signal({ name: null, email: "fake@example.test" }))
     })
     const { shell, element } = await setup()
     expect(shell.sessionInitials()).toBe("F")
@@ -178,6 +379,29 @@ describe("AdminShell", () => {
     expect(shell.sidebar.openMobile()).toBe(false)
   })
 
+  it("translates the mobile overlay title with the rest of the chrome", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => mediaQuery(true))
+    )
+    const session = signal<AuthSession | null>(
+      AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en")
+    )
+    TestBed.overrideProvider(AuthStore, { useValue: authDouble(session) })
+    const { fixture, element } = await setup()
+    element.querySelector<HTMLButtonElement>("button[hlmSidebarTrigger]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    // The accessible name of the open overlay is chrome: it must not stay Spanish.
+    const title = () => document.querySelector("[hlmSheetTitle]")?.textContent?.trim()
+    expect(title()).toBe("Admin navigation")
+    // The source locale keeps the text every existing consumer already rendered.
+    session.set(AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es"))
+    fixture.detectChanges()
+    await fixture.whenStable()
+    expect(title()).toBe("Navegación administrativa")
+  })
+
   it("keeps the Spanish source chrome and annotates the shell when no language is supplied", async () => {
     const { element } = await setup()
     // The mock session has no `idioma`: an unverified language is Spanish, never English.
@@ -193,7 +417,7 @@ describe("AdminShell", () => {
     const session = signal<AuthSession | null>(
       AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en")
     )
-    TestBed.overrideProvider(AuthStore, { useValue: { session, logout: vi.fn() } })
+    TestBed.overrideProvider(AuthStore, { useValue: authDouble(session) })
     const { fixture, element } = await setup()
     const signOut = () =>
       Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find(item =>
@@ -229,23 +453,22 @@ describe("AdminShell", () => {
     expect(element.textContent).toContain("Alternar navegación")
   })
 
-  it("keeps the visual language selector from changing the rendered locale", async () => {
-    const { fixture, shell, element } = await setup()
-    // T1 deliberately leaves the selector visual-only: T3 links it to the real session preference.
-    shell.setLanguage(Lang.EN)
-    fixture.detectChanges()
+  it("keeps an unverified session on Spanish and publishes no language write", async () => {
+    const { element } = await setup()
+    // A session without `idioma` is not an English session and must not be read as one.
     expect(element.getAttribute("lang")).toBe("es")
+    expect(element.querySelector("hlm-select-value")?.textContent?.trim()).toBe("Español")
     expect(element.textContent).toContain("Sistema seguro y activo")
     expect(element.textContent).not.toContain("System secure and active")
-    shell.setLanguage(Lang.ES)
-    expect(shell.language()).toBe(Lang.ES)
+    expect(TestBed.inject(AuthStore).session()).toBe(identity)
+    expect(TestBed.inject(AuthStore).logout).not.toHaveBeenCalled()
   })
 
   it("scopes the locale on the shell, leaving the route group and the guard untouched", async () => {
     const session = signal<AuthSession | null>(
       AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "en")
     )
-    TestBed.overrideProvider(AuthStore, { useValue: { session, logout: vi.fn() } })
+    TestBed.overrideProvider(AuthStore, { useValue: authDouble(session) })
     const route = ADMIN_ROUTES[0]
     // The composed route table stays provider-free and the guard is still its only decision.
     expect(route.providers).toBeUndefined()

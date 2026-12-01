@@ -1,4 +1,4 @@
-import { Component } from "@angular/core"
+import { Component, inject } from "@angular/core"
 import { RouterLink, RouterLinkActive } from "@angular/router"
 import { NgIcon, provideIcons } from "@ng-icons/core"
 import {
@@ -14,6 +14,18 @@ import {
   lucideCalculator
 } from "@ng-icons/lucide"
 import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageKey } from "@/app/core/i18n/messages"
+
+/** One General destination. The label is a catalog key, so the navigation follows the session. */
+interface AdminModuleLink {
+  readonly key: MessageKey
+  readonly icon: string
+  /** Absent for the temporary placeholder, which stays a disabled button without a destination. */
+  readonly route?: string
+  /** The dashboard is the bare `/admin`; it must not claim every descendant of the shell. */
+  readonly exact?: boolean
+}
 
 @Component({
   selector: "app-admin-sidebar",
@@ -35,131 +47,51 @@ import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
   host: { class: "contents" },
   styleUrl: "./admin-sidebar.css",
   template: `
-    <hlm-sidebar sidebarContainerClass="group-data-[side=left]:border-r-0">
+    <hlm-sidebar
+      sidebarContainerClass="group-data-[side=left]:border-r-0"
+      [mobileTitle]="i18n.t('admin.navigation')"
+    >
       <div hlmSidebarHeader class="sidebar-brand">
         <span class="brand-mark" aria-hidden="true">RM</span>
         <div class="brand-copy">
           <p class="brand-name">The Real Maids</p>
-          <p class="brand-subtitle">Administración</p>
+          <p class="brand-subtitle">{{ i18n.t("admin.brandSubtitle") }}</p>
         </div>
       </div>
       <div hlmSidebarContent class="sidebar-content">
-        <nav aria-label="Navegación administrativa">
-          <div hlmSidebarGroup class="module-group" role="group" aria-label="General">
-            <div hlmSidebarGroupLabel class="module-label">General</div>
+        <nav [attr.aria-label]="i18n.t('admin.navigation')">
+          <div
+            hlmSidebarGroup
+            class="module-group"
+            role="group"
+            [attr.aria-label]="i18n.t('admin.groupGeneral')"
+          >
+            <div hlmSidebarGroupLabel class="module-label">
+              {{ i18n.t("admin.groupGeneral") }}
+            </div>
             <ul hlmSidebarMenu class="module-menu">
-              @for (module of placeholders; track module.label) {
+              @for (module of placeholders; track module.key) {
                 <li hlmSidebarMenuItem>
-                  @if (module.label === "Inicio") {
+                  @if (module.route) {
                     <a
                       hlmSidebarMenuButton
                       class="module-button"
-                      routerLink="/admin"
+                      [routerLink]="module.route"
                       routerLinkActive
-                      #inicio="routerLinkActive"
-                      [routerLinkActiveOptions]="{ exact: true }"
-                      [isActive]="inicio.isActive"
+                      #destination="routerLinkActive"
+                      [routerLinkActiveOptions]="{ exact: module.exact === true }"
+                      [isActive]="destination.isActive"
                       ariaCurrentWhenActive="page"
                       [closeMobileSidebarOnClick]="true"
                     >
                       <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else if (module.label === "CRM") {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      routerLink="/admin/customers"
-                      routerLinkActive
-                      #crm="routerLinkActive"
-                      [isActive]="crm.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else if (module.label === "RRHH") {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      routerLink="/admin/staff"
-                      routerLinkActive
-                      #rrhh="routerLinkActive"
-                      [isActive]="rrhh.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else if (module.label === "Operaciones") {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      routerLink="/admin/operations"
-                      routerLinkActive
-                      #operations="routerLinkActive"
-                      [isActive]="operations.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else if (module.label === "Soporte") {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      routerLink="/admin/support"
-                      routerLinkActive
-                      #support="routerLinkActive"
-                      [isActive]="support.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else if (module.label === "Reportes") {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      routerLink="/admin/reports"
-                      routerLinkActive
-                      #reports="routerLinkActive"
-                      [isActive]="reports.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else if (module.label === "QuickBooks") {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      routerLink="/admin/quickbooks"
-                      routerLinkActive
-                      #quickbooks="routerLinkActive"
-                      [isActive]="quickbooks.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
+                      <span>{{ i18n.t(module.key) }}</span>
                       <span class="active-dot" aria-hidden="true"></span>
                     </a>
                   } @else {
                     <button hlmSidebarMenuButton type="button" disabled class="module-button">
                       <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ module.label }}</span>
+                      <span>{{ i18n.t(module.key) }}</span>
                     </button>
                   }
                 </li>
@@ -170,9 +102,11 @@ import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
             hlmSidebarGroup
             class="module-group administration-group"
             role="group"
-            aria-label="Administración"
+            [attr.aria-label]="i18n.t('admin.groupAdministration')"
           >
-            <div hlmSidebarGroupLabel class="module-label">Administración</div>
+            <div hlmSidebarGroupLabel class="module-label">
+              {{ i18n.t("admin.groupAdministration") }}
+            </div>
             <ul hlmSidebarMenu class="module-menu">
               <li hlmSidebarMenuItem>
                 <a
@@ -186,7 +120,7 @@ import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
                   [closeMobileSidebarOnClick]="true"
                 >
                   <ng-icon name="lucideShieldCheck" size="18" aria-hidden="true" />
-                  <span>IAM</span>
+                  <span>{{ i18n.t("admin.navIam") }}</span>
                   <span class="active-dot" aria-hidden="true"></span>
                 </a>
               </li>
@@ -198,17 +132,19 @@ import { HlmSidebarImports } from "@spartan-ng/helm/sidebar"
   `
 })
 export class AdminSidebar {
-  readonly placeholders = [
+  /** Runtime translations of the subtree this navigation belongs to. */
+  readonly i18n = inject(LocaleScope)
+  readonly placeholders: readonly AdminModuleLink[] = [
     // P02: the dashboard is reached through its own General entry; Landing is not repurposed.
-    { label: "Inicio", icon: "lucideLayoutDashboard" },
-    { label: "Landing", icon: "lucideHouse" },
-    { label: "CRM", icon: "lucideContactRound" },
-    { label: "RRHH", icon: "lucideUsersRound" },
-    { label: "Operaciones", icon: "lucideFileText" },
-    { label: "Soporte", icon: "lucideLifeBuoy" },
-    { label: "Reportes", icon: "lucideChartColumn" },
-    { label: "QuickBooks", icon: "lucideCalculator" }
-    // { label: "Cotizaciones", icon: "lucideFileText" },
-    // { label: "Programaciones", icon: "lucideCalendarDays" }
+    { key: "admin.navHome", icon: "lucideLayoutDashboard", route: "/admin", exact: true },
+    { key: "admin.navLanding", icon: "lucideHouse" },
+    { key: "admin.navCrm", icon: "lucideContactRound", route: "/admin/customers" },
+    { key: "admin.navStaff", icon: "lucideUsersRound", route: "/admin/staff" },
+    { key: "admin.navOperations", icon: "lucideFileText", route: "/admin/operations" },
+    { key: "admin.navSupport", icon: "lucideLifeBuoy", route: "/admin/support" },
+    { key: "admin.navReports", icon: "lucideChartColumn", route: "/admin/reports" },
+    { key: "admin.navQuickbooks", icon: "lucideCalculator", route: "/admin/quickbooks" }
+    // { key: "admin.navQuotes", icon: "lucideFileText" },
+    // { key: "admin.navSchedules", icon: "lucideCalendarDays" }
   ]
 }

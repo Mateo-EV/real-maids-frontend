@@ -38,7 +38,7 @@ import { injectHlmSidebarConfig } from "./hlm-sidebar.token"
           class="bg-sidebar text-sidebar-foreground h-svh w-(--sidebar-width) p-0 [&>button]:hidden"
           [style.--sidebar-width]="sidebarWidthMobile()"
         >
-          <h2 hlmSheetTitle class="sr-only">Navegación administrativa</h2>
+          <h2 hlmSheetTitle class="sr-only">{{ mobileTitle() }}</h2>
           <p hlmSheetDescription class="sr-only">Selecciona un módulo.</p>
           <div class="flex h-full w-full flex-col">
             <ng-container *ngTemplateOutlet="contentContainer" />
@@ -68,6 +68,12 @@ export class HlmSidebar {
   protected readonly _sidebarService = inject(HlmSidebarService)
   private readonly _config = injectHlmSidebarConfig()
   public readonly sidebarWidthMobile = input<string>(this._config.sidebarWidthMobile)
+  /**
+   * Accessible name of the mobile overlay. It is the only piece of this component's own copy a
+   * consumer is expected to localize, so it stays an optional input with the existing text as its
+   * default: an unlocalized consumer renders exactly what it rendered before.
+   */
+  public readonly mobileTitle = input<string>("Navegación administrativa")
 
   public readonly side = input<"left" | "right">("left")
   public readonly variant = input<SidebarVariant>(this._sidebarService.variant())

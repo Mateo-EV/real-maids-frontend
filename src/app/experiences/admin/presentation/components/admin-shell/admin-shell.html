@@ -19,25 +19,43 @@
         <span class="status-divider" aria-hidden="true">|</span>
         <span>{{ i18n.t("admin.environment") }}: {{ environmentLabel }}</span>
       </div>
-      <div class="flex items-center gap-2">
-        <label for="admin-language" class="text-xs font-medium">Idioma:</label>
-        <hlm-select
-          [value]="language()"
-          [itemToString]="languageLabel"
-          (valueChange)="setLanguage($event)"
-        >
-          <hlm-select-trigger
-            buttonId="admin-language"
-            size="sm"
-            class="min-w-28 bg-primary text-primary-foreground border-primary-foreground/40 text-xs [&_ng-icon]:text-primary-foreground focus-visible:border-accent focus-visible:ring-accent"
+      <div
+        class="flex flex-col items-end gap-1"
+        [attr.aria-busy]="languageUpdating() ? 'true' : null"
+      >
+        <div class="flex items-center gap-2">
+          <label for="admin-language" class="text-xs font-medium">
+            {{ i18n.t("admin.language") }}:
+          </label>
+          <hlm-select
+            #languageSelect
+            [value]="language()"
+            [itemToString]="languageLabel"
+            [disabled]="languageUpdating()"
+            (valueChange)="selectLanguage($event)"
           >
-            <hlm-select-value class="text-primary-foreground" />
-          </hlm-select-trigger>
-          <hlm-select-content *hlmSelectPortal>
-            <hlm-select-item [value]="Lang.ES">Español</hlm-select-item>
-            <hlm-select-item [value]="Lang.EN">Inglés</hlm-select-item>
-          </hlm-select-content>
-        </hlm-select>
+            <hlm-select-trigger
+              buttonId="admin-language"
+              size="sm"
+              class="min-w-28 bg-primary text-primary-foreground border-primary-foreground/40 text-xs [&_ng-icon]:text-primary-foreground focus-visible:border-accent focus-visible:ring-accent"
+            >
+              <hlm-select-value class="text-primary-foreground" />
+            </hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal>
+              @for (option of languageOptions(); track option.value) {
+                <hlm-select-item [value]="option.value">{{ option.label }}</hlm-select-item>
+              }
+            </hlm-select-content>
+          </hlm-select>
+        </div>
+        @if (languageUpdating()) {
+          <span role="status" class="sr-only">{{ i18n.t("admin.languageUpdating") }}</span>
+        }
+        @if (languageError(); as failureKey) {
+          <p role="alert" class="max-w-64 text-end text-xs text-destructive">
+            {{ i18n.t(failureKey) }}
+          </p>
+        }
       </div>
     </div>
     <header class="border-b bg-card px-4 py-3 shadow-sm sm:px-6 lg:px-8">
