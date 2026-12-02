@@ -724,7 +724,7 @@ describe("LeadsPage read-only inbox", () => {
   })
 })
 
-function deletionSetup() {
+function deletionSetup(locale?: () => "es" | "en") {
   const requests: Subject<PageResult>[] = []
   const deletions: Subject<Result<void, CustomerError>>[] = []
   const list = vi.fn(() => {
@@ -755,7 +755,8 @@ function deletionSetup() {
       { provide: ListLeadOriginsUseCase, useValue: { execute: () => of(Result.success([])) } },
       { provide: ListFunnelStagesUseCase, useValue: { execute: () => of(Result.success([])) } },
       { provide: AuthStore, useValue: { session: () => session.value } },
-      { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } }
+      { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...(locale ? provideLocaleScope(() => locale) : [])
     ]
   })
   const fixture = TestBed.createComponent(LeadsPage)
@@ -1062,5 +1063,43 @@ describe("LeadsPage localized inbox copy", () => {
     const config = s.openDialog.mock.calls[0][1] as { context: { onDeleted: () => void } }
     config.context.onDeleted()
     expect(s.toast).toHaveBeenCalledExactlyOnceWith("Prospect deleted.")
+  })
+})
+
+// T5e/S1: the confirmation is attached outside the shell scope, so the inbox hands its reactive
+// language to the dialog; supplied record data stays literal.
+describe("LeadsPage localized deletion confirmation", () => {
+  it("renders the confirmation, pending copy and safe refusals in the session locale", async () => {
+    const s = deletionSetup(() => "en")
+    await s.settle()
+    await s.respond(page([row]))
+    await s.click("Delete prospect Prospecto de prueba")
+    const panel = s.dialog()!
+    expect(panel.querySelector("h2")?.textContent).toContain("Delete prospect")
+    expect(panel.textContent).toContain("Confirm the deletion of the selected prospect.")
+    expect(panel.textContent).toContain("Prospecto de prueba")
+    expect(panel.textContent).toContain("#7")
+    expect(panel.textContent).toContain("lead@example.test")
+    expect(panel.textContent).toContain("This action is irreversible")
+    expect(panel.textContent).toContain("Only unconverted prospects can be deleted")
+    expect(panel.textContent).toContain("Confirm deletion")
+    expect(panel.textContent).toContain("Cancel")
+    expect(panel.textContent).not.toMatch(/Eliminar prospecto|Confirmar eliminación|Cancelar/)
+    await s.click("Confirm deletion", panel)
+    expect(s.remove).toHaveBeenCalledExactlyOnceWith(7)
+    expect(panel.textContent).toContain("Deleting…")
+    await s.respondDeletion(Result.failure(new CustomerError("CONFLICT")))
+    expect(s.dialog()!.textContent).toContain("The server refused the deletion")
+    expect(s.dialog()!.textContent).toContain("kept unchanged")
+    expect(s.toast).not.toHaveBeenCalled()
+  })
+
+  it("keeps the Spanish copy for a Spanish session", async () => {
+    const s = deletionSetup()
+    await s.settle()
+    await s.respond(page([row]))
+    await s.click("Eliminar prospecto Prospecto de prueba")
+    expect(s.dialog()!.textContent).toContain("Confirmar eliminación")
+    expect(s.dialog()!.textContent).toContain("Esta acción es irreversible")
   })
 })

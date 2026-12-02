@@ -12,6 +12,7 @@ import { BehaviorSubject, Observable, of, Subject } from "rxjs"
 import { CheckLeadEmailParams, LeadEmailCheck } from "../../../domain/params/lead-email.params"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { Result } from "@/app/shared/utils/result"
@@ -51,7 +52,8 @@ async function setup(
   emailCheck: (
     params: CheckLeadEmailParams
   ) => Observable<Result<LeadEmailCheck, CustomerError>> = () =>
-    of(Result.success({ customerExists: false, leadExists: false }))
+    of(Result.success({ customerExists: false, leadExists: false })),
+  locale?: () => "es" | "en"
 ) {
   const writeResponse = new Subject<DetailResult>()
   const update = vi.fn(() => writeResponse),
@@ -120,6 +122,7 @@ async function setup(
             { provide: Actions.ListFunnelStagesUseCase, useValue: { execute: readStages } }
           ]
         : []),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -489,9 +492,16 @@ describe("Lead read-only detail and independent return context", () => {
 async function editSetup(
   server = false,
   record = lead(),
-  emailCheck?: (params: CheckLeadEmailParams) => Observable<Result<LeadEmailCheck, CustomerError>>
+  emailCheck?: (params: CheckLeadEmailParams) => Observable<Result<LeadEmailCheck, CustomerError>>,
+  locale?: () => "es" | "en"
 ) {
-  const s = await setup("/admin/customers/leads/7?offset=10&limit=5", server, true, emailCheck)
+  const s = await setup(
+    "/admin/customers/leads/7?offset=10&limit=5",
+    server,
+    true,
+    emailCheck,
+    locale
+  )
   const dialog = () => document.querySelector<HTMLElement>("app-lead-editor")!
   const clickDialog = async (text: string) => {
     const button = [...dialog().querySelectorAll<HTMLButtonElement>("button")].find(
@@ -909,6 +919,40 @@ describe("WP6 editing a legitimately loaded lead", () => {
     expect(s.update).not.toHaveBeenCalled()
     expect(s.readOrigins).not.toHaveBeenCalled()
     expect(s.readStages).not.toHaveBeenCalled()
+  })
+
+  // T5e/S1: the editor is attached outside this injector, so the detail page forwards its live
+  // locale through the dialog context. This page's own copy stays Spanish until its own unit.
+  it("opens the editor with the session locale while the detail copy stays untranslated", async () => {
+    const s = await editSetup(false, lead(), undefined, () => "en")
+    await s.respond(Result.success(lead()))
+    expect(s.element().textContent).toContain("Editar prospecto")
+    await s.click("Editar prospecto")
+    // The stage is a level: an earlier one is a rollback and requires the reason, in English too.
+    s.origins.next(Result.success([LeadOrigin.create(11, "Origen real", null, false)]))
+    s.stages.next(
+      Result.success([
+        FunnelStage.create(12, "Etapa real", 2, false),
+        FunnelStage.create(40, "Etapa previa", 1, false)
+      ])
+    )
+    await s.settle()
+    const editor = s.dialog()
+    expect(editor.querySelector("h2")?.textContent).toContain("Edit prospect")
+    expect(editor.textContent).toContain("Update the prospect's details.")
+    expect(editor.textContent).toContain("Reason for the stage change (optional)")
+    expect(editor.textContent).toContain(
+      "If the stage changes, this comment is recorded as a prospect follow-up."
+    )
+    expect(editor.textContent).toContain("Save prospect")
+    expect(editor.textContent).toContain("Cancel")
+    // Supplied record values stay literal in both locales.
+    expect(editor.querySelector<HTMLInputElement>("#lead-name")!.value).toBe(lead().name)
+    expect(editor.textContent).not.toContain("Guardar prospecto")
+    await s.fill("stageId", "40")
+    expect(editor.textContent).toContain("Reason for the stage change (required)")
+    expect(editor.textContent).toContain("Stepping back a stage requires the reason")
+    expect(editor.textContent).not.toContain("Motivo del cambio de etapa")
   })
 })
 

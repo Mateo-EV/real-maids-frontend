@@ -1,20 +1,19 @@
 <hlm-dialog-header class="shrink-0">
-  <h2 hlmDialogTitle>{{ target ? "Editar prospecto" : "Crear prospecto" }}</h2>
+  <h2 hlmDialogTitle>{{ t(target ? "leadDialog.title.edit" : "leadDialog.title.create") }}</h2>
   <p hlmDialogDescription>
     @if (target) {
-      {{ target.name }} · ID {{ target.id }}. Actualiza los datos del prospecto. La etapa siguiente
-      lo avanza; volver a una anterior lo retrocede y exige el motivo.
+      {{ target.name }} · ID {{ target.id }}. {{ t("leadDialog.description.edit") }}
     } @else {
-      Registra los datos del prospecto.
+      {{ t("leadDialog.description.create") }}
     }
-    Selecciona origen y etapa del catálogo.
+    {{ t("leadDialog.description.catalogHint") }}
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex min-h-0 flex-1 flex-col gap-3" [formRoot]="profile" (submit)="save()">
   <div data-lead-editor-body class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
     @if (error()) {
       <div hlmAlert variant="destructive" role="alert">
-        <p hlmAlertTitle>No se completó el guardado</p>
+        <p hlmAlertTitle>{{ t("leadDialog.error.title") }}</p>
         <p hlmAlertDescription>{{ error() }}</p>
       </div>
     }
@@ -23,11 +22,11 @@
       class="grid min-w-0 gap-3.5 sm:grid-cols-2"
       [disabled]="profile().submitting()"
     >
-      <legend hlmFieldLegend class="sr-only">Datos del prospecto</legend>
+      <legend hlmFieldLegend class="sr-only">{{ t("leadDialog.legend") }}</legend>
       @for (catalog of catalogs(); track catalog.key) {
         <div hlmField class="min-w-0 gap-1.5">
           <label hlmFieldLabel [for]="'lead-' + catalog.key"
-            >{{ catalog.label }} (obligatorio)</label
+            >{{ catalog.label }} ({{ t("leadDialog.requiredSuffix") }})</label
           >
           <hlm-native-select
             [selectId]="'lead-' + catalog.key"
@@ -35,10 +34,12 @@
             [attr.aria-describedby]="catalog.key + '-status ' + catalog.key + '-errors'"
             class="w-full"
           >
-            <option value="">Selecciona {{ catalog.label.toLowerCase() }}</option>
+            <option value="">
+              {{ t("leadDialog.select.placeholder", { label: catalog.label.toLowerCase() }) }}
+            </option>
             @if (model()[catalog.key] && !hasChoice(catalog.key, model()[catalog.key])) {
               <option [value]="model()[catalog.key]" [selected]="true">
-                {{ catalog.label }} no disponible en el catálogo actual
+                {{ t("leadDialog.select.unavailable", { label: catalog.label }) }}
               </option>
             }
             @for (option of catalog.options; track option.id) {
@@ -50,27 +51,30 @@
           <div [id]="catalog.key + '-status'">
             @if (catalog.entry.loading || catalog.entry.refreshing) {
               <p role="status">
-                {{ catalog.entry.refreshing ? "Actualizando" : "Cargando" }} {{ catalog.name }}…
+                {{
+                  t(
+                    catalog.entry.refreshing
+                      ? "leadDialog.catalog.refreshing"
+                      : "leadDialog.catalog.loading",
+                    { name: catalog.name }
+                  )
+                }}
               </p>
             }
             @if (catalog.entry.error) {
               <div hlmAlert variant="destructive" role="alert">
-                <p hlmAlertTitle>No se pudieron cargar los {{ catalog.name }}.</p>
-                <p hlmAlertDescription>
-                  Reintenta para verificar las opciones. Tu borrador se conserva.
+                <p hlmAlertTitle>
+                  {{ t("leadDialog.catalog.loadError", { name: catalog.name }) }}
                 </p>
+                <p hlmAlertDescription>{{ t("leadDialog.catalog.loadErrorHint") }}</p>
               </div>
             } @else if (catalog.entry.loaded && !catalog.options.length) {
-              <p role="status">No hay {{ catalog.name }} en el catálogo recibido.</p>
+              <p role="status">{{ t("leadDialog.catalog.empty", { name: catalog.name }) }}</p>
             }
             @if (catalog.key === "stageId" && stageUnknown()) {
               <div hlmAlert variant="destructive" role="alert">
-                <p hlmAlertTitle>La etapa actual del prospecto no está en el catálogo recibido.</p>
-                <p hlmAlertDescription>
-                  No se puede determinar el orden del embudo para el cambio de etapa. Actualiza las
-                  etapas para guardar el cambio; los demás datos se guardan conservando la etapa
-                  actual.
-                </p>
+                <p hlmAlertTitle>{{ t("leadDialog.stageUnknown.title") }}</p>
+                <p hlmAlertDescription>{{ t("leadDialog.stageUnknown.description") }}</p>
               </div>
             }
             <button
@@ -80,13 +84,19 @@
               [disabled]="catalog.entry.loading || catalog.entry.refreshing"
               (click)="loadCatalog(catalog.key, true)"
             >
-              {{ catalog.entry.error ? "Reintentar" : "Actualizar" }} {{ catalog.name }}
+              {{
+                t(catalog.entry.error ? "leadDialog.catalog.retry" : "leadDialog.catalog.refresh", {
+                  name: catalog.name
+                })
+              }}
             </button>
           </div>
           <div [id]="catalog.key + '-errors'">
             @if (profile[catalog.key]().touched()) {
               @for (error of profile[catalog.key]().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+                <hlm-field-error [validator]="error.kind">{{
+                  validationMessage(error.kind)
+                }}</hlm-field-error>
               }
             }
           </div>
@@ -94,9 +104,13 @@
       }
       @if (target) {
         <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-          <label hlmFieldLabel for="lead-motivo"
-            >Motivo del cambio de etapa ({{ stageRetrocede() ? "obligatorio" : "opcional" }})</label
-          >
+          <label hlmFieldLabel for="lead-motivo">{{
+            t("leadDialog.motivo.label", {
+              state: t(
+                stageRetrocede() ? "leadDialog.motivo.required" : "leadDialog.motivo.optional"
+              )
+            })
+          }}</label>
           <textarea
             hlmTextarea
             id="lead-motivo"
@@ -105,22 +119,23 @@
           ></textarea>
           <p hlmFieldDescription id="lead-motivo-help">
             @if (stageRetrocede()) {
-              Retroceder de etapa exige el motivo: qué error o excepción lo justifica. Queda
-              registrado como seguimiento del prospecto.
+              {{ t("leadDialog.motivo.helpRequired") }}
             } @else {
-              Si la etapa cambia, este comentario queda registrado como seguimiento del prospecto.
+              {{ t("leadDialog.motivo.helpOptional") }}
             }
           </p>
           <div id="lead-motivo-errors">
             @if (profile.motivo().touched()) {
               @for (error of profile.motivo().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+                <hlm-field-error [validator]="error.kind">{{
+                  validationMessage(error.kind)
+                }}</hlm-field-error>
               }
             }
           </div>
         </div>
       }
-      @for (field of textFields; track field.key) {
+      @for (field of textFields(); track field.key) {
         <div hlmField class="min-w-0 gap-1.5" [class.sm:col-span-2]="field.type === 'textarea'">
           <label hlmFieldLabel [for]="'lead-' + field.key">{{ field.label }}</label>
           @if (field.type === "textarea") {
@@ -144,19 +159,18 @@
             />
           }
           <p hlmFieldDescription [id]="field.key + '-help'">
-            {{ field.help }} Se omiten espacios al inicio y al final.
+            {{ field.help }} {{ t("leadDialog.field.trimHint") }}
           </p>
           @if (field.key === "email") {
             <div id="lead-email-check" class="grid gap-1.5" aria-live="polite">
               @if (visibleEmailCheck(); as check) {
                 @if (check.loading) {
                   <p class="text-muted-foreground text-xs" role="status">
-                    Comprobando coincidencias de correo…
+                    {{ t("leadDialog.email.checking") }}
                   </p>
                 } @else if (check.error) {
                   <p class="text-muted-foreground text-xs">
-                    No se pudieron comprobar las coincidencias. Puedes guardar; el servidor validará
-                    el correo.
+                    {{ t("leadDialog.email.checkError") }}
                   </p>
                   <button
                     hlmBtn
@@ -166,7 +180,7 @@
                     class="justify-self-start"
                     (click)="checkEmail()"
                   >
-                    Reintentar comprobación de correo
+                    {{ t("leadDialog.email.retry") }}
                   </button>
                 }
               }
@@ -180,7 +194,9 @@
           <div [id]="field.key + '-errors'">
             @if (profile[field.key]().touched()) {
               @for (error of profile[field.key]().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+                <hlm-field-error [validator]="error.kind">{{
+                  validationMessage(error.kind, field.max)
+                }}</hlm-field-error>
               }
             }
           </div>
@@ -196,7 +212,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("leadDialog.cancel") }}
     </button>
     <button
       hlmBtn
@@ -205,9 +221,9 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [attr.aria-label]="t('leadDialog.savingLabel')" />
       }
-      {{ profile().submitting() ? "Guardando…" : "Guardar prospecto" }}
+      {{ t(profile().submitting() ? "leadDialog.saving" : "leadDialog.save") }}
     </button>
   </hlm-dialog-footer>
 </form>

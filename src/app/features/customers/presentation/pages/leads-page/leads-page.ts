@@ -214,6 +214,8 @@ export class LeadsPage implements OnInit {
       context: {
         owner: this.destroyRef,
         current,
+        // The overlay attaches the dialog outside this page's injector; hand it the live locale.
+        language: () => this.i18n.language(),
         onSaved: () => {
           if (current()) this.toast.success(this.t("leads.created"))
         }
@@ -248,6 +250,7 @@ export class LeadsPage implements OnInit {
         lead,
         owner: this.destroyRef,
         current,
+        language: () => this.i18n.language(),
         onDeleted: () => {
           if (current()) this.toast.success(this.t("leads.deleted"))
         }

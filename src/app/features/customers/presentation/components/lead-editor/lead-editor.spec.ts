@@ -1,5 +1,5 @@
 import { DialogRef as CdkDialogRef } from "@angular/cdk/dialog"
-import { getDebugNode, PLATFORM_ID } from "@angular/core"
+import { getDebugNode, PLATFORM_ID, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter } from "@angular/router"
 import { BehaviorSubject, Observable, of, Subject } from "rxjs"
@@ -16,6 +16,7 @@ import { LeadOrigin } from "../../../domain/entities/lead-origin.entity"
 import { FunnelStage } from "../../../domain/entities/funnel-stage.entity"
 import { CustomerError } from "../../../domain/errors/customer.error"
 import { LeadsPage } from "../../pages/leads-page/leads-page"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 
 const origin = LeadOrigin.create(11, "Origen real", null, false)
 const stage = FunnelStage.create(12, "Etapa real", 9, true)
@@ -25,7 +26,8 @@ async function setup(
   emailRead: (
     params: CheckLeadEmailParams
   ) => Observable<Result<LeadEmailCheck, CustomerError>> = () =>
-    of(Result.success({ customerExists: false, leadExists: false }))
+    of(Result.success({ customerExists: false, leadExists: false })),
+  locale?: () => "es" | "en"
 ) {
   const response = new Subject<Result<Lead, CustomerError>>()
   const origins: Subject<Result<readonly LeadOrigin[], CustomerError>>[] = []
@@ -56,6 +58,7 @@ async function setup(
       { provide: Actions.ListLeadOriginsUseCase, useValue: { execute: readOrigins } },
       { provide: Actions.ListFunnelStagesUseCase, useValue: { execute: readStages } },
       { provide: Actions.CreateLeadUseCase, useValue: { execute: create } },
+      ...(locale ? provideLocaleScope(() => locale) : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -504,5 +507,98 @@ describe("WP6 lead creation through inbox", () => {
     expect(s.readOrigins).not.toHaveBeenCalled()
     expect(s.readStages).not.toHaveBeenCalled()
     expect(s.create).not.toHaveBeenCalled()
+  })
+})
+
+// T5e/S1: the editor is attached by the overlay from the root injector, so it cannot read the scope
+// the inbox inherits; the opener passes its reactive language through the dialog context.
+describe("LeadEditor localized dialog copy", () => {
+  it("renders the create copy, catalog state and form feedback in the session locale", async () => {
+    const lookup = vi.fn(() => of(Result.failure<CustomerError>(new CustomerError("NETWORK"))))
+    const s = await setup(false, lookup, () => "en")
+    await s.click("Create prospect")
+    const editor = s.dialog()
+    expect(editor.querySelector("h2")?.textContent).toContain("Create prospect")
+    expect(editor.textContent).toContain("Register the prospect's details.")
+    expect(editor.textContent).toContain("Choose the origin and stage from the catalog.")
+    expect(editor.textContent).toContain("Prospect details")
+    expect(editor.textContent).toContain("Origin (required)")
+    expect(editor.textContent).toContain("Stage (required)")
+    expect(editor.textContent).toContain("Loading origins…")
+    expect(editor.textContent).toContain("Loading stages…")
+    expect(editor.textContent).toContain("Name (required)")
+    expect(editor.textContent).toContain("Email (optional)")
+    expect(editor.textContent).toContain("Phone (optional)")
+    expect(editor.textContent).toContain("Reference address (optional)")
+    expect(editor.textContent).toContain("Observation (optional)")
+    expect(editor.textContent).toContain("Up to 120 characters.")
+    expect(editor.textContent).toContain("Leading and trailing spaces are trimmed.")
+    expect(editor.textContent).toContain("Save prospect")
+    expect(editor.textContent).toContain("Cancel")
+    expect(editor.textContent).not.toMatch(/Crear prospecto|Guardar prospecto|Cancelar/)
+    await s.catalogs()
+    // Supplied catalog names stay literal; the active/final suffixes are application copy.
+    expect(editor.querySelector('option[value="11"]')?.textContent?.trim()).toBe(
+      "Origen real · Inactive"
+    )
+    expect(editor.querySelector('option[value="12"]')?.textContent?.trim()).toBe(
+      "Etapa real · Final"
+    )
+    await s.fill("email", "ana@example.test")
+    expect(editor.textContent).toContain("Matches could not be checked")
+    expect(editor.textContent).toContain("Retry the email check")
+    await s.submit()
+    // Validation feedback is resolved while rendering, so it follows the dialog locale.
+    expect(editor.textContent).toContain("Enter the name.")
+    expect(s.create).not.toHaveBeenCalled()
+  })
+
+  it("localizes catalog failures and their retry", async () => {
+    const s = await setup(false, undefined, () => "en")
+    await s.click("Create prospect")
+    s.origins[0].next(Result.failure(new CustomerError("FORBIDDEN")))
+    s.origins[0].complete()
+    await s.settle()
+    expect(s.dialog().textContent).toContain("The origins could not be loaded.")
+    expect(s.dialog().textContent).toContain("Retry to verify the options. Your draft is kept.")
+    expect(s.dialog().textContent).toContain("Retry origins")
+    expect(s.dialog().textContent).not.toContain("No se pudieron cargar")
+  })
+
+  it("localizes a safe write refusal without printing the server message", async () => {
+    const s = await setup(false, undefined, () => "en")
+    await s.click("Create prospect")
+    await s.valid()
+    await s.submit()
+    s.response.next(Result.failure(new CustomerError("FORBIDDEN")))
+    await s.settle()
+    const alerts = [...s.dialog().querySelectorAll("[role=alert]")].map(alert =>
+      alert.textContent!.replace(/\s+/g, " ").trim()
+    )
+    const refusal = alerts.find(alert => alert.includes("The save was not completed"))
+    expect(refusal).toContain("You do not have permission to perform this operation.")
+    expect(s.dialog().textContent).not.toContain("No tienes permiso")
+    expect(s.create).toHaveBeenCalledTimes(1)
+  })
+
+  it("localizes a verified empty catalog without inventing options", async () => {
+    const s = await setup(false, undefined, () => "en")
+    await s.click("Create prospect")
+    s.stages[0].next(Result.success([]))
+    s.stages[0].complete()
+    await s.settle()
+    expect(s.dialog().textContent).toContain("There are no stages in the received catalog.")
+    expect(s.dialog().textContent).not.toContain("No hay etapas")
+  })
+
+  it("re-renders the open dialog when the confirmed session language changes", async () => {
+    const language = signal<"es" | "en">("es")
+    const s = await setup(false, undefined, () => language())
+    await s.click("Crear prospecto")
+    expect(s.dialog().textContent).toContain("Crear prospecto")
+    language.set("en")
+    await s.settle()
+    expect(s.dialog().textContent).toContain("Create prospect")
+    expect(s.dialog().textContent).not.toContain("Guardar prospecto")
   })
 })

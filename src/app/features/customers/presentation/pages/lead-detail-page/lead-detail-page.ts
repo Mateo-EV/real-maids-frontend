@@ -36,6 +36,7 @@ import {
 import { Lead } from "../../../domain/entities/lead.entity"
 import { CrmNotes } from "@/app/features/communications/presentation/components/crm-notes/crm-notes"
 import { CrmEmails } from "@/app/features/communications/presentation/components/crm-emails/crm-emails"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
 
 /**
  * Presentation labels of the closed home-size wire codes the public form captures. The label reads
@@ -84,6 +85,11 @@ export class LeadDetailPage {
   private readonly acquisition = inject(CustomerAcquisitionStore)
   private readonly dialogs = inject(HlmDialogService)
   private readonly overlays = inject(Dialog)
+  /**
+   * Inherited from the `/admin` shell. This page's own copy is not localized yet, but the editor it
+   * opens is attached outside this injector, so it forwards the live locale through the context.
+   */
+  private readonly i18n = inject(LocaleScope)
   readonly convertedCustomerId = signal<number | null>(null)
   private readonly toast = inject(HotToastService)
   private dialog: BrnDialogRef | undefined
@@ -236,6 +242,7 @@ export class LeadDetailPage {
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged.asObservable(),
         current,
+        language: () => this.i18n.language(),
         onSaved: () => {
           if (current()) this.toast.success("Prospecto actualizado correctamente.")
           // Existing root observers revalidate detail and active inboxes; do not reload twice.

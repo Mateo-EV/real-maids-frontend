@@ -15,7 +15,7 @@ import { EMPTY, firstValueFrom, Observable, takeUntil } from "rxjs"
 import { Result } from "@/app/shared/utils/result"
 import { Lead } from "../../../domain/entities/lead.entity"
 import { LeadEmailCheck } from "../../../domain/params/lead-email.params"
-import { CustomerError } from "../../../domain/errors/customer.error"
+import { CustomerError, CustomerErrorCode } from "../../../domain/errors/customer.error"
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog"
 import { HlmDialogImports } from "@spartan-ng/helm/dialog"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
@@ -26,10 +26,14 @@ import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
+import { customerDialogLifecycle } from "../customer-editor/customer-dialog-lifecycle"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
 import {
-  customerDialogLifecycle,
-  customerWriteError
-} from "../customer-editor/customer-dialog-lifecycle"
+  crmLeadDialogsLocale,
+  crmLeadDialogsMessage,
+  CrmLeadDialogsMessageKey
+} from "../../i18n/crm-lead-dialogs.messages"
 
 export interface LeadEditorContext {
   owner: DestroyRef
@@ -37,6 +41,12 @@ export interface LeadEditorContext {
   ownerChanged$?: Observable<void>
   current: () => boolean
   onSaved: () => void
+  /**
+   * Reactive language of the opening page. The overlay attaches this dialog from the root injector,
+   * so the dialog cannot read the `/admin` scope; the opener hands its own reader over and a caller
+   * that passes none keeps the authored Spanish.
+   */
+  language?: () => AppLocale | undefined
 }
 @Component({
   selector: "app-lead-editor",
@@ -65,6 +75,13 @@ export class LeadEditor implements OnInit {
   private readonly acquisition = inject(CustomerAcquisitionStore)
   private readonly emailLookup = inject(CheckLeadEmailUseCase)
   private emailSubscription?: Subscription
+  /** Locale of the opener, read on every render so a confirmed change re-renders the dialog. */
+  readonly language = computed(() => crmLeadDialogsLocale(this.context.language))
+
+  /** Copy of these dialogs in the locale the opening page applies. */
+  t(key: CrmLeadDialogsMessageKey, params?: MessageParams): string {
+    return crmLeadDialogsMessage(this.language(), key, params)
+  }
   readonly emailCheck = signal<{
     key: string
     loading: boolean
@@ -85,10 +102,10 @@ export class LeadEditor implements OnInit {
     const check = this.emailConflict()
     if (!check) return ""
     return check.customerExists && check.leadExists
-      ? "Este correo ya está registrado en un cliente y en otro prospecto."
+      ? this.t("leadDialog.email.conflictBoth")
       : check.customerExists
-        ? "Este correo ya está registrado en un cliente."
-        : "Otro prospecto ya usa este correo."
+        ? this.t("leadDialog.email.conflictCustomer")
+        : this.t("leadDialog.email.conflictLead")
   })
   readonly error = signal("")
   readonly target = this.context.lead
@@ -104,49 +121,66 @@ export class LeadEditor implements OnInit {
     // Sólo lo envía la edición cuando la etapa cambia; la creación no lo manda.
     motivo: ""
   })
-  readonly textFields = [
-    { key: "name", label: "Nombre (obligatorio)", help: "Hasta 120 caracteres.", type: "text" },
+  readonly textFields = computed(() => [
     {
-      key: "email",
-      label: "Correo electrónico (opcional)",
-      help: "Correo válido de hasta 120 caracteres.",
-      type: "email"
-    },
-    { key: "phone", label: "Teléfono (opcional)", help: "Hasta 30 caracteres.", type: "tel" },
-    {
-      key: "referenceAddress",
-      label: "Dirección de referencia (opcional)",
-      help: "Hasta 200 caracteres.",
+      key: "name" as const,
+      label: this.t("leadDialog.field.name.label"),
+      help: this.t("leadDialog.field.name.help"),
+      max: 120,
       type: "text"
     },
     {
-      key: "observation",
-      label: "Observación (opcional)",
-      help: "Texto libre. Los opcionales vacíos se guardan sin registrar.",
+      key: "email" as const,
+      label: this.t("leadDialog.field.email.label"),
+      help: this.t("leadDialog.field.email.help"),
+      max: 120,
+      type: "email"
+    },
+    {
+      key: "phone" as const,
+      label: this.t("leadDialog.field.phone.label"),
+      help: this.t("leadDialog.field.phone.help"),
+      max: 30,
+      type: "tel"
+    },
+    {
+      key: "referenceAddress" as const,
+      label: this.t("leadDialog.field.referenceAddress.label"),
+      help: this.t("leadDialog.field.referenceAddress.help"),
+      max: 200,
+      type: "text"
+    },
+    {
+      key: "observation" as const,
+      label: this.t("leadDialog.field.observation.label"),
+      help: this.t("leadDialog.field.observation.help"),
+      max: null,
       type: "textarea"
     }
-  ] as const
+  ])
   readonly catalogs = computed(() => [
     {
       key: "originId" as const,
-      name: "orígenes",
-      label: "Origen",
+      name: this.t("leadDialog.catalog.origins"),
+      label: this.t("leadDialog.catalog.origin"),
       entry: this.acquisition.origins(),
       options:
         this.acquisition.origins().data?.map(o => ({
           id: o.id,
-          label: `${o.name} · ${o.isActive ? "Activo" : "Inactivo"}`
+          label: `${o.name} · ${this.t(
+            o.isActive ? "leadDialog.originActive" : "leadDialog.originInactive"
+          )}`
         })) ?? []
     },
     {
       key: "stageId" as const,
-      name: "etapas",
-      label: "Etapa",
+      name: this.t("leadDialog.catalog.stages"),
+      label: this.t("leadDialog.catalog.stage"),
       entry: this.acquisition.stages(),
       options:
         this.acquisition.stages().data?.map(s => ({
           id: s.id,
-          label: `${s.name}${s.isFinal ? " · Final" : ""}`
+          label: `${s.name}${s.isFinal ? ` · ${this.t("leadDialog.stageFinal")}` : ""}`
         })) ?? []
     }
   ])
@@ -219,32 +253,60 @@ export class LeadEditor implements OnInit {
       catalog.options.some(o => String(o.id) === value)
     )
   }
+  /**
+   * Copy of a validation error, resolved while rendering instead of when the validator ran, so a
+   * confirmed language change with the dialog open re-renders the feedback too.
+   */
+  validationMessage(kind: string, max?: number | null): string {
+    switch (kind) {
+      case "choice":
+        return this.t("leadDialog.error.choice")
+      case "orden":
+        return this.t("leadDialog.error.order")
+      case "motivo":
+        return this.t("leadDialog.error.motivo")
+      case "required":
+        return this.t("leadDialog.error.required")
+      case "maxLength":
+        return this.t("leadDialog.error.maxLength", { max: max ?? "" })
+      case "email":
+        return this.t("leadDialog.error.email")
+      default:
+        return ""
+    }
+  }
+  /** Safe copy of a write refusal: the code picks the text, the server message is never printed. */
+  writeError(code: CustomerErrorCode): string {
+    switch (code) {
+      case "INVALID_INPUT":
+        return this.t("leadWrite.invalidInput")
+      case "FORBIDDEN":
+        return this.t("leadWrite.forbidden")
+      case "UNAUTHENTICATED":
+        return this.t("leadWrite.unauthenticated")
+      case "UNCONFIGURED":
+        return this.t("leadWrite.unconfigured")
+      case "CONFLICT":
+        return this.t("leadWrite.conflict")
+      case "LEAD_NOT_FOUND":
+      case "NOT_FOUND":
+        return this.t("leadWrite.notFound")
+      case "NETWORK":
+        return this.t("leadWrite.network")
+      default:
+        return this.t("leadWrite.generic")
+    }
+  }
   readonly profile = form(this.model, path => {
     validate(path.originId, ({ value }) =>
-      this.validChoice("originId", value())
-        ? undefined
-        : { kind: "choice", message: "Selecciona una opción verificada del catálogo disponible." }
+      this.validChoice("originId", value()) ? undefined : { kind: "choice" }
     )
     validate(path.stageId, ({ value }) => {
-      if (!this.stageAccepted(value()))
-        return {
-          kind: "choice",
-          message: "Selecciona una opción verificada del catálogo disponible."
-        }
-      return this.stageSalta()
-        ? {
-            kind: "orden",
-            message: "Avanza una etapa por vez: elige la etapa inmediatamente siguiente."
-          }
-        : undefined
+      if (!this.stageAccepted(value())) return { kind: "choice" }
+      return this.stageSalta() ? { kind: "orden" } : undefined
     })
     validate(path.motivo, ({ value }) =>
-      this.stageRetrocede() && !value().trim()
-        ? {
-            kind: "motivo",
-            message: "Indica el motivo del retroceso: qué error o excepción lo motiva."
-          }
-        : undefined
+      this.stageRetrocede() && !value().trim() ? { kind: "motivo" } : undefined
     )
     for (const [key, max] of [
       ["name", 120],
@@ -255,17 +317,17 @@ export class LeadEditor implements OnInit {
       validate(path[key], ({ value }) => {
         const text = value().trim()
         return key === "name" && !text
-          ? { kind: "required", message: "Ingresa el nombre." }
+          ? { kind: "required" }
           : text.length > max
-            ? { kind: "maxLength", message: `Usa como máximo ${max} caracteres.` }
+            ? { kind: "maxLength" }
             : key === "email" && text && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)
-              ? { kind: "email", message: "Ingresa un correo válido." }
+              ? { kind: "email" }
               : undefined
       })
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(customerWriteError("UNAUTHENTICATED"))
+    () => this.error.set(this.writeError("UNAUTHENTICATED"))
   )
   private current(): boolean {
     return (
@@ -419,23 +481,13 @@ export class LeadEditor implements OnInit {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success)
-          this.error.set(
-            result.error.code === "INVALID_INPUT"
-              ? "Revisa los datos del prospecto."
-              : result.error.code === "CONFLICT"
-                ? "Los datos entran en conflicto. Revisa el prospecto antes de reintentar."
-                : customerWriteError(result.error.code)
-          )
+        if (!result.success) this.error.set(this.writeError(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el guardado. Consulta los prospectos antes de reintentar."
-          )
+        if (this.current()) this.error.set(this.t("leadDialog.unconfirmed"))
       }
     })
   }
