@@ -7,6 +7,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { BehaviorSubject, Subscription } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -42,7 +43,12 @@ const subscriptions: Subscription[] = []
 
 async function setup(
   url = "/admin/operations/requests/17",
-  options: { server?: boolean; guest?: boolean } = {}
+  options: {
+    server?: boolean
+    guest?: boolean
+    /** Page-owned locale for the T7 cases: the `/admin` shell installs the real scope. */
+    locale?: () => "es" | "en"
+  } = {}
 ) {
   const session = new BehaviorSubject<AuthSession | null>(options.guest ? null : identity())
   const observeSession = vi.fn(() => session.asObservable())
@@ -51,7 +57,11 @@ async function setup(
     providers: [
       provideRouter([
         { path: "admin/operations/requests", component: RequestInboxDestination },
-        { path: "admin/operations/requests/:id", component: ServiceRequestDetailPage }
+        {
+          path: "admin/operations/requests/:id",
+          component: ServiceRequestDetailPage,
+          providers: options.locale ? [...provideLocaleScope(() => () => options.locale!())] : []
+        }
       ]),
       provideOperationsRequestReads(),
       provideHttpClient(),
@@ -442,5 +452,114 @@ describe("WP7 T5 S1-S4 read-only request detail consumer", () => {
     await app.navigate("/admin/operations/requests/17?page=1&size=200")
     expect(app.back().getAttribute("href")).toBe("/admin/operations/requests?page=1&size=200")
     app.http.expectNone(() => true)
+  })
+})
+
+// T7b/S1: the detail resolves its own copy from the session locale; supplied records stay literal.
+describe("ServiceRequestDetailPage localized detail copy", () => {
+  it("renders the frame, actions, field labels and description in the session locale", async () => {
+    const app = await setup("/admin/operations/requests/17", { locale: () => "en" })
+    expect(app.text()).toContain("Loading request…")
+    app.pending().flush(dto())
+    await app.settle()
+    const frame = app.element().querySelector("app-catalog-frame")!
+    expect(frame.querySelector("header h1")?.textContent).toContain("Request detail")
+    expect(frame.querySelector("header p")?.textContent).toContain(
+      "Recorded information for the service request"
+    )
+    const controls = app.element().querySelector("[catalogControls]")!
+    expect(controls.textContent).toContain("Create order")
+    expect(controls.textContent).toContain("Edit request")
+    expect(controls.textContent).toContain("Cancel request")
+    expect(controls.textContent).toContain("Back to requests")
+    expect(
+      [...app.element().querySelectorAll("dl dt")].map(field => field.textContent?.trim())
+    ).toEqual([
+      "Request (ID)",
+      "Customer",
+      "Customer (ID)",
+      "Property",
+      "Property (ID)",
+      "Service type",
+      "Service type (ID)",
+      "Requested date",
+      "Registered by",
+      "Registered (UTC)",
+      "Last update (UTC)"
+    ])
+    for (const value of [
+      "17",
+      "Cliente autorizado",
+      "8",
+      "Oficina norte",
+      "31",
+      "Limpieza profunda",
+      "4",
+      "Descripción registrada",
+      "2026-03-08",
+      "Operadora registrada",
+      "2026-03-02T04:30:00.000Z",
+      "2026-03-02T06:45:00.000Z"
+    ])
+      expect(app.text()).toContain(value)
+    // The closed status code is a supplied value, never a translated label.
+    expect(app.element().querySelector("span[hlmBadge]")?.textContent?.trim()).toBe("registrada")
+    expect(
+      app.element().querySelector("h2#service-request-description-title")?.textContent?.trim()
+    ).toBe("Description")
+    expect(app.text()).not.toContain("Detalle de solicitud")
+    app.http.expectNone(() => true)
+  })
+
+  it("localizes the invalid identifier state without dispatching reads", async () => {
+    const app = await setup("/admin/operations/requests/0", { locale: () => "en" })
+    expect(app.text()).toContain("Invalid request identifier")
+    expect(app.text()).toContain("Go back to the inbox and choose a request.")
+    expect(app.text()).not.toContain("Identificador de solicitud inválido")
+    app.http.expectNone(() => true)
+  })
+
+  it("localizes absence and malformed failures without the server message", async () => {
+    const app = await setup("/admin/operations/requests/17", { locale: () => "en" })
+    app
+      .pending()
+      .flush({ mensaje: "Private backend failure" }, { status: 404, statusText: "Not Found" })
+    await app.settle()
+    expect(app.text()).toContain("The request was not found.")
+    expect(app.text()).toContain("Retry")
+    expect(app.text()).not.toContain("Private backend failure")
+    expect(app.text()).not.toContain("No se encontró la solicitud.")
+    app.http.expectNone(() => true)
+  })
+
+  it("localizes the invalid response failure", async () => {
+    const app = await setup("/admin/operations/requests/17", { locale: () => "en" })
+    app.pending().flush({ ...dto(), cliente: null })
+    await app.settle()
+    expect(app.text()).toContain("The service response is invalid. Please retry.")
+    expect(app.text()).not.toMatch(/no es válida/i)
+    app.http.expectNone(() => true)
+  })
+
+  it("localizes the refreshing state, permission error, stale notice and retry", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000)
+    const app = await setup("/admin/operations/requests/17", { locale: () => "en" })
+    app.pending().flush({ ...dto(), descripcion: null })
+    await app.settle()
+    expect(app.text()).toContain("Not registered")
+    await app.navigate("/admin/operations/requests")
+    now.mockReturnValue(31001)
+    await app.navigate("/admin/operations/requests/17")
+    const refresh = app.pending()
+    expect(app.text()).toContain("Cliente autorizado")
+    expect(app.text()).toContain("Refreshing request…")
+    refresh.flush({ mensaje: "Private denial" }, { status: 403, statusText: "Forbidden" })
+    await app.settle()
+    expect(app.text()).toContain("You do not have permission to view this request.")
+    expect(app.text()).toContain("The data shown may be out of date.")
+    expect(app.text()).toContain("Retry")
+    expect(app.text()).not.toContain("Private denial")
+    expect(app.text()).not.toContain("No tienes permiso")
+    expect(app.text()).toContain("Cliente autorizado")
   })
 })

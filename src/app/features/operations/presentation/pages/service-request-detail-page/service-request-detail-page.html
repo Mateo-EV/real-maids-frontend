@@ -3,8 +3,8 @@
 >
   <app-catalog-frame
     titleId="service-request-detail-title"
-    title="Detalle de solicitud"
-    description="Información registrada de la solicitud de servicio"
+    [title]="t('request.title')"
+    [description]="t('request.description')"
     [busy]="!!detail()?.loading || !!detail()?.refreshing"
   >
     <div catalogControls class="flex flex-wrap gap-2">
@@ -15,10 +15,10 @@
           [disabled]="writing() || creatingOrder()"
           (click)="createOrder()"
         >
-          Crear orden
+          {{ t("request.createOrder") }}
         </button>
         <button hlmBtn type="button" [disabled]="writing()" (click)="edit()">
-          Editar solicitud
+          {{ t("request.edit") }}
         </button>
         <button
           hlmBtn
@@ -27,7 +27,7 @@
           [disabled]="writing()"
           (click)="cancelRequest()"
         >
-          Cancelar solicitud
+          {{ t("request.cancel") }}
         </button>
       }
       <a
@@ -35,27 +35,29 @@
         variant="outline"
         routerLink="/admin/operations/requests"
         [queryParams]="backContext()"
-        >Volver a solicitudes</a
+        >{{ t("request.back") }}</a
       >
       @if (createdOrderId(); as orderId) {
-        <a hlmBtn variant="outline" [routerLink]="['/admin/operations/orders', orderId]"
-          >Ver orden creada</a
-        >
+        <a hlmBtn variant="outline" [routerLink]="['/admin/operations/orders', orderId]">{{
+          t("request.viewOrder")
+        }}</a>
       }
     </div>
     @if (id() === null) {
       <div class="p-5" hlmAlert variant="destructive" role="alert">
-        <h2 hlmAlertTitle>Identificador de solicitud inválido</h2>
-        <p hlmAlertDescription>Vuelve a la bandeja y selecciona una solicitud.</p>
+        <h2 hlmAlertTitle>{{ t("request.invalidId") }}</h2>
+        <p hlmAlertDescription>{{ t("request.invalidIdDescription") }}</p>
       </div>
     } @else {
       @if (detail()?.loading) {
         <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-          <hlm-spinner />Cargando solicitud…
+          <hlm-spinner />{{ t("request.loading") }}
         </div>
       }
       @if (detail()?.refreshing) {
-        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">Actualizando solicitud…</p>
+        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">
+          {{ t("request.refreshing") }}
+        </p>
       }
       @if (detail()?.error) {
         <div class="p-5">
@@ -63,7 +65,7 @@
             <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
             <div hlmAlertDescription>
               @if (request()) {
-                <p>Los datos pueden estar desactualizados.</p>
+                <p>{{ t("common.stale") }}</p>
               }
             </div>
           </div>
@@ -75,7 +77,7 @@
             [disabled]="detail()?.loading || detail()?.refreshing"
             (click)="retry()"
           >
-            Reintentar
+            {{ t("common.retry") }}
           </button>
         </div>
       }
@@ -93,16 +95,18 @@
             @for (field of profile(); track field[0]) {
               <div class="min-w-0">
                 <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                <dd class="mt-1 text-sm break-words">
+                  {{ field[1] ?? t("common.notRegistered") }}
+                </dd>
               </div>
             }
           </dl>
           <section aria-labelledby="service-request-description-title" class="min-w-0">
             <h2 id="service-request-description-title" class="text-sm font-semibold">
-              Descripción
+              {{ t("request.descriptionTitle") }}
             </h2>
             <p class="mt-2 max-w-prose text-sm leading-relaxed break-words whitespace-pre-wrap">
-              {{ selected.description ?? "No registrado" }}
+              {{ selected.description ?? t("common.notRegistered") }}
             </p>
           </section>
         </div>

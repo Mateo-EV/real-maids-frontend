@@ -19,6 +19,8 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { BrnDialogRef, BrnDialogService } from "@spartan-ng/brain/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import {
   ServiceRequestEditor,
   ServiceRequestEditorContext
@@ -33,11 +35,35 @@ import {
   serviceRequestRouteId
 } from "../../navigation/service-request-page-context"
 import { ServiceRequestsStore } from "../../state/service-requests.store"
+import { OperationsError } from "../../../domain/errors/operations.error"
 import { ServiceOrdersStore } from "../../state/service-orders.store"
 import {
   ServiceOrderCreateContext,
   ServiceOrderCreateDialog
 } from "../../components/service-order-create-dialog/service-order-create-dialog"
+import {
+  OperationsRequestMessageKey,
+  operationsRequestMessage
+} from "../../i18n/operations-requests.messages"
+
+/** The detail read failures this page renders, as copy keys; the store's message is never printed. */
+function detailErrorKey(code: OperationsError["code"] | undefined): OperationsRequestMessageKey {
+  switch (code) {
+    case "NOT_FOUND":
+      return "request.notFound"
+    case "FORBIDDEN":
+      return "request.readForbidden"
+    case "INVALID_RESPONSE":
+      return "request.invalidResponse"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "UNCONFIGURED":
+    case "UNAVAILABLE":
+      return "request.unavailableService"
+    default:
+      return "request.readError"
+  }
+}
 
 @Component({
   // This page owns navigation dismissal. Keep CDK history disposal from
@@ -77,6 +103,8 @@ export class ServiceRequestDetailPage {
   private readonly router = inject(Router)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   private readonly ownerChanged = new Subject<void>()
   private revision = 0
   private departing = false
@@ -102,37 +130,21 @@ export class ServiceRequestDetailPage {
     const request = this.request()
     return request
       ? [
-          ["Solicitud (ID)", request.id],
-          ["Cliente", request.customerName],
-          ["Cliente (ID)", request.customerId],
-          ["Propiedad", request.propertyName],
-          ["Propiedad (ID)", request.propertyId],
-          ["Tipo de servicio", request.serviceTypeName],
-          ["Tipo de servicio (ID)", request.serviceTypeId],
-          ["Fecha deseada", request.desiredDate],
-          ["Registrado por", request.registeredByName],
-          ["Registro (UTC)", request.registeredAt.toISOString()],
-          ["Última actualización (UTC)", request.updatedAt?.toISOString() ?? null]
+          [this.t("request.fieldRequestId"), request.id],
+          [this.t("request.fieldCustomer"), request.customerName],
+          [this.t("request.fieldCustomerId"), request.customerId],
+          [this.t("request.fieldProperty"), request.propertyName],
+          [this.t("request.fieldPropertyId"), request.propertyId],
+          [this.t("request.fieldServiceType"), request.serviceTypeName],
+          [this.t("request.fieldServiceTypeId"), request.serviceTypeId],
+          [this.t("request.fieldDesiredDate"), request.desiredDate],
+          [this.t("request.fieldRegisteredBy"), request.registeredByName],
+          [this.t("request.fieldRegisteredAt"), request.registeredAt.toISOString()],
+          [this.t("request.fieldUpdatedAt"), request.updatedAt?.toISOString() ?? null]
         ]
       : []
   })
-  readonly errorMessage = computed(() => {
-    switch (this.detail()?.error?.code) {
-      case "NOT_FOUND":
-        return "No se encontró la solicitud."
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar esta solicitud."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-      case "UNAVAILABLE":
-        return "El servicio de solicitudes no está disponible en este momento."
-      default:
-        return "No se pudo cargar la solicitud. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() => this.t(detailErrorKey(this.detail()?.error?.code)))
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -227,7 +239,7 @@ export class ServiceRequestDetailPage {
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
       onSaved: () => {
-        if (current()) this.toast.success("Solicitud actualizada correctamente.")
+        if (current()) this.toast.success(this.t("toast.updated"))
       }
     }
     this.dialog = this.dialogs.open(ServiceRequestEditor, {
@@ -271,7 +283,7 @@ export class ServiceRequestDetailPage {
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
       onCancelled: () => {
-        if (current()) this.toast.success("Solicitud cancelada correctamente.")
+        if (current()) this.toast.success(this.t("toast.cancelled"))
       }
     }
     this.dialog = this.dialogs.open(ServiceRequestCancelDialog, {
@@ -319,7 +331,7 @@ export class ServiceRequestDetailPage {
       current,
       onCreated: orderId => {
         if (!current()) return
-        this.toast.success("Orden creada correctamente.")
+        this.toast.success(this.t("toast.orderCreated"))
         // Toast callbacks may synchronously replace the owner/session.
         if (current()) this.createdOrderId.set(orderId)
       }
@@ -341,5 +353,10 @@ export class ServiceRequestDetailPage {
     )
       return
     this.retries.next(true)
+  }
+
+  /** Copy of this workflow in the locale the `/admin` shell applies, with placeholders resolved. */
+  t(key: OperationsRequestMessageKey, params?: MessageParams): string {
+    return operationsRequestMessage(this.i18n.language(), key, params)
   }
 }

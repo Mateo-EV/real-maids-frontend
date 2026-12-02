@@ -1,6 +1,7 @@
 import { DialogRef as CdkDialogRef } from "@angular/cdk/dialog"
 import { getDebugNode } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   caller,
@@ -187,4 +188,39 @@ describe("registered request explicit cancellation confirmation", () => {
       s.http.expectNone(() => true)
     }
   )
+})
+
+// T7b/S1: the page-owned confirmation toast follows the session locale; the later-slice dialog
+// keeps its own authored copy, which is why its controls are reached by id here.
+describe("registered request explicit cancellation localization", () => {
+  it("emits the confirmed cancellation feedback in the session locale", async () => {
+    TestBed.configureTestingModule({ providers: [...provideLocaleScope(() => () => "en")] })
+    const s = await setup()
+    s.read().flush(requestDto())
+    await s.settle()
+    const action = s.control("Cancel request")
+    expect(action, "localized cancellation action").toBeDefined()
+    action!.click()
+    await s.settle()
+    const reason = s.dialog()!.querySelector<HTMLTextAreaElement>("#request-cancel-reason")!
+    reason.value = "Motivo capturado"
+    reason.dispatchEvent(new Event("input", { bubbles: true }))
+    reason.dispatchEvent(new Event("blur"))
+    await s.settle()
+    s.dialog()!
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    await s.settle()
+    const request = s.post()
+    expect(request.cancelled).toBe(false)
+    request.flush({ ...requestDto(), estado: "cancelada" })
+    await s.settle()
+    expect(s.dialog()).toBeNull()
+    expect(s.success).toHaveBeenCalledExactlyOnceWith("Request cancelled")
+    expect(s.history.invalidateCustomer).toHaveBeenCalledExactlyOnceWith(8)
+    s.read().flush({ ...requestDto(), estado: "cancelada" })
+    await s.settle()
+    expect(s.control("Cancel request")).toBeUndefined()
+    s.http.expectNone(() => true)
+  })
 })
