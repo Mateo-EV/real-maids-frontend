@@ -7,6 +7,8 @@ import { HlmBadgeImports } from "@spartan-ng/helm/badge"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import {
   GetOrderEvidenceImageUseCase,
   ListOrderEvidenceUseCase
@@ -15,16 +17,22 @@ import {
   OrderEvidenceKind,
   OrderEvidenceSummary
 } from "../../../domain/entities/order-evidence.entity"
-import { OperationsErrorCode } from "../../../domain/errors/operations.error"
+import {
+  operationsOrderEvidenceMessage,
+  OperationsOrderEvidenceMessageKey,
+  orderEvidenceImageErrorKey,
+  orderEvidenceListErrorKey
+} from "../../i18n/operations-order-evidence.messages"
 import { createEvidencePreview, releaseEvidencePreview } from "./order-evidence-preview"
 
 type ImageStatus = "idle" | "loading" | "ready" | "error"
 interface ImageState {
   readonly status: ImageStatus
   readonly url: string | null
-  readonly message: string
+  /** Project copy key, resolved where it is rendered so a locale change re-renders it. */
+  readonly errorKey: OperationsOrderEvidenceMessageKey | null
 }
-const idle = (): ImageState => ({ status: "idle", url: null, message: "" })
+const idle = (): ImageState => ({ status: "idle", url: null, errorKey: null })
 const KINDS: readonly OrderEvidenceKind[] = ["INICIO", "FIN"]
 
 /**
@@ -46,6 +54,10 @@ const KINDS: readonly OrderEvidenceKind[] = ["INICIO", "FIN"]
  *
  * Lifetime: the page remounts this panel per route owner and per session generation, so destroy is the
  * owner/session/route replacement fence; `DestroyRef` also closes the in-flight reads.
+ *
+ * Copy: authored text resolves through the flow-owned `operations-order-evidence` catalog and the
+ * `LocaleScope` the admin shell installs (T7/S1). Supplied stage/uploader/UTC values stay literal, and
+ * stored failures are kept as keys so a confirmed locale change re-renders them without a new read.
  */
 @Component({
   selector: "app-order-evidence",
@@ -54,6 +66,7 @@ const KINDS: readonly OrderEvidenceKind[] = ["INICIO", "FIN"]
 })
 export class OrderEvidence {
   private readonly destroyRef = inject(DestroyRef)
+  private readonly i18n = inject(LocaleScope)
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID))
   private readonly listUseCase = inject(ListOrderEvidenceUseCase)
   private readonly imageUseCase = inject(GetOrderEvidenceImageUseCase)
@@ -64,7 +77,7 @@ export class OrderEvidence {
   readonly loading = signal(false)
   readonly verified = signal(false)
   readonly denied = signal(false)
-  readonly error = signal("")
+  readonly errorKey = signal<OperationsOrderEvidenceMessageKey | null>(null)
   readonly items = signal<readonly OrderEvidenceSummary[]>([])
   readonly images = signal<Readonly<Record<OrderEvidenceKind, ImageState>>>({
     INICIO: idle(),
@@ -72,6 +85,11 @@ export class OrderEvidence {
   })
   private generation = 0
   private readonly cancelled = new Subject<void>()
+
+  /** Authored copy of this panel in the locale of the scope this panel inherits. */
+  t(key: OperationsOrderEvidenceMessageKey, params?: MessageParams): string {
+    return operationsOrderEvidenceMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -113,7 +131,7 @@ export class OrderEvidence {
           this.items.set(result.data)
           this.verified.set(true)
           this.denied.set(false)
-          this.error.set("")
+          this.errorKey.set(null)
           return
         }
         if (result.error.code === "FORBIDDEN") {
@@ -123,12 +141,12 @@ export class OrderEvidence {
         // A latched denial is the primary fact: a later transient failure cannot turn it into
         // staleness, and only a successful authorized read clears it.
         if (this.denied()) return
-        this.error.set(this.errorCopy(result.error.code))
+        this.errorKey.set(orderEvidenceListErrorKey(result.error.code))
       })
       .catch(() => {
         if (!this.current(generation, id)) return
         this.loading.set(false)
-        if (!this.denied()) this.error.set(this.errorCopy("UNKNOWN"))
+        if (!this.denied()) this.errorKey.set(orderEvidenceListErrorKey("UNKNOWN"))
       })
   }
 
@@ -149,7 +167,7 @@ export class OrderEvidence {
   }
 
   kindLabel(kind: OrderEvidenceKind): string {
-    return kind === "INICIO" ? "Inicio (llegada)" : "Fin (trabajo terminado)"
+    return this.t(kind === "INICIO" ? "photo.start" : "photo.end")
   }
 
   /**
@@ -160,18 +178,38 @@ export class OrderEvidence {
    * classifies absence, it never rewrites the supplied value.
    */
   uploaderName(value: string | null): string {
-    return value === null || !value.trim() ? "No registrado" : value
+    return value === null || !value.trim() ? this.t("field.unregistered") : value
   }
 
+  /** Stage name used inside the authored accessible photo labels, never the badge text. */
   kindName(kind: OrderEvidenceKind): string {
-    return kind === "INICIO" ? "inicio" : "fin"
+    return this.t(kind === "INICIO" ? "photo.startName" : "photo.endName")
+  }
+
+  /** Visible action text of the explicit photo open/close. */
+  photoActionText(kind: OrderEvidenceKind): string {
+    return this.t(this.imageState(kind).status === "ready" ? "photo.hide" : "photo.show")
+  }
+
+  /** Accessible name of that same action, naming the stage that was supplied. */
+  photoActionLabel(kind: OrderEvidenceKind): string {
+    const kindName = this.kindName(kind)
+    return this.imageState(kind).status === "ready"
+      ? this.t("photo.hideLabel", { kind: kindName })
+      : this.t("photo.showLabel", { kind: kindName })
+  }
+
+  /** Resolved photo failure of one stage, or an empty string when it did not fail. */
+  photoErrorText(kind: OrderEvidenceKind): string {
+    const key = this.imageState(kind).errorKey
+    return key ? this.t(key) : ""
   }
 
   private open(kind: OrderEvidenceKind): void {
     const generation = this.generation
     const id = this.orderId()
     this.release(kind)
-    this.setImage(kind, { status: "loading", url: null, message: "" })
+    this.setImage(kind, { status: "loading", url: null, errorKey: null })
     void firstValueFrom(
       this.imageUseCase
         .execute(id, kind)
@@ -190,11 +228,11 @@ export class OrderEvidence {
             this.setImage(kind, {
               status: "error",
               url: null,
-              message: "No se pudo mostrar la foto en este navegador."
+              errorKey: "error.photoPreview"
             })
             return
           }
-          this.setImage(kind, { status: "ready", url, message: "" })
+          this.setImage(kind, { status: "ready", url, errorKey: null })
           return
         }
         if (result.error.code === "FORBIDDEN") {
@@ -204,7 +242,7 @@ export class OrderEvidence {
         this.setImage(kind, {
           status: "error",
           url: null,
-          message: this.imageErrorCopy(result.error.code)
+          errorKey: orderEvidenceImageErrorKey(result.error.code)
         })
       })
       .catch(() => {
@@ -212,7 +250,7 @@ export class OrderEvidence {
         this.setImage(kind, {
           status: "error",
           url: null,
-          message: "No se pudo abrir la foto. Reintenta."
+          errorKey: "error.photoUnexpected"
         })
       })
   }
@@ -226,7 +264,7 @@ export class OrderEvidence {
     this.releaseAll()
     this.items.set([])
     this.verified.set(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.denied.set(true)
   }
 
@@ -238,7 +276,7 @@ export class OrderEvidence {
     this.releaseAll()
     this.items.set([])
     this.verified.set(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.denied.set(false)
   }
 
@@ -258,34 +296,5 @@ export class OrderEvidence {
 
   private setImage(kind: OrderEvidenceKind, state: ImageState): void {
     this.images.update(current => ({ ...current, [kind]: state }))
-  }
-
-  private errorCopy(code: OperationsErrorCode): string {
-    switch (code) {
-      case "NOT_FOUND":
-        return "No se encontraron evidencias para esta orden."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "INVALID_RESPONSE":
-        return "La respuesta de evidencias no es válida. Reintenta la consulta."
-      case "UNCONFIGURED":
-      case "UNAVAILABLE":
-        return "No se pudieron cargar las evidencias: el servicio no está disponible en este momento."
-      default:
-        return "No se pudieron cargar las evidencias. Inténtalo de nuevo."
-    }
-  }
-
-  private imageErrorCopy(code: OperationsErrorCode): string {
-    switch (code) {
-      case "NOT_FOUND":
-        return "La foto de esta etapa ya no está disponible. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "INVALID_RESPONSE":
-        return "La foto recibida no es válida."
-      default:
-        return "No se pudo abrir la foto. Reintenta."
-    }
   }
 }
