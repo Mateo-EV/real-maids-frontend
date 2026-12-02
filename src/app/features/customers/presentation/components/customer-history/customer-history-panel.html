@@ -2,7 +2,7 @@
 <div class="mt-4 flex flex-col gap-5" [attr.aria-busy]="!!read.pendingReads">
   @if (read.pendingReads) {
     <p role="status">
-      <hlm-spinner />{{ read.loaded ? "Actualizando historial…" : "Cargando historial…" }}
+      <hlm-spinner />{{ t(read.loaded ? "history.refreshing" : "history.loading") }}
     </p>
   }
   @if (read.error) {
@@ -13,16 +13,15 @@
       [attr.data-history-unavailable]="notFound() ? '' : null"
     >
       @if (notFound()) {
-        <h3 hlmAlertTitle>El historial ya no está disponible.</h3>
+        <h3 hlmAlertTitle>{{ t("history.notFoundTitle") }}</h3>
         <p hlmAlertDescription>
-          El cliente no existe o no está disponible para esta sesión. Volver a consultarlo no
-          cambiará el resultado.
+          {{ t("history.notFoundDescription") }}
         </p>
       } @else {
-        <h3 hlmAlertTitle>No se pudo consultar el historial.</h3>
-        <p hlmAlertDescription>Puede no estar disponible para tu sesión. Reintenta la consulta.</p>
+        <h3 hlmAlertTitle>{{ t("history.errorTitle") }}</h3>
+        <p hlmAlertDescription>{{ t("history.errorDescription") }}</p>
         @if (read.loaded) {
-          <p hlmAlertDescription>Los datos pueden estar desactualizados.</p>
+          <p hlmAlertDescription>{{ t("history.stale") }}</p>
         }
       }
     </div>
@@ -34,25 +33,24 @@
         [disabled]="!!read.pendingReads"
         (click)="load(true)"
       >
-        Reintentar historial
+        {{ t("history.retry") }}
       </button>
     }
   }
   @if (read.loaded && sections(); as data) {
     <p class="text-sm text-muted-foreground">
-      Muestra reciente devuelta por el servidor, hasta 20 registros por sección. Los totales son
-      independientes; esta vista no permite recorrer el historial completo.
+      {{ t("history.intro", { limit: 20 }) }}
     </p>
     <section aria-labelledby="history-requests-title">
-      <h3 id="history-requests-title" class="font-semibold">Solicitudes de servicio</h3>
+      <h3 id="history-requests-title" class="font-semibold">{{ t("history.requestsTitle") }}</h3>
       <p class="mb-3 text-sm text-muted-foreground tabular-nums">
-        Registros {{ range(data.requests) }}
+        {{ rangeLabel(data.requests) }}
       </p>
       <ul class="grid gap-3 lg:grid-cols-2">
         @for (item of data.requests.items; track item.id) {
           <li class="min-w-0 rounded-xl border p-4 text-sm">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <h4 class="font-semibold">Solicitud #{{ item.id }}</h4>
+              <h4 class="font-semibold">{{ t("history.requestHeading", { id: item.id }) }}</h4>
               <span
                 hlmBadge
                 variant="outline"
@@ -63,15 +61,15 @@
             </div>
             <p class="mt-2 break-words">{{ item.serviceType }} · {{ item.property }}</p>
             <p class="mt-2 whitespace-pre-wrap break-words">
-              {{ item.description ?? "No registrado" }}
+              {{ item.description ?? t("common.notRegistered") }}
             </p>
             <dl class="mt-3 grid gap-2 text-muted-foreground">
               <div>
-                <dt class="inline">Fecha deseada:</dt>
-                <dd class="inline">{{ item.desiredDate ?? "No registrado" }}</dd>
+                <dt class="inline">{{ t("history.desiredDate") }}</dt>
+                <dd class="inline">{{ item.desiredDate ?? t("common.notRegistered") }}</dd>
               </div>
               <div>
-                <dt class="inline">Registro (UTC):</dt>
+                <dt class="inline">{{ t("history.registeredAt") }}</dt>
                 <dd class="inline">{{ item.registeredAt.toISOString() }}</dd>
               </div>
             </dl>
@@ -79,9 +77,9 @@
         } @empty {
           <li hlmEmpty>
             <div hlmEmptyHeader>
-              <h4 hlmEmptyTitle>No se devolvieron registros de solicitudes.</h4>
+              <h4 hlmEmptyTitle>{{ t("history.requestsEmptyTitle") }}</h4>
               <p hlmEmptyDescription>
-                El resultado no establece permisos ni ausencia de todo el historial.
+                {{ t("history.emptyDescription") }}
               </p>
             </div>
           </li>
@@ -89,9 +87,9 @@
       </ul>
     </section>
     <section aria-labelledby="history-orders-title">
-      <h3 id="history-orders-title" class="font-semibold">Órdenes de servicio</h3>
+      <h3 id="history-orders-title" class="font-semibold">{{ t("history.ordersTitle") }}</h3>
       <p class="mb-3 text-sm text-muted-foreground tabular-nums">
-        Registros {{ range(data.orders) }}
+        {{ rangeLabel(data.orders) }}
       </p>
       <ul class="grid gap-3 lg:grid-cols-2">
         @for (item of data.orders.items; track item.id) {
@@ -107,18 +105,20 @@
               >
             </div>
             <p class="mt-2 break-words">
-              {{ item.serviceType ?? "No registrado" }} · {{ item.property }}
+              {{ item.serviceType ?? t("common.notRegistered") }} · {{ item.property }}
             </p>
             <p class="mt-2 whitespace-pre-wrap break-words">
-              {{ item.observation ?? "No registrado" }}
+              {{ item.observation ?? t("common.notRegistered") }}
             </p>
             <dl class="mt-3 grid gap-2 text-muted-foreground">
               <div>
-                <dt class="inline">Importe estimado:</dt>
-                <dd class="inline tabular-nums">{{ item.estimatedAmount ?? "No registrado" }}</dd>
+                <dt class="inline">{{ t("history.estimatedAmount") }}</dt>
+                <dd class="inline tabular-nums">
+                  {{ item.estimatedAmount ?? t("common.notRegistered") }}
+                </dd>
               </div>
               <div>
-                <dt class="inline">Creación (UTC):</dt>
+                <dt class="inline">{{ t("history.createdAt") }}</dt>
                 <dd class="inline">{{ item.createdAt.toISOString() }}</dd>
               </div>
             </dl>
@@ -126,9 +126,9 @@
         } @empty {
           <li hlmEmpty>
             <div hlmEmptyHeader>
-              <h4 hlmEmptyTitle>No se devolvieron registros de órdenes.</h4>
+              <h4 hlmEmptyTitle>{{ t("history.ordersEmptyTitle") }}</h4>
               <p hlmEmptyDescription>
-                El resultado no establece permisos ni ausencia de todo el historial.
+                {{ t("history.emptyDescription") }}
               </p>
             </div>
           </li>
@@ -136,9 +136,9 @@
       </ul>
     </section>
     <section aria-labelledby="history-support-title">
-      <h3 id="history-support-title" class="font-semibold">Atención al cliente</h3>
+      <h3 id="history-support-title" class="font-semibold">{{ t("history.supportTitle") }}</h3>
       <p class="mb-3 text-sm text-muted-foreground tabular-nums">
-        Registros {{ range(data.support) }}
+        {{ rangeLabel(data.support) }}
       </p>
       <ul class="grid gap-3 lg:grid-cols-2">
         @for (item of data.support.items; track item.id) {
@@ -151,25 +151,27 @@
             <p class="mt-2 whitespace-pre-wrap break-words">{{ item.description }}</p>
             <dl class="mt-3 grid gap-2 text-muted-foreground">
               <div>
-                <dt class="inline">Orden:</dt>
-                <dd class="inline">{{ item.orderCode ?? "No registrado" }}</dd>
+                <dt class="inline">{{ t("history.order") }}</dt>
+                <dd class="inline">{{ item.orderCode ?? t("common.notRegistered") }}</dd>
               </div>
               <div>
-                <dt class="inline">Registro (UTC):</dt>
+                <dt class="inline">{{ t("history.registeredAt") }}</dt>
                 <dd class="inline">{{ item.registeredAt.toISOString() }}</dd>
               </div>
               <div>
-                <dt class="inline">Cierre (UTC):</dt>
-                <dd class="inline">{{ item.closedAt?.toISOString() ?? "No registrado" }}</dd>
+                <dt class="inline">{{ t("history.closedAt") }}</dt>
+                <dd class="inline">
+                  {{ item.closedAt?.toISOString() ?? t("common.notRegistered") }}
+                </dd>
               </div>
             </dl>
           </li>
         } @empty {
           <li hlmEmpty>
             <div hlmEmptyHeader>
-              <h4 hlmEmptyTitle>No se devolvieron registros de atención.</h4>
+              <h4 hlmEmptyTitle>{{ t("history.supportEmptyTitle") }}</h4>
               <p hlmEmptyDescription>
-                El resultado no establece permisos ni ausencia de todo el historial.
+                {{ t("history.emptyDescription") }}
               </p>
             </div>
           </li>

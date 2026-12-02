@@ -4,7 +4,10 @@ import { TestBed } from "@angular/core/testing"
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router"
 import { BehaviorSubject, Observable, Subject, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { signal } from "@angular/core"
 import { HotToastService } from "@ngxpert/hot-toast"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -55,7 +58,7 @@ const property = (id = 12, owner = 7) =>
     new Date()
   )
 type Read = Result<readonly CustomerPreference[], CustomerError>
-async function setup(server = false) {
+async function setup(server = false, locale?: () => AppLocale) {
   const response = new Subject<Result<CustomerPreference, CustomerError>>()
   const profile = new Subject<Result<Customer, CustomerError>>()
   const create = vi.fn(() => response),
@@ -106,7 +109,8 @@ async function setup(server = false) {
       { provide: ListCustomerPreferencesUseCase, useValue: { execute: read } },
       { provide: CreateCustomerPreferenceUseCase, useValue: { execute: create } },
       { provide: UpdateCustomerPreferenceUseCase, useValue: { execute: update } },
-      ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
+      ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : []),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : [])
     ]
   })
   const fixture = TestBed.createComponent(CustomerDetailPage),
@@ -564,5 +568,82 @@ describe("WP5 preferences public owner consumer", () => {
     const s = await setup(true)
     expect(s.read).not.toHaveBeenCalled()
     expect(s.get).not.toHaveBeenCalled()
+  })
+})
+
+// T5/S1: only the app-owned copy of this panel, its editor and the property scope options travel
+// through the owned catalog; supplied preference text, property labels and ids are literal.
+describe("WP5 preferences copy in the session locale", () => {
+  it("renders the panel, the scope options and its editor in English", async () => {
+    const s = await setup(false, () => "en")
+    await s.loaded()
+    const local = s.list()
+    expect(local.textContent).toContain("Preferences")
+    expect(local.textContent).toContain("Customer preferences, including inactive ones")
+    expect(local.textContent).toContain("New preference")
+    expect(local.textContent).toContain("Whole customer")
+    expect(local.textContent).toContain("Inactive")
+    expect(local.textContent).toContain("2 preferences for this customer")
+    expect(local.textContent).not.toContain("Nueva preferencia")
+    // Supplied content stays literal, including the plain-text rendering of the detail.
+    expect(local.textContent).toContain(general.detail)
+    await s.click("New preference")
+    expect(s.dialog().textContent).toContain("Preference details")
+    expect(s.dialog().textContent).toContain("Whole customer")
+    expect(s.dialog().textContent).toContain("Type (required)")
+    expect(s.dialog().textContent).toContain("Active preference")
+    expect(s.dialog().textContent).toContain("Save preference")
+    expect(s.dialog().textContent).not.toContain("Guardar preferencia")
+    // The inherited property option and its scope message are copy too: both speak English.
+    expect(s.dialog().textContent).toContain("Casa · Inactive")
+    expect(s.dialog().textContent).toContain("It includes the customer's inactive properties.")
+    expect(s.dialog().textContent).not.toContain(" · Inactiva")
+  })
+
+  it("speaks English in validation, the unverified scope and the mapped write failure", async () => {
+    const s = await setup(false, () => "en")
+    await s.loaded()
+    await s.click("New preference")
+    await s.submit()
+    expect(s.create).not.toHaveBeenCalled()
+    expect(s.dialog().textContent).toContain("Complete this field.")
+    await s.fill("type", "a".repeat(51))
+    await s.fill("detail", "Cleaning")
+    await s.submit()
+    expect(s.dialog().textContent).toContain("Use at most 50 characters.")
+    await s.fill("type", "Cleaning")
+    await s.submit()
+    expect(s.create).toHaveBeenCalledTimes(1)
+    expect(s.dialog().textContent).toContain("Saving…")
+    s.response.next(Result.failure(new CustomerError("INVALID_INPUT")))
+    await s.settle()
+    expect(s.dialog().textContent).toContain("Review the preference data and scope.")
+    expect(s.dialog().textContent).not.toContain(new CustomerError("INVALID_INPUT").message)
+    expect(s.dialog().querySelector<HTMLInputElement>("#preference-type")!.value).toBe("Cleaning")
+  })
+
+  it("keeps the unverified association visible in English instead of inventing a name", async () => {
+    const s = await setup(false, () => "en")
+    s.properties.mockReturnValue(of(Result.success([])))
+    await s.loaded()
+    await s.click("Edit preference 4")
+    expect(s.dialog().textContent).toContain("Property not verified")
+    expect(s.dialog().textContent).toContain(
+      "The association is kept unchanged. To save, choose a verified property or explicitly switch to Whole customer."
+    )
+    expect(s.dialog().textContent).not.toContain("Propiedad sin verificar")
+  })
+
+  it("re-renders panel and open dialog copy when the applied language changes", async () => {
+    const active = signal<AppLocale>("es")
+    const s = await setup(false, () => active())
+    await s.loaded()
+    await s.click("Nueva preferencia")
+    expect(s.dialog().textContent).toContain("Guardar preferencia")
+    active.set("en")
+    await s.settle()
+    expect(s.list().textContent).toContain("New preference")
+    expect(s.dialog().textContent).toContain("Save preference")
+    expect(s.dialog().textContent).not.toContain("Guardar preferencia")
   })
 })

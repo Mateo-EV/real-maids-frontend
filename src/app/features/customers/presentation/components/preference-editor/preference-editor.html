@@ -1,23 +1,27 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>{{ context.preference ? "Editar preferencia" : "Nueva preferencia" }}</h2>
+  <h2 hlmDialogTitle>
+    {{ t(context.preference ? "preferenceDialog.editTitle" : "preferenceDialog.createTitle") }}
+  </h2>
   <p hlmDialogDescription>
-    Cliente: {{ context.customerName }} · ID {{ context.customerId }}
+    {{ t("preferenceDialog.customer", { name: context.customerName, id: context.customerId }) }}
     @if (context.preference; as preference) {
-      <span class="block">Preferencia ID {{ preference.id }}</span>
+      <span class="block">{{ t("preferenceDialog.preference", { id: preference.id }) }}</span>
     }
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó el guardado</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("preferenceDialog.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(errorKey()!) }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-3.5" [disabled]="profile().submitting()">
-    <legend hlmFieldLegend class="sr-only">Datos de la preferencia</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("preferenceDialog.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="preference-propertyId">Alcance</label>
+      <label hlmFieldLabel for="preference-propertyId">{{
+        t("preferenceDialog.scopeLabel")
+      }}</label>
       <hlm-native-select
         selectId="preference-propertyId"
         [formField]="profile.propertyId"
@@ -27,10 +31,10 @@
              replacing the unverified option or vice versa), so every option mirrors the model. -->
         @if (unknownScope()) {
           <option [value]="model().propertyId" [selected]="true" disabled>
-            Propiedad sin verificar
+            {{ t("preferenceDialog.unverifiedOption") }}
           </option>
         }
-        <option value="general">Todo el cliente</option>
+        <option value="general">{{ t("preferenceDialog.allCustomer") }}</option>
         @for (property of context.choices().items; track property.id) {
           <option [value]="'' + property.id" [selected]="model().propertyId === '' + property.id">
             {{ property.optionLabel }}
@@ -40,20 +44,20 @@
       <p hlmFieldDescription id="preference-scope-help">{{ context.choices().message }}</p>
       @if (unknownScope()) {
         <p hlmFieldDescription>
-          La asociación se conserva sin modificar. Para guardar, elige una propiedad verificada o
-          cambia explícitamente a Todo el cliente.
+          {{ t("preferenceDialog.unknownHelp") }}
         </p>
       }
       <ng-container
         [ngTemplateOutlet]="errors"
         [ngTemplateOutletContext]="{
           field: profile.propertyId,
-          id: 'preference-propertyId-errors'
+          id: 'preference-propertyId-errors',
+          name: 'propertyId'
         }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="preference-type">Tipo (obligatorio)</label>
+      <label hlmFieldLabel for="preference-type">{{ t("preferenceDialog.typeLabel") }}</label>
       <input
         hlmInput
         id="preference-type"
@@ -63,11 +67,15 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.type, id: 'preference-type-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.type,
+          id: 'preference-type-errors',
+          name: 'type'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="preference-detail">Detalle (obligatorio)</label>
+      <label hlmFieldLabel for="preference-detail">{{ t("preferenceDialog.detailLabel") }}</label>
       <textarea
         hlmTextarea
         id="preference-detail"
@@ -77,16 +85,19 @@
       ></textarea>
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.detail, id: 'preference-detail-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.detail,
+          id: 'preference-detail-errors',
+          name: 'detail'
+        }"
       />
     </div>
     <div hlmField orientation="horizontal" class="items-center gap-2">
       <hlm-checkbox inputId="preference-isActive" [formField]="profile.isActive" />
-      <label hlmFieldLabel for="preference-isActive">Preferencia activa</label>
+      <label hlmFieldLabel for="preference-isActive">{{ t("preferenceDialog.activeLabel") }}</label>
     </div>
     <p hlmFieldDescription>
-      Se omiten espacios al inicio y al final. Guardar reemplaza todos estos campos, también al
-      editar.
+      {{ t("preferenceDialog.help") }}
     </p>
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
@@ -97,7 +108,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button
       hlmBtn
@@ -106,17 +117,19 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [aria-label]="t('common.savingLabel')" />
       }
-      {{ profile().submitting() ? "Guardando…" : "Guardar preferencia" }}
+      {{ profile().submitting() ? t("common.saving") : t("preferenceDialog.save") }}
     </button>
   </hlm-dialog-footer>
 </form>
-<ng-template #errors let-field="field" let-id="id">
+<ng-template #errors let-field="field" let-id="id" let-name="name">
   <div [id]="id">
     @if (field().touched()) {
       @for (error of field().errors(); track error.kind) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        <hlm-field-error [validator]="error.kind">{{
+          validationCopy(name, error.kind)
+        }}</hlm-field-error>
       }
     }
   </div>

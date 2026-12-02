@@ -1,28 +1,24 @@
 <app-catalog-frame
   titleId="customer-preferences-title"
-  title="Preferencias"
-  description="Preferencias del cliente, incluidas las inactivas"
+  [title]="t('preferences.title')"
+  [description]="t('preferences.description')"
   [busy]="!!preferences().pendingReads"
 >
   <button catalogControls hlmBtn size="sm" [disabled]="pending()" (click)="edit()">
-    Nueva preferencia
+    {{ t("preferences.create") }}
   </button>
   @if (preferences(); as read) {
     @if (read.pendingReads) {
       <p role="status" class="flex items-center gap-2 p-4">
-        <hlm-spinner />{{ read.loaded ? "Actualizando preferencias…" : "Cargando preferencias…" }}
+        <hlm-spinner />{{ t(read.loaded ? "preferences.refreshing" : "preferences.loading") }}
       </p>
     }
     @if (read.error) {
       <div class="p-4">
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>No se pudieron consultar las preferencias.</h2>
+          <h2 hlmAlertTitle>{{ t("preferences.errorTitle") }}</h2>
           <p hlmAlertDescription>
-            {{
-              read.loaded
-                ? "Los datos pueden estar desactualizados."
-                : "Verifica tu sesión y permisos o vuelve a intentarlo."
-            }}
+            {{ t(read.loaded ? "common.stale" : "common.verifySession") }}
           </p>
         </div>
         <button
@@ -32,7 +28,7 @@
           [disabled]="!!read.pendingReads"
           (click)="load(true)"
         >
-          Reintentar preferencias
+          {{ t("preferences.retry") }}
         </button>
       </div>
     }
@@ -40,23 +36,25 @@
       @if (!read.data.length) {
         <div hlmEmpty>
           <div hlmEmptyHeader>
-            <h2 hlmEmptyTitle>No hay preferencias registradas</h2>
-            <p hlmEmptyDescription>El servidor no devolvió preferencias para este cliente.</p>
+            <h2 hlmEmptyTitle>{{ t("preferences.emptyTitle") }}</h2>
+            <p hlmEmptyDescription>{{ t("preferences.emptyDescription") }}</p>
           </div>
         </div>
       } @else {
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Preferencias del cliente
+              {{
+                t("preferences.caption")
+              }}
             </caption>
             <thead hlmTHead>
               <tr hlmTr>
-                <th hlmTh scope="col">Tipo</th>
-                <th hlmTh scope="col">Alcance</th>
-                <th hlmTh scope="col">Detalle</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Acciones</th>
+                <th hlmTh scope="col">{{ t("common.type") }}</th>
+                <th hlmTh scope="col">{{ t("common.scope") }}</th>
+                <th hlmTh scope="col">{{ t("common.detail") }}</th>
+                <th hlmTh scope="col">{{ t("common.status") }}</th>
+                <th hlmTh scope="col">{{ t("common.actions") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -71,7 +69,7 @@
                   </td>
                   <td hlmTd>
                     <span hlmBadge variant="outline">{{
-                      preference.isActive ? "Activa" : "Inactiva"
+                      t(preference.isActive ? "preferences.active" : "preferences.inactive")
                     }}</span>
                   </td>
                   <td hlmTd>
@@ -85,20 +83,24 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Preferencias del cliente">
+        <ul
+          catalogMobile
+          class="flex flex-col gap-4 p-4"
+          [attr.aria-label]="t('preferences.listLabel')"
+        >
           @for (preference of read.data; track preference.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <h2 class="font-semibold break-words">{{ preference.type }}</h2>
               <span hlmBadge variant="outline">{{
-                preference.isActive ? "Activa" : "Inactiva"
+                t(preference.isActive ? "preferences.active" : "preferences.inactive")
               }}</span>
               <dl class="my-4 flex flex-col gap-2 text-sm">
                 <div>
-                  <dt class="text-muted-foreground">Alcance</dt>
+                  <dt class="text-muted-foreground">{{ t("common.scope") }}</dt>
                   <dd class="break-words">{{ propertyLabel(preference.propertyId) }}</dd>
                 </div>
                 <div>
-                  <dt class="text-muted-foreground">Detalle</dt>
+                  <dt class="text-muted-foreground">{{ t("common.detail") }}</dt>
                   <dd class="whitespace-pre-wrap break-words">{{ preference.detail }}</dd>
                 </div>
               </dl>
@@ -115,8 +117,8 @@
   <p catalogFooter class="text-xs text-muted-foreground">
     {{
       preferences().loaded
-        ? preferences().data.length + " preferencias de este cliente"
-        : "Preferencias sin verificar"
+        ? t("preferences.footer", { count: preferences().data.length })
+        : t("preferences.footerUnverified")
     }}
   </p>
 </app-catalog-frame>
@@ -125,10 +127,10 @@
     hlmBtn
     variant="outline"
     size="sm"
-    [attr.aria-label]="'Editar preferencia ' + preference.id"
+    [attr.aria-label]="t('preferences.editLabel', { id: preference.id })"
     [disabled]="pending()"
     (click)="edit(preference)"
   >
-    Editar
+    {{ t("common.edit") }}
   </button>
 </ng-template>

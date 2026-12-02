@@ -21,10 +21,16 @@ import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { Customer } from "../../../domain/entities/customer.entity"
 import { CustomerPreference } from "../../../domain/entities/customer-preference.entity"
 import { CustomerRelationsStore } from "../../state/customer-relations.store"
+import {
+  CrmCustomerRelationsMessageKey,
+  crmCustomerRelationsMessage
+} from "../../i18n/crm-customer-relations.messages"
 import { PreferenceEditor } from "../preference-editor/preference-editor"
 import { OwnerPropertyRead, preferencePropertyChoices } from "./preference-property-choices"
 
@@ -52,6 +58,8 @@ export class CustomerPreferences implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** Copy of this panel in the locale `/admin` applies; inherited from the shell's scope. */
+  readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private read: Subscription | undefined
   private ended = false
@@ -61,8 +69,9 @@ export class CustomerPreferences implements OnInit {
   })
   readonly preferences = computed(() => this.relations.selectPreferences(this.customer().id))
   readonly pending = computed(() => this.relations.pendingPreferenceWrites() > 0)
+  // Depends on the applied locale: the option labels and the scope message are app-owned copy.
   readonly choices = computed(() =>
-    preferencePropertyChoices(this.customer().id, this.propertyRead())
+    preferencePropertyChoices(this.i18n.language(), this.customer().id, this.propertyRead())
   )
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.dialog?.close())
@@ -76,6 +85,10 @@ export class CustomerPreferences implements OnInit {
   }
   private current(): boolean {
     return !this.destroyRef.destroyed && !this.ended && this.scope.check()
+  }
+  /** Resolved copy of this panel; the template reads it, so a locale change re-renders. */
+  t(key: CrmCustomerRelationsMessageKey, params?: MessageParams): string {
+    return crmCustomerRelationsMessage(this.i18n.language(), key, params)
   }
   load(force = false): void {
     if (!this.current()) return
@@ -91,9 +104,9 @@ export class CustomerPreferences implements OnInit {
   }
   propertyLabel(id: number | null): string {
     return id === null
-      ? "Todo el cliente"
+      ? this.t("preferences.allCustomer")
       : (this.choices().items.find(p => p.id === id)?.label ??
-          `Propiedad ID ${id} · Sin verificar en las opciones actuales`)
+          this.t("preferences.unverifiedProperty", { id }))
   }
   edit(preference: CustomerPreference | null = null): void {
     if (!this.current() || this.pending() || this.dialog?.open) return
@@ -116,12 +129,13 @@ export class CustomerPreferences implements OnInit {
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged$(),
         current,
+        // The dialog is attached by the root dialog service, so this panel's inherited scope is
+        // not reachable from its injector: hand the reactive language over explicitly.
+        locale: this.i18n.language,
         onSaved: () => {
           if (!current()) return
           this.toast.success(
-            preference
-              ? "Preferencia actualizada correctamente."
-              : "Preferencia creada correctamente."
+            this.t(preference ? "preferences.updatedToast" : "preferences.createdToast")
           )
           // Finite relations reads invalidate on writes but do not auto-refetch.
           if (current()) this.load(true)
