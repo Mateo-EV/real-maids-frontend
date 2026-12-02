@@ -1,6 +1,8 @@
+import { signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter } from "@angular/router"
 import { describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { TablePagination } from "./table-pagination"
 
 function setup(page = 25, count = 50) {
@@ -17,6 +19,137 @@ function setup(page = 25, count = 50) {
     element.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
   return { fixture, element, emitted, button }
 }
+
+/**
+ * T9/S1 — the shared pagination chrome follows the locale scope of the private experience it is
+ * rendered in, and keeps the authored Spanish copy when no verified session scope is installed
+ * (`/staff`, `/login`, the public landing and any consumer without `LocaleScope`). The caller's own
+ * `label` stays exactly as supplied: it is page copy, not chrome.
+ */
+function localized(
+  locale: () => "es" | "en",
+  options: { page?: number; count?: number; label?: string } = {}
+) {
+  TestBed.configureTestingModule({
+    imports: [TablePagination],
+    providers: [provideRouter([]), provideLocaleScope(() => locale)]
+  })
+  const fixture = TestBed.createComponent(TablePagination)
+  fixture.componentRef.setInput("currentPage", options.page ?? 25)
+  fixture.componentRef.setInput("pageCount", options.count ?? 50)
+  if (options.label !== undefined) fixture.componentRef.setInput("label", options.label)
+  fixture.detectChanges()
+  const element = fixture.nativeElement as HTMLElement
+  const emitted = vi.fn()
+  fixture.componentInstance.pageSelected.subscribe(emitted)
+  const button = (name: string) =>
+    element.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
+  const navLabel = () => element.querySelector("nav")?.getAttribute("aria-label")
+  const ellipses = () =>
+    Array.from(element.querySelectorAll("hlm-pagination-ellipsis")).map(node =>
+      node.textContent?.trim()
+    )
+  return { fixture, element, emitted, button, navLabel, ellipses }
+}
+
+describe("TablePagination in the session locale", () => {
+  it("renders the chrome in English when the private scope is English", () => {
+    const { element, button, navLabel, ellipses } = localized(() => "en")
+    expect(navLabel()).toBe("Table pagination")
+    expect(button("Previous page")?.textContent?.trim()).toBe("Previous")
+    expect(button("Next page")?.textContent?.trim()).toBe("Next")
+    expect(button("Page 25")?.getAttribute("aria-current")).toBe("page")
+    expect(
+      Array.from(element.querySelectorAll('button[aria-label^="Page "]')).map(node =>
+        node.getAttribute("aria-label")
+      )
+    ).toEqual(["Page 1", "Page 24", "Page 25", "Page 26", "Page 50"])
+    expect(ellipses()).toEqual(["More pages", "More pages"])
+    expect(element.textContent).not.toMatch(/Anterior|Siguiente|Más páginas|Paginación/)
+  })
+
+  it("keeps the authored Spanish chrome when no private scope is installed", () => {
+    TestBed.configureTestingModule({ imports: [TablePagination], providers: [provideRouter([])] })
+    const fixture = TestBed.createComponent(TablePagination)
+    fixture.componentRef.setInput("currentPage", 25)
+    fixture.componentRef.setInput("pageCount", 50)
+    fixture.detectChanges()
+    const element = fixture.nativeElement as HTMLElement
+    expect(element.querySelector("nav")?.getAttribute("aria-label")).toBe("Paginación de tabla")
+    expect(
+      element.querySelector<HTMLButtonElement>('button[aria-label="Página anterior"]')?.textContent
+    ).toContain("Anterior")
+    expect(
+      element.querySelector<HTMLButtonElement>('button[aria-label="Página siguiente"]')?.textContent
+    ).toContain("Siguiente")
+    expect(
+      element.querySelector<HTMLButtonElement>('button[aria-label="Página 25"]')
+    ).not.toBeNull()
+    for (const ellipsis of element.querySelectorAll("hlm-pagination-ellipsis")) {
+      expect(ellipsis.textContent).toContain("Más páginas")
+    }
+  })
+
+  it("re-renders the chrome when the confirmed session language changes", () => {
+    const language = signal<"es" | "en">("es")
+    const { fixture, element, button, navLabel } = localized(() => language())
+    expect(navLabel()).toBe("Paginación de tabla")
+    expect(button("Página siguiente")?.textContent?.trim()).toBe("Siguiente")
+
+    language.set("en")
+    fixture.detectChanges()
+    expect(navLabel()).toBe("Table pagination")
+    expect(button("Next page")?.textContent?.trim()).toBe("Next")
+    expect(button("Page 25")?.getAttribute("aria-current")).toBe("page")
+
+    language.set("es")
+    fixture.detectChanges()
+    expect(navLabel()).toBe("Paginación de tabla")
+    expect(button("Página anterior")?.textContent?.trim()).toBe("Anterior")
+    expect(element.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+  })
+
+  it("keeps the caller's own Spanish label in the English locale", () => {
+    expect(localized(() => "en", { label: "Paginación de usuarios" }).navLabel()).toBe(
+      "Paginación de usuarios"
+    )
+  })
+
+  it("keeps the caller's own English label in the Spanish locale", () => {
+    expect(localized(() => "es", { label: "User pagination" }).navLabel()).toBe("User pagination")
+  })
+
+  it("keeps the caller's label while only the chrome changes locale", () => {
+    const language = signal<"es" | "en">("es")
+    const { fixture, button, navLabel } = localized(() => language(), {
+      label: "Paginación de usuarios"
+    })
+    expect(navLabel()).toBe("Paginación de usuarios")
+    language.set("en")
+    fixture.detectChanges()
+    expect(navLabel()).toBe("Paginación de usuarios")
+    expect(button("Next page")?.textContent?.trim()).toBe("Next")
+  })
+
+  it("keeps boundaries, controls and selection emissions unchanged in English", () => {
+    const { fixture, element, button, emitted } = localized(() => "en", { page: 1, count: 1 })
+    expect(button("Previous page")?.disabled).toBe(true)
+    expect(button("Next page")?.disabled).toBe(true)
+    button("Previous page")?.click()
+    button("Next page")?.click()
+    expect(emitted).not.toHaveBeenCalled()
+    fixture.componentRef.setInput("currentPage", 25)
+    fixture.componentRef.setInput("pageCount", 50)
+    fixture.detectChanges()
+    button("Next page")?.click()
+    expect(emitted).toHaveBeenCalledExactlyOnceWith(26)
+    fixture.componentRef.setInput("disabled", true)
+    fixture.detectChanges()
+    for (const control of element.querySelectorAll<HTMLButtonElement>("button")) {
+      expect(control.disabled).toBe(true)
+    }
+  })
+})
 
 describe("TablePagination", () => {
   it("renders named native navigation, selected page and noninteractive ellipses", () => {
