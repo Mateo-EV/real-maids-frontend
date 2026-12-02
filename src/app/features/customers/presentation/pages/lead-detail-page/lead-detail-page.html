@@ -7,45 +7,45 @@
     class="self-start"
     routerLink="/admin/customers/leads"
     [queryParams]="backContext()"
-    >Volver a prospectos</a
+    >{{ t("detail.back") }}</a
   >
   <app-catalog-frame
     titleId="lead-detail-title"
-    [title]="lead()?.name ?? 'Detalle del prospecto'"
-    description="Información registrada del prospecto"
+    [title]="lead()?.name ?? t('detail.titleFallback')"
+    [description]="t('detail.description')"
     [busy]="!!detail()?.loading || !!detail()?.refreshing"
   >
     @if (lead()) {
       <div catalogControls class="flex flex-wrap gap-2">
         @if (lead()?.webQuote) {
           <button hlmBtn type="button" [disabled]="writing()" (click)="createRequest()">
-            Crear solicitud
+            {{ t("detail.actionRequest") }}
           </button>
         }
         <button hlmBtn type="button" variant="outline" [disabled]="writing()" (click)="edit()">
-          Editar prospecto
+          {{ t("detail.actionEdit") }}
         </button>
         <button hlmBtn type="button" [disabled]="writing()" (click)="convert()">
-          Convertir a cliente
+          {{ t("detail.actionConvert") }}
         </button>
       </div>
     }
     @if (convertedCustomerId(); as customerId) {
       <div class="flex flex-wrap items-center gap-3 px-5 py-3" role="status">
-        <p>Conversión confirmada.</p>
+        <p>{{ t("detail.convertedConfirmed") }}</p>
         <a
           hlmBtn
           variant="outline"
           data-converted-customer
           [routerLink]="['/admin/customers', customerId]"
-          >Ver cliente · ID {{ customerId }}</a
+          >{{ t("detail.convertedLink", { id: customerId }) }}</a
         >
       </div>
     }
     @if (handoffNotice(); as notice) {
       <div class="px-5 py-3" data-handoff-notice role="status">
         <div hlmAlert>
-          <p hlmAlertTitle>{{ notice }}</p>
+          <p hlmAlertTitle>{{ t(notice) }}</p>
           <button
             hlmBtn
             type="button"
@@ -54,24 +54,26 @@
             [disabled]="detail()?.loading || detail()?.refreshing"
             (click)="refreshLead()"
           >
-            Actualizar prospecto
+            {{ t("detail.refresh") }}
           </button>
         </div>
       </div>
     }
     @if (id() === null) {
       <div class="p-5" hlmAlert variant="destructive" role="alert">
-        <h2 hlmAlertTitle>Identificador de prospecto inválido</h2>
-        <p hlmAlertDescription>Vuelve a la bandeja y selecciona un prospecto.</p>
+        <h2 hlmAlertTitle>{{ t("detail.invalidIdTitle") }}</h2>
+        <p hlmAlertDescription>{{ t("detail.invalidIdDescription") }}</p>
       </div>
     } @else {
       @if (detail()?.loading) {
         <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-          <hlm-spinner />Cargando prospecto…
+          <hlm-spinner />{{ t("detail.loading") }}
         </div>
       }
       @if (detail()?.refreshing) {
-        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">Actualizando prospecto…</p>
+        <p role="status" class="px-5 py-2 text-sm text-muted-foreground">
+          {{ t("detail.refreshing") }}
+        </p>
       }
       @if (detail()?.error) {
         <div class="p-5">
@@ -84,12 +86,9 @@
             <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
             <div hlmAlertDescription>
               @if (notFound()) {
-                <p>
-                  El prospecto no está disponible para esta sesión o ya no existe. Volver a
-                  consultarlo no cambiará el resultado.
-                </p>
+                <p>{{ t("detail.notFoundDetail") }}</p>
               } @else if (lead()) {
-                <p>Los datos pueden estar desactualizados.</p>
+                <p>{{ t("detail.stale") }}</p>
               }
             </div>
           </div>
@@ -102,7 +101,7 @@
               (click)="retry()"
               [disabled]="detail()?.loading || detail()?.refreshing"
             >
-              Reintentar
+              {{ t("detail.retry") }}
             </button>
           }
         </div>
@@ -115,33 +114,41 @@
             class="self-start"
             [appBadgeTone]="prospect.isConverted"
             badgeToneKind="active-state"
-            >{{ prospect.isConverted ? "Convertido" : "No convertido" }}</span
+            >{{ prospect.isConverted ? t("detail.converted") : t("detail.notConverted") }}</span
           >
           <dl class="grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
             @for (field of profile(); track field[0]) {
               <div class="min-w-0">
                 <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                <dd class="mt-1 text-sm break-words">
+                  {{ field[1] ?? t("detail.notRegistered") }}
+                </dd>
               </div>
             }
           </dl>
           @if (webQuote().length) {
             <section aria-labelledby="lead-web-quote-title" class="min-w-0">
-              <h2 id="lead-web-quote-title" class="text-sm font-semibold">Cotización web</h2>
+              <h2 id="lead-web-quote-title" class="text-sm font-semibold">
+                {{ t("detail.webQuote") }}
+              </h2>
               <dl class="mt-3 grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2" data-lead-web-quote>
                 @for (field of webQuote(); track field[0]) {
                   <div class="min-w-0">
                     <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                    <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                    <dd class="mt-1 text-sm break-words">
+                      {{ field[1] ?? t("detail.notRegistered") }}
+                    </dd>
                   </div>
                 }
               </dl>
             </section>
           }
           <section aria-labelledby="lead-observation-title" class="min-w-0">
-            <h2 id="lead-observation-title" class="text-sm font-semibold">Observación</h2>
+            <h2 id="lead-observation-title" class="text-sm font-semibold">
+              {{ t("detail.observation") }}
+            </h2>
             <p class="mt-2 max-w-prose text-sm leading-relaxed break-words whitespace-pre-wrap">
-              {{ prospect.observation ?? "No registrado" }}
+              {{ prospect.observation ?? t("detail.notRegistered") }}
             </p>
           </section>
         </div>
@@ -170,7 +177,7 @@
       <summary
         class="cursor-pointer rounded-sm p-4 font-semibold focus-visible:outline-2 focus-visible:outline-ring"
       >
-        Seguimientos · Abrir consulta
+        {{ t("detail.followUpsSummary") }}
       </summary>
       @if (followUpsOpen()) {
         <app-lead-follow-ups

@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core"
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal
+} from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
@@ -13,11 +20,15 @@ import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { CustomerType } from "../../../domain/entities/customer.entity"
 import { CustomerErrorCode } from "../../../domain/errors/customer.error"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
+import { customerDialogLifecycle } from "../customer-editor/customer-dialog-lifecycle"
+import { AppLocale } from "@/app/core/i18n/locale"
 import {
-  customerDialogLifecycle,
-  customerFieldError,
-  customerWriteError
-} from "../customer-editor/customer-dialog-lifecycle"
+  CrmLeadDetailMessageKey,
+  crmLeadDetailFieldFailure,
+  crmLeadDetailLocale,
+  crmLeadDetailMessage,
+  crmLeadDetailWriteErrorKey
+} from "../../i18n/crm-lead-detail.messages"
 
 interface ConversionContext {
   leadId: number
@@ -25,44 +36,29 @@ interface ConversionContext {
   owner: DestroyRef
   ownerChanged$: Observable<void>
   current: () => boolean
+  /**
+   * Reactive language of the opening page. The overlay attaches this dialog from the root injector,
+   * outside the `/admin` shell scope, so the opener hands its own reader over.
+   */
+  language?: () => AppLocale | undefined
   /** The account flag is the caller's request, not a server field: conversion returns a Customer. */
   onConfirmed: (customerId: number, accountCreated: boolean) => void
 }
 
 /**
- * Field-specific conversion failures. The account markers keep their documented meaning, but their
- * copy is conversion-specific: the email is not typed here, the server copies it from the prospect.
+ * `403` is authoritative and never rendered as server copy; conversion needs both permissions. The
+ * remaining codes reuse the flow catalog, so no failure string is frozen at write time.
  */
-function conversionFieldError(code: CustomerErrorCode) {
-  switch (code) {
-    case "ACCOUNT_EMAIL_REQUIRED":
-      return {
-        field: "email" as const,
-        message:
-          "La cuenta del portal necesita el correo del prospecto. Agrégalo al prospecto antes de convertir."
-      }
-    case "EMAIL_RESERVED":
-      return {
-        field: "email" as const,
-        message:
-          "El correo del prospecto ya está reservado por otro cliente o por una cuenta del portal, incluso inactiva."
-      }
-    default:
-      return customerFieldError(code)
-  }
-}
-
-/** `403` is authoritative and never rendered as server copy; conversion needs both permissions. */
-function conversionWriteError(code: CustomerErrorCode): string {
+function conversionWriteErrorKey(code: CustomerErrorCode): CrmLeadDetailMessageKey {
   switch (code) {
     case "FORBIDDEN":
-      return "No tienes permisos para convertir prospectos: se necesitan permisos para crear y actualizar clientes."
+      return "conversion.forbidden"
     case "LEAD_NOT_FOUND":
-      return "El prospecto ya no está disponible. Cierra y vuelve a consultarlo."
+      return "conversion.leadMissing"
     case "NETWORK":
-      return "No se pudo confirmar la conversión. Consulta el prospecto antes de reintentar; la solicitud pudo haberse procesado."
+      return "conversion.network"
     default:
-      return customerWriteError(code)
+      return crmLeadDetailWriteErrorKey(code)
   }
 }
 
@@ -87,34 +83,40 @@ export class LeadConversionDialog {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(CustomerAcquisitionStore)
-  readonly error = signal("")
+  /** Copy locale: the handed-over language, otherwise this dialog's own (root) scope. */
+  readonly language = computed(() => crmLeadDetailLocale(this.context.language))
+  t(key: CrmLeadDetailMessageKey): string {
+    return crmLeadDetailMessage(this.language(), key)
+  }
+  readonly errorKey = signal<CrmLeadDetailMessageKey | null>(null)
   /** A documented marker owns one input; `null` means the general alert instead. */
-  readonly fieldError = signal<{ field: "email" | "password"; message: string } | null>(null)
-  readonly types = [
-    { value: CustomerType.RESIDENTIAL, label: "Residencial" },
-    { value: CustomerType.COMMERCIAL, label: "Comercial" }
-  ]
+  readonly fieldError = signal<{
+    field: "email" | "password"
+    key: CrmLeadDetailMessageKey
+  } | null>(null)
+  readonly types = computed(() => [
+    { value: CustomerType.RESIDENTIAL, label: this.t("conversion.typeResidential") },
+    { value: CustomerType.COMMERCIAL, label: this.t("conversion.typeCommercial") }
+  ])
+  /** The validation kind selects its copy at render time, never a frozen string. */
+  validationMessage(kind: string): string {
+    return this.t(kind === "required" ? "conversion.passwordRequired" : "conversion.requiredType")
+  }
   // The account choice is off by default so an untouched conversion keeps behaving as before.
   readonly model = signal({ type: "", createAccount: false, password: "" })
   readonly createAccount = () => this.model().createAccount
   private selectedType(): CustomerType | undefined {
-    return this.types.find(type => type.value === this.model().type)?.value
+    return this.types().find(type => type.value === this.model().type)?.value
   }
   readonly profile = form(this.model, path => {
-    validate(path.type, () =>
-      this.selectedType()
-        ? undefined
-        : { kind: "choice", message: "Selecciona el tipo de cliente." }
-    )
+    validate(path.type, () => (this.selectedType() ? undefined : { kind: "choice" }))
     validate(path.password, ({ value }) =>
-      this.createAccount() && value().length === 0
-        ? { kind: "required", message: "La cuenta del portal necesita una contraseña inicial." }
-        : undefined
+      this.createAccount() && value().length === 0 ? { kind: "required" } : undefined
     )
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(customerWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set("write.session")
   )
   private current(): boolean {
     return (
@@ -142,19 +144,19 @@ export class LeadConversionDialog {
       : undefined
   }
   private reportFailure(code: CustomerErrorCode): void {
-    const field = conversionFieldError(code)
-    if (field && (field.field === "email" || this.createAccount())) {
-      this.error.set("")
-      this.fieldError.set(field)
+    const failure = crmLeadDetailFieldFailure(code)
+    if (failure && (failure.field === "email" || this.createAccount())) {
+      this.errorKey.set(null)
+      this.fieldError.set(failure)
       return
     }
     this.fieldError.set(null)
-    this.error.set(field ? field.message : conversionWriteError(code))
+    this.errorKey.set(failure ? failure.key : conversionWriteErrorKey(code))
   }
   save(): Promise<boolean> {
     if (!this.current() || this.profile().submitting() || this.store.writing())
       return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.fieldError.set(null)
     return submit(this.profile, async () => {
       const type = this.selectedType()
@@ -188,14 +190,14 @@ export class LeadConversionDialog {
             customer.id <= 0 ||
             customer.id > 2147483647
           ) {
-            this.error.set(customerWriteError("INVALID_RESPONSE"))
+            this.errorKey.set(crmLeadDetailWriteErrorKey("INVALID_RESPONSE"))
             return
           }
           this.context.onConfirmed(customer.id, !!account)
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current()) this.error.set(conversionWriteError("NETWORK"))
+        if (this.current()) this.errorKey.set("conversion.network")
       }
     })
   }

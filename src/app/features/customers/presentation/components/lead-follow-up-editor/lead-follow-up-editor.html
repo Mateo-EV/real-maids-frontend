@@ -1,32 +1,30 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Registrar seguimiento</h2>
+  <h2 hlmDialogTitle>{{ t("followUp.title") }}</h2>
   <p hlmDialogDescription>
-    {{ context.lead.name }} · ID {{ context.lead.id }}. La etapa siguiente avanza el prospecto;
-    volver a una anterior lo retrocede y exige el motivo. Elegir la etapa actual sólo registra la
-    entrada.
+    {{ t("followUp.description", { name: context.lead.name, id: context.lead.id }) }}
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey(); as failure) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó el registro</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("followUp.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(failure) }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-3.5" [disabled]="profile().submitting()">
-    <legend hlmFieldLegend class="sr-only">Datos del seguimiento</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("followUp.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="follow-up-stageId">Etapa (obligatorio)</label>
+      <label hlmFieldLabel for="follow-up-stageId">{{ t("followUp.stageLabel") }}</label>
       <hlm-native-select
         selectId="follow-up-stageId"
         [formField]="profile.stageId"
         aria-describedby="follow-up-stage-status follow-up-stage-errors"
         class="w-full"
       >
-        <option value="">Selecciona etapa</option>
+        <option value="">{{ t("followUp.stagePlaceholder") }}</option>
         @if (model().stageId && !hasChoice(model().stageId)) {
           <option [value]="model().stageId" [selected]="true">
-            Etapa no disponible en el catálogo actual
+            {{ t("followUp.stageMissing") }}
           </option>
         }
         @for (stage of stages().data ?? []; track stage.id) {
@@ -41,26 +39,27 @@
       </hlm-native-select>
       <div id="follow-up-stage-status">
         @if (stages().pendingReads) {
-          <p role="status">{{ stages().loaded ? "Actualizando etapas…" : "Cargando etapas…" }}</p>
+          <p role="status">
+            {{ stages().loaded ? t("followUp.stageRefreshing") : t("followUp.stageLoading") }}
+          </p>
         }
         @if (stageUnknown()) {
           <div hlmAlert variant="destructive" role="alert">
-            <p hlmAlertTitle>La etapa actual del prospecto no está en el catálogo recibido.</p>
+            <p hlmAlertTitle>{{ t("followUp.stageUnknownTitle") }}</p>
             <p hlmAlertDescription>
-              Sin ella no se puede determinar el orden del embudo. Actualiza las etapas para
-              registrar el seguimiento.
+              {{ t("followUp.stageUnknownDescription") }}
             </p>
           </div>
         }
         @if (stages().error) {
           <div hlmAlert variant="destructive" role="alert">
-            <p hlmAlertTitle>No se pudieron cargar las etapas.</p>
+            <p hlmAlertTitle>{{ t("followUp.stageErrorTitle") }}</p>
             <p hlmAlertDescription>
-              Reintenta para verificar las opciones. Tu borrador se conserva.
+              {{ t("followUp.stageErrorDescription") }}
             </p>
           </div>
         } @else if (stages().loaded && !stages().data?.length) {
-          <p role="status">No hay etapas en el catálogo recibido.</p>
+          <p role="status">{{ t("followUp.stageEmpty") }}</p>
         }
         <button
           hlmBtn
@@ -69,21 +68,23 @@
           [disabled]="!!stages().pendingReads"
           (click)="loadStages(true)"
         >
-          {{ stages().error ? "Reintentar" : "Actualizar" }} etapas
+          {{ stages().error ? t("followUp.stagesRetry") : t("followUp.stagesRefresh") }}
         </button>
       </div>
       <div id="follow-up-stage-errors">
         @if (profile.stageId().touched()) {
           @for (error of profile.stageId().errors(); track error.kind) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            <hlm-field-error [validator]="error.kind">{{
+              validationMessage(error.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="follow-up-comment"
-        >Comentario ({{ retrocede() ? "obligatorio" : "opcional" }})</label
-      >
+      <label hlmFieldLabel for="follow-up-comment">{{
+        retrocede() ? t("followUp.commentLabelRequired") : t("followUp.commentLabelOptional")
+      }}</label>
       <textarea
         hlmTextarea
         id="follow-up-comment"
@@ -92,16 +93,17 @@
       ></textarea>
       <p hlmFieldDescription id="follow-up-comment-help">
         @if (retrocede()) {
-          Motivo obligatorio del retroceso: qué error o excepción motiva devolver el prospecto de
-          etapa.
+          {{ t("followUp.commentHelpRequired") }}
         } @else {
-          Texto libre. Se omiten espacios al inicio y al final; vacío se guarda sin registrar.
+          {{ t("followUp.commentHelpOptional") }}
         }
       </p>
       <div id="follow-up-comment-errors">
         @if (profile.comment().touched()) {
           @for (error of profile.comment().errors(); track error.kind) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            <hlm-field-error [validator]="error.kind">{{
+              validationMessage(error.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
@@ -115,7 +117,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("followUp.cancel") }}
     </button>
     <button
       hlmBtn
@@ -124,9 +126,9 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [attr.aria-label]="t('followUp.savingA11y')" />
       }
-      {{ profile().submitting() ? "Guardando…" : "Guardar seguimiento" }}
+      {{ profile().submitting() ? t("followUp.saving") : t("followUp.save") }}
     </button>
   </hlm-dialog-footer>
 </form>

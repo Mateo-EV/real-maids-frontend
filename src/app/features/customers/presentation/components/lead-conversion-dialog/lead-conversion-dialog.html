@@ -1,45 +1,45 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Confirmar conversión</h2>
+  <h2 hlmDialogTitle>{{ t("conversion.title") }}</h2>
   <p hlmDialogDescription>{{ context.name }} · ID {{ context.leadId }}</p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-4" [formRoot]="profile" (submit)="save()">
   <p class="text-sm leading-relaxed" id="conversion-help">
-    El servidor usa los datos actuales guardados del prospecto. Si ya fue convertido, devuelve el
-    cliente vinculado; elegir otro tipo no cambia el tipo de ese cliente. No se fusionan correos.
-    Cancelar no revierte una solicitud ya enviada.
+    {{ t("conversion.help") }}
   </p>
-  @if (error()) {
+  @if (errorKey(); as failure) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se pudo confirmar la conversión</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("conversion.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(failure) }}</p>
     </div>
   }
   <fieldset hlmFieldSet [disabled]="profile().submitting()">
-    <legend hlmFieldLegend class="sr-only">Tipo de cliente</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("conversion.typeLegend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="conversion-type">Tipo de cliente (obligatorio)</label>
+      <label hlmFieldLabel for="conversion-type">{{ t("conversion.typeLabel") }}</label>
       <hlm-native-select
         selectId="conversion-type"
         [formField]="profile.type"
         aria-describedby="conversion-help conversion-errors"
         class="w-full"
       >
-        <option value="">Selecciona tipo</option>
-        @for (type of types; track type.value) {
+        <option value="">{{ t("conversion.typePlaceholder") }}</option>
+        @for (type of types(); track type.value) {
           <option [value]="type.value">{{ type.label }}</option>
         }
       </hlm-native-select>
       <div id="conversion-errors">
         @if (profile.type().touched()) {
           @for (error of profile.type().errors(); track error.kind) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            <hlm-field-error [validator]="error.kind">{{
+              validationMessage(error.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
     </div>
   </fieldset>
   <fieldset hlmFieldSet class="min-w-0 gap-3" [disabled]="profile().submitting()">
-    <legend hlmFieldLegend>Cuenta del portal</legend>
+    <legend hlmFieldLegend>{{ t("conversion.accountLegend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
       <div class="flex items-center gap-2">
         <input
@@ -50,25 +50,23 @@
           [formField]="profile.createAccount"
           (change)="accountToggled()"
         />
-        <label hlmFieldLabel for="conversion-create-account"
-          >Crear cuenta del portal para este cliente (opcional)</label
-        >
+        <label hlmFieldLabel for="conversion-create-account">{{
+          t("conversion.accountToggle")
+        }}</label>
       </div>
       <p hlmFieldDescription id="conversion-account-help">
-        Sin marcar, la conversión no crea ni modifica ninguna cuenta. Marcada, la cuenta se crea con
-        la contraseña inicial indicada y con el correo del prospecto. La persona deberá cambiar su
-        contraseña en el primer ingreso.
+        {{ t("conversion.accountHelp") }}
       </p>
       @if (fieldError()?.field === "email") {
         <hlm-field-error forceShow id="conversion-account-error">
-          {{ fieldError()!.message }}
+          {{ t(fieldError()!.key) }}
         </hlm-field-error>
       }
     </div>
     @if (createAccount()) {
       <div hlmField class="min-w-0 gap-1.5">
         <label hlmFieldLabel for="conversion-account-password">
-          Contraseña inicial (obligatoria)
+          {{ t("conversion.passwordLabel") }}
         </label>
         <input
           hlmInput
@@ -81,18 +79,19 @@
           (input)="clearFieldError()"
         />
         <p hlmFieldDescription id="conversion-account-password-help">
-          El correo de la cuenta se toma del prospecto; no se escribe acá. No se muestran ni se
-          registran los valores de la contraseña.
+          {{ t("conversion.passwordHelp") }}
         </p>
         <div id="conversion-account-password-errors">
           @if (profile.password().touched()) {
             @for (error of profile.password().errors(); track error.kind) {
-              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              <hlm-field-error [validator]="error.kind">{{
+                validationMessage(error.kind)
+              }}</hlm-field-error>
             }
           }
           @if (fieldError()?.field === "password") {
             <hlm-field-error forceShow id="conversion-account-password-error">
-              {{ fieldError()!.message }}
+              {{ t(fieldError()!.key) }}
             </hlm-field-error>
           }
         </div>
@@ -107,7 +106,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("conversion.cancel") }}
     </button>
     <button
       hlmBtn
@@ -116,9 +115,9 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Confirmando" />
+        <hlm-spinner [attr.aria-label]="t('conversion.confirmingA11y')" />
       }
-      {{ profile().submitting() ? "Confirmando…" : "Confirmar conversión" }}
+      {{ profile().submitting() ? t("conversion.confirming") : t("conversion.confirm") }}
     </button>
   </hlm-dialog-footer>
 </form>

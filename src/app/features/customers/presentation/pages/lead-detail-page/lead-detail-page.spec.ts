@@ -922,12 +922,13 @@ describe("WP6 editing a legitimately loaded lead", () => {
   })
 
   // T5e/S1: the editor is attached outside this injector, so the detail page forwards its live
-  // locale through the dialog context. This page's own copy stays Spanish until its own unit.
-  it("opens the editor with the session locale while the detail copy stays untranslated", async () => {
+  // locale through the dialog context; this page and its dialogs speak the same language.
+  it("opens the editor with the session locale while its own copy speaks that language", async () => {
     const s = await editSetup(false, lead(), undefined, () => "en")
     await s.respond(Result.success(lead()))
-    expect(s.element().textContent).toContain("Editar prospecto")
-    await s.click("Editar prospecto")
+    expect(s.element().textContent).toContain("Edit prospect")
+    expect(s.element().textContent).not.toContain("Editar prospecto")
+    await s.click("Edit prospect")
     // The stage is a level: an earlier one is a rollback and requires the reason, in English too.
     s.origins.next(Result.success([LeadOrigin.create(11, "Origen real", null, false)]))
     s.stages.next(
@@ -1250,5 +1251,60 @@ describe("Lead detail structured web quote projection", () => {
     const section = captureSection(s.element())!
     expect(section.textContent).toContain("<b>Limpieza</b>")
     expect(section.querySelector("b, a")).toBeNull()
+  })
+})
+
+describe("T5 prospect detail copy in the session language", () => {
+  // The page inherits the `/admin` locale scope: its own copy follows the confirmed session language
+  // while every supplied prospect value stays literal in both locales.
+  it("renders its own copy in the session language while the supplied prospect stays literal", async () => {
+    const s = await setup("/admin/customers/leads/7", false, false, undefined, () => "en")
+    expect(s.execute).toHaveBeenCalledExactlyOnceWith(7)
+    expect(s.element().textContent).toContain("Loading prospect…")
+    await s.respond(Result.success(lead()))
+    expect(s.element().textContent).toContain("Back to prospects")
+    const frame = s.element().querySelector("app-catalog-frame")!
+    expect(frame.querySelector("h1#lead-detail-title")?.textContent).toContain("Prospecto 7")
+    expect(frame.textContent).toContain("Registered prospect information")
+    expect(s.element().textContent).toContain("Edit prospect")
+    expect(s.element().textContent).toContain("Convert to customer")
+    expect(s.element().textContent).toContain("Not converted")
+    expect(s.element().textContent).toContain("Origin (ID)")
+    expect(s.element().textContent).toContain("Registered (UTC)")
+    expect(s.element().textContent).toContain("Observation")
+    expect(s.element().textContent).toContain("Follow-ups · Open review")
+    // Supplied values and nulls stay literal; no invented content appears.
+    expect(s.element().textContent).toContain("2026-06-01T12:30:00.000Z")
+    expect(s.element().textContent).toContain("<b>Texto literal</b>")
+    expect(s.element().textContent).toContain("Not registered")
+    expect(s.element().textContent).not.toContain("No convertido")
+    expect(s.element().textContent).not.toContain("Editar prospecto")
+    expect(s.element().textContent).not.toContain("No registrado")
+    expect(s.element().textContent).not.toContain("Cotización web")
+    expect(s.execute).toHaveBeenCalledTimes(1)
+  })
+
+  it("maps read failures and the definitive absence to its own copy in the session language", async () => {
+    const s = await setup("/admin/customers/leads/7", false, false, undefined, () => "en")
+    await s.respond(Result.failure(new CustomerError("FORBIDDEN")))
+    expect(s.element().querySelector('[role="alert"]')?.textContent).toContain(
+      "You do not have permission to view this prospect."
+    )
+    expect(
+      Array.from(s.element().querySelectorAll("button")).some(
+        b => b.textContent?.trim() === "Retry"
+      )
+    ).toBe(true)
+    await s.click("Retry")
+    await s.respond(Result.failure(new CustomerError("LEAD_NOT_FOUND")))
+    expect(s.element().textContent).toContain("The prospect was not found.")
+    expect(s.element().textContent).toContain(
+      "The prospect is not available for this session or no longer exists."
+    )
+    expect(
+      Array.from(s.element().querySelectorAll("button")).some(
+        b => b.textContent?.trim() === "Retry"
+      )
+    ).toBe(false)
   })
 })

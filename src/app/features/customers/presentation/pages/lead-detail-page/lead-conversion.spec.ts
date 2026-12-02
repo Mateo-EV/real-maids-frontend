@@ -23,6 +23,8 @@ import { GetCustomerStatisticsUseCase } from "../../../application/use-cases/get
 import { CustomerType } from "../../../domain/entities/customer.entity"
 import { CustomerError } from "../../../domain/errors/customer.error"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
+import { signal } from "@angular/core"
 
 const record = (id = 7, converted = false) =>
   Lead.create(id, 11, 12, `Prospecto ${id}`, null, null, null, null, converted, new Date(0), null)
@@ -43,7 +45,7 @@ const dto = (patch = {}) => ({
   usuarioRegistro: null,
   ...patch
 })
-async function setup(server = false, converted = false) {
+async function setup(server = false, converted = false, locale?: () => "es" | "en") {
   const requests: Subject<Result<Lead, CustomerError>>[] = []
   const read = vi.fn(() => {
     const response = new Subject<Result<Lead, CustomerError>>()
@@ -91,6 +93,7 @@ async function setup(server = false, converted = false) {
         Actions.ListFunnelStagesUseCase,
         Actions.ListLeadFollowUpsUseCase
       ].map(provide => ({ provide, useValue: { execute: forbidden } })),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -666,5 +669,38 @@ describe("T17 conversion with an optional portal account (S12/S13)", () => {
     await s.settle()
     expect(s.success).toHaveBeenCalledTimes(1)
     expect(s.link()).not.toBeNull()
+  })
+})
+
+describe("T5 conversion dialog copy in the session language", () => {
+  // The dialog is attached from the root injector, so the opening page hands its reactive reader over
+  // through the context; the confirmed session language is the only source and the prospect stays literal.
+  it("renders every own string in the session language and follows a confirmed change while open", async () => {
+    const language = signal<"es" | "en">("en")
+    const s = await setup(false, false, () => language())
+    await s.respond(Result.success(record(7)))
+    await s.click("Convert to customer")
+    expect(s.dialog().textContent).toContain("Confirm conversion")
+    expect(s.dialog().textContent).toContain("The server uses the prospect data it has stored.")
+    expect(s.dialog().textContent).toContain("Customer type (required)")
+    expect(s.dialog().textContent).toContain("Residential")
+    expect(s.dialog().textContent).toContain("Commercial")
+    expect(s.dialog().textContent).toContain("Portal account")
+    expect(s.dialog().textContent).toContain("Create a portal account for this customer")
+    expect(s.dialog().textContent).toContain("Cancel")
+    // The prospect name and id stay literal in both locales.
+    expect(s.dialog().textContent).toContain(record(7).name)
+    expect(s.dialog().textContent).not.toContain("Confirmar conversión")
+    expect(s.dialog().textContent).not.toContain("Residencial")
+    // Validation copy is resolved at render time, not frozen when the validator ran.
+    await s.submit()
+    expect(s.dialog().textContent).toContain("Select the customer type.")
+    expect(s.dialog().textContent).not.toContain("Selecciona el tipo de cliente")
+    s.http.expectNone(req => req.method === "POST")
+    language.set("es")
+    await s.settle()
+    expect(s.dialog().textContent).toContain("Confirmar conversión")
+    expect(s.dialog().textContent).toContain("Selecciona el tipo de cliente")
+    expect(s.dialog().textContent).not.toContain("Confirm conversion")
   })
 })

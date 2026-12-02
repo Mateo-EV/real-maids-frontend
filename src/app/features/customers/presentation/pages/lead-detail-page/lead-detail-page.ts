@@ -37,27 +37,20 @@ import { Lead } from "../../../domain/entities/lead.entity"
 import { CrmNotes } from "@/app/features/communications/presentation/components/crm-notes/crm-notes"
 import { CrmEmails } from "@/app/features/communications/presentation/components/crm-emails/crm-emails"
 import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { CrmLeadDetailMessageKey, crmLeadDetailMessage } from "../../i18n/crm-lead-detail.messages"
+import { MessageParams } from "@/app/core/i18n/messages"
 
 /**
- * Presentation labels of the closed home-size wire codes the public form captures. The label reads
- * the same square-foot range the code names: never bedrooms, never an invented measurement. An
- * unknown code is printed literally instead of being guessed.
+ * Presentation keys of the closed home-size wire codes the public form captures. The label reads the
+ * same square-foot range the code names: never bedrooms, never an invented measurement. An unknown
+ * code is printed literally instead of being guessed.
  */
-const HOME_SIZE_LABELS: Record<string, string> = {
-  UNDER_1000_SQFT: "Menos de 1.000 pies cuadrados",
-  BETWEEN_1000_AND_2000_SQFT: "Entre 1.000 y 2.000 pies cuadrados",
-  BETWEEN_2000_AND_3000_SQFT: "Entre 2.000 y 3.000 pies cuadrados",
-  OVER_3000_SQFT: "Más de 3.000 pies cuadrados"
+const HOME_SIZE_KEYS: Partial<Record<string, CrmLeadDetailMessageKey>> = {
+  UNDER_1000_SQFT: "detail.homeSize.under1000",
+  BETWEEN_1000_AND_2000_SQFT: "detail.homeSize.between1000and2000",
+  BETWEEN_2000_AND_3000_SQFT: "detail.homeSize.between2000and3000",
+  OVER_3000_SQFT: "detail.homeSize.over3000"
 }
-function homeSizeLabel(code: string | null): string | null {
-  return code === null ? null : (HOME_SIZE_LABELS[code] ?? code)
-}
-/**
- * A converted prospect without a published link is a real state, not a missing inference: the server
- * omits the key when there is no unique positive link, so no customer is guessed from anything else.
- */
-const CONVERTED_WITHOUT_LINK =
-  "El prospecto figura como convertido, pero el servidor no informa un cliente vinculado (no existe o es inconsistente). No se deduce del correo ni se crea otro cliente: actualiza el prospecto para volver a consultar el vínculo."
 /** Only the documented positive int32 identity may name a customer returned by a write. */
 const linkedId = (value: number): boolean =>
   Number.isSafeInteger(value) && value > 0 && value <= 2147483647
@@ -86,8 +79,9 @@ export class LeadDetailPage {
   private readonly dialogs = inject(HlmDialogService)
   private readonly overlays = inject(Dialog)
   /**
-   * Inherited from the `/admin` shell. This page's own copy is not localized yet, but the editor it
-   * opens is attached outside this injector, so it forwards the live locale through the context.
+   * Inherited from the `/admin` shell: this page and the panel it mounts resolve their own copy from
+   * it, and the dialogs it opens are attached outside this injector, so their reactive reader is
+   * forwarded through the dialog context.
    */
   private readonly i18n = inject(LocaleScope)
   readonly convertedCustomerId = signal<number | null>(null)
@@ -101,11 +95,11 @@ export class LeadDetailPage {
   private readonly followUpsDisclosure =
     viewChild<ElementRef<HTMLDetailsElement>>("followUpsDisclosure")
   /** The converted-prospect copy that explains why the guide cannot start. */
-  readonly handoffNotice = signal("")
+  readonly handoffNotice = signal<CrmLeadDetailMessageKey | null>(null)
   private readonly scope = createSessionReadScope(() => {
     this.convertedCustomerId.set(null)
     this.followUpsOpen.set(false)
-    this.handoffNotice.set("")
+    this.handoffNotice.set(null)
     this.followUpsPanel()?.stop()
     this.dialog?.close()
   })
@@ -134,18 +128,31 @@ export class LeadDetailPage {
     return entry?.loaded && entry.data?.id === this.id() ? entry.data : undefined
   })
   private readonly retries = new Subject<boolean>()
+  /**
+   * Copy of this page in the language the shell applies. It reads the locale signal, so a confirmed
+   * language change re-renders the labels and every computed built from them, without a remount.
+   */
+  t(key: CrmLeadDetailMessageKey, params?: MessageParams): string {
+    return crmLeadDetailMessage(this.i18n.language(), key, params)
+  }
+  /** The closed home-size code selects its own label; an unknown code is printed literally. */
+  private homeSizeLabel(code: string | null): string | null {
+    if (code === null) return null
+    const key = HOME_SIZE_KEYS[code]
+    return key ? this.t(key) : code
+  }
   readonly profile = computed(() => {
     const lead = this.lead()
     return lead
       ? [
-          ["ID", lead.id],
-          ["Correo", lead.email],
-          ["Teléfono", lead.phone],
-          ["Origen (ID)", lead.originId],
-          ["Etapa (ID)", lead.stageId],
-          ["Dirección de referencia", lead.referenceAddress],
-          ["Registro (UTC)", lead.registeredAt.toISOString()],
-          ["Registrado por (ID)", lead.registeredByUserId]
+          [this.t("detail.field.id"), lead.id],
+          [this.t("detail.field.email"), lead.email],
+          [this.t("detail.field.phone"), lead.phone],
+          [this.t("detail.field.origin"), lead.originId],
+          [this.t("detail.field.stage"), lead.stageId],
+          [this.t("detail.field.referenceAddress"), lead.referenceAddress],
+          [this.t("detail.field.registeredAt"), lead.registeredAt.toISOString()],
+          [this.t("detail.field.registeredBy"), lead.registeredByUserId]
         ]
       : []
   })
@@ -157,10 +164,10 @@ export class LeadDetailPage {
     const capture = this.lead()?.webQuote
     return capture
       ? [
-          ["Tipo de servicio", capture.serviceTypeName],
-          ["Código postal", capture.postalCode],
-          ["Tamaño del hogar", homeSizeLabel(capture.homeSize)],
-          ["Día preferido", capture.preferredDay]
+          [this.t("detail.webQuote.serviceType"), capture.serviceTypeName],
+          [this.t("detail.webQuote.postalCode"), capture.postalCode],
+          [this.t("detail.webQuote.homeSize"), this.homeSizeLabel(capture.homeSize)],
+          [this.t("detail.webQuote.preferredDay"), capture.preferredDay]
         ]
       : []
   })
@@ -168,15 +175,15 @@ export class LeadDetailPage {
     switch (this.detail()?.error?.code) {
       case "LEAD_NOT_FOUND":
       case "NOT_FOUND":
-        return "No se encontró el prospecto."
+        return this.t("detail.notFound")
       case "FORBIDDEN":
-        return "No tienes permiso para consultar este prospecto."
+        return this.t("detail.forbidden")
       case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
+        return this.t("detail.session")
       case "UNCONFIGURED":
-        return "El servicio de prospectos no está disponible en este entorno."
+        return this.t("detail.unconfigured")
       default:
-        return "No se pudo cargar el prospecto. Inténtalo de nuevo."
+        return this.t("detail.loadError")
     }
   })
 
@@ -244,7 +251,7 @@ export class LeadDetailPage {
         current,
         language: () => this.i18n.language(),
         onSaved: () => {
-          if (current()) this.toast.success("Prospecto actualizado correctamente.")
+          if (current()) this.toast.success(this.t("detail.toastUpdated"))
           // Existing root observers revalidate detail and active inboxes; do not reload twice.
         }
       },
@@ -278,13 +285,13 @@ export class LeadDetailPage {
       this.overlays.openDialogs.length
     )
       return
-    this.handoffNotice.set("")
+    this.handoffNotice.set(null)
     if (lead.linkedCustomerId !== undefined) {
       this.openHandoff(lead, lead.linkedCustomerId)
       return
     }
     if (lead.isConverted) {
-      this.handoffNotice.set(CONVERTED_WITHOUT_LINK)
+      this.handoffNotice.set("detail.convertedWithoutLink")
       return
     }
     this.openConversion(customerId => {
@@ -298,7 +305,7 @@ export class LeadDetailPage {
   /** Explicit re-read of the source when a converted prospect has no published link. */
   refreshLead(): void {
     if (this.detail()?.loading || this.detail()?.refreshing) return
-    this.handoffNotice.set("")
+    this.handoffNotice.set(null)
     this.retry()
   }
 
@@ -325,12 +332,13 @@ export class LeadDetailPage {
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged$,
         current,
+        language: () => this.i18n.language(),
         onConfirmed: (customerId: number, accountCreated: boolean) => {
           if (!current()) return
           this.toast.success(
             accountCreated
-              ? "Conversión confirmada. La cuenta del portal se creó para el cliente."
-              : "Conversión confirmada."
+              ? this.t("detail.toastConvertedAccount")
+              : this.t("detail.toastConverted")
           )
           if (current()) this.convertedCustomerId.set(customerId)
           if (current()) confirmed = customerId
@@ -428,7 +436,7 @@ export class LeadDetailPage {
         onSaved: () => {
           if (!current()) return
           saved = true
-          this.toast.success("Propiedad creada correctamente.")
+          this.toast.success(this.t("detail.toastPropertyCreated"))
         }
       },
       showCloseButton: false,
@@ -464,7 +472,7 @@ export class LeadDetailPage {
         owner: this.destroyRef,
         current,
         onSaved: () => {
-          if (current()) this.toast.success("Solicitud creada correctamente.")
+          if (current()) this.toast.success(this.t("detail.toastRequestCreated"))
         },
         prefill
       },

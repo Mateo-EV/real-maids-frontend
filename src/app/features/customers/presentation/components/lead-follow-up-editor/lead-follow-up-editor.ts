@@ -21,16 +21,26 @@ import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { Lead } from "../../../domain/entities/lead.entity"
 import { FunnelStage } from "../../../domain/entities/funnel-stage.entity"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
+import { customerDialogLifecycle } from "../customer-editor/customer-dialog-lifecycle"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
 import {
-  customerDialogLifecycle,
-  customerWriteError
-} from "../customer-editor/customer-dialog-lifecycle"
+  CrmLeadDetailMessageKey,
+  crmLeadDetailLocale,
+  crmLeadDetailMessage,
+  crmLeadDetailWriteErrorKey
+} from "../../i18n/crm-lead-detail.messages"
 
 interface FollowUpContext {
   lead: Lead
   owner: DestroyRef
   stopped$: Observable<void>
   current: () => boolean
+  /**
+   * Reactive language of the panel that opens this dialog. The overlay attaches it from the root
+   * injector, outside the `/admin` shell scope, so the opener hands its own reader over.
+   */
+  language?: () => AppLocale | undefined
   onSaved: () => void
 }
 /** Relación de una etapa del catálogo con la etapa actual del prospecto. */
@@ -57,7 +67,23 @@ export class LeadFollowUpEditor implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(CustomerAcquisitionStore)
   readonly stages = this.store.stages
-  readonly error = signal("")
+  /** Copy locale: the handed-over language, otherwise this dialog's own (root) scope. */
+  readonly language = computed(() => crmLeadDetailLocale(this.context.language))
+  t(key: CrmLeadDetailMessageKey, params?: MessageParams): string {
+    return crmLeadDetailMessage(this.language(), key, params)
+  }
+  /** The validation kind selects its copy at render time, never a frozen string. */
+  validationMessage(kind: string): string {
+    switch (kind) {
+      case "orden":
+        return this.t("followUp.order")
+      case "motivo":
+        return this.t("followUp.motivo")
+      default:
+        return this.t("followUp.choiceRequired")
+    }
+  }
+  readonly errorKey = signal<CrmLeadDetailMessageKey | null>(null)
   readonly model = signal({ stageId: "", comment: "" })
   private readonly currentStage = computed(() =>
     (this.stages().data ?? []).find(stage => stage.id === this.context.lead.stageId)
@@ -95,14 +121,14 @@ export class LeadFollowUpEditor implements OnInit {
   readonly retrocede = computed(() => this.relationOf(this.model().stageId) === "retroceso")
   stageLabel(stage: FunnelStage): string {
     const sufijo: Record<StageRelation, string> = {
-      actual: " · Etapa actual (sólo registra)",
-      paralela: " · Misma etapa del embudo",
-      siguiente: " · Siguiente",
-      retroceso: " · Retroceso (motivo obligatorio)",
-      salto: " · Requiere avanzar una etapa por vez",
+      actual: this.t("followUp.stage.current"),
+      paralela: this.t("followUp.stage.parallel"),
+      siguiente: this.t("followUp.stage.next"),
+      retroceso: this.t("followUp.stage.rollback"),
+      salto: this.t("followUp.stage.jump"),
       desconocida: ""
     }
-    return `${stage.name}${stage.isFinal ? " · Final" : ""}${sufijo[this.relation(stage)]}`
+    return `${stage.name}${stage.isFinal ? this.t("followUp.stage.final") : ""}${sufijo[this.relation(stage)]}`
   }
   hasChoice(value: string): boolean {
     return !!this.stages().data?.some(stage => String(stage.id) === value)
@@ -129,30 +155,18 @@ export class LeadFollowUpEditor implements OnInit {
   }
   readonly profile = form(this.model, path => {
     validate(path.stageId, ({ value }) => {
-      if (!this.verifiedChoice(value()))
-        return {
-          kind: "choice",
-          message: "Selecciona una etapa verificada del catálogo disponible."
-        }
-      return this.relationOf(value()) === "salto"
-        ? {
-            kind: "orden",
-            message: "Avanza una etapa por vez: elige la etapa inmediatamente siguiente."
-          }
-        : undefined
+      if (!this.verifiedChoice(value())) return { kind: "choice" }
+      return this.relationOf(value()) === "salto" ? { kind: "orden" } : undefined
     })
     validate(path.comment, ({ value }) =>
       this.relationOf(this.model().stageId) === "retroceso" && !value().trim()
-        ? {
-            kind: "motivo",
-            message: "Indica el motivo del retroceso: qué error o excepción lo motiva."
-          }
+        ? { kind: "motivo" }
         : undefined
     )
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(customerWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set("write.session")
   )
   private current(): boolean {
     return (
@@ -180,7 +194,7 @@ export class LeadFollowUpEditor implements OnInit {
   save(): Promise<boolean> {
     if (!this.current() || this.profile().submitting() || this.store.writing())
       return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     return submit(this.profile, async () => {
       const value = this.model()
       if (!this.current() || !this.verifiedChoice(value.stageId)) return
@@ -207,24 +221,21 @@ export class LeadFollowUpEditor implements OnInit {
         )
         if (!this.current() || !result) return
         if (!result.success)
-          this.error.set(
+          this.errorKey.set(
             result.error.code === "INVALID_INPUT"
-              ? "Revisa la etapa y el comentario."
+              ? "followUp.error.invalidInput"
               : result.error.code === "LEAD_NOT_FOUND"
-                ? "El prospecto ya no está disponible. Cierra y vuelve a consultarlo."
+                ? "followUp.error.leadMissing"
                 : result.error.code === "CONFLICT"
-                  ? "No se pudo registrar por un conflicto. Revisa el prospecto antes de reintentar."
-                  : customerWriteError(result.error.code)
+                  ? "followUp.error.conflict"
+                  : crmLeadDetailWriteErrorKey(result.error.code)
           )
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el registro. Consulta los seguimientos antes de reintentar."
-          )
+        if (this.current()) this.errorKey.set("followUp.error.unconfirmed")
       }
     })
   }

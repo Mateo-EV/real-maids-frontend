@@ -19,6 +19,7 @@ import { FunnelStage } from "../../../domain/entities/funnel-stage.entity"
 import { GetCustomerStatisticsUseCase } from "../../../application/use-cases/get-customer-statistics.use-case"
 import { CustomerError } from "../../../domain/errors/customer.error"
 import { LeadFollowUps } from "../../components/lead-follow-ups/lead-follow-ups"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
 
 const lead = (id = 7) =>
   Lead.create(id, 11, 12, `Prospecto ${id}`, null, null, null, null, true, new Date(0), null)
@@ -26,7 +27,7 @@ const stage = FunnelStage.create(31, "Etapa suministrada", 2, true)
 // La etapa actual del prospecto forma parte del catálogo verificado: sin ella el orden no se juzga.
 const currentStage = FunnelStage.create(12, "Etapa actual", 1, false)
 const record = LeadFollowUp.create(9, 7, 21, 31, "Anterior", new Date(0))
-async function setup(server = false) {
+async function setup(server = false, locale?: () => "es" | "en") {
   const profiles: Subject<Result<Lead, CustomerError>>[] = []
   const reads: Subject<Result<readonly LeadFollowUp[], CustomerError>>[] = []
   const catalogs: Subject<Result<readonly FunnelStage[], CustomerError>>[] = []
@@ -78,6 +79,7 @@ async function setup(server = false) {
         Actions.CreateLeadUseCase,
         Actions.UpdateLeadUseCase
       ].map(provide => ({ provide, useValue: { execute: unexpected } })),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -549,5 +551,56 @@ describe("S6 stage-order guidance in the follow-up editor", () => {
     expect(submitButton().disabled).toBe(false)
     await s.submit()
     expect(s.add).toHaveBeenCalledExactlyOnceWith({ leadId: 7, stageId: 31, comment: null })
+  })
+})
+
+describe("T5 follow-up editor copy in the session language", () => {
+  // The editor is attached from the root injector, so the panel that opens it hands its reactive
+  // reader over. Supplied prospect/stage names stay literal; only the relation label is ours.
+  it("speaks the session language in its copy, its validation and its stage relations", async () => {
+    const s = await setup(false, () => "en")
+    await s.respond(s.profiles, Result.success(lead()))
+    s.disclosure().open = true
+    s.disclosure().dispatchEvent(new Event("toggle"))
+    await s.settle()
+    await s.respond(s.reads, Result.success([record]))
+    await s.click("Register follow-up")
+    expect(s.dialog().textContent).toContain("Register follow-up")
+    expect(s.dialog().textContent).toContain("Loading stages…")
+    expect(s.dialog().querySelector('label[for="follow-up-comment"]')!.textContent).toContain(
+      "Comment (optional)"
+    )
+    expect(s.dialog().textContent).toContain("Cancel")
+    expect(s.dialog().textContent).not.toContain("Guardar seguimiento")
+    // Supplied stage and prospect names stay literal in both locales.
+    await s.respond(
+      s.catalogs,
+      Result.success([currentStage, stage, FunnelStage.create(40, "Etapa previa", 0, false)])
+    )
+    const label = (id: string) =>
+      [...s.dialog().querySelectorAll<HTMLOptionElement>("option")]
+        .find(option => option.value === id)!
+        .textContent!.trim()
+    expect(label("12")).toBe("Etapa actual · Current stage (records only)")
+    expect(label("31")).toBe("Etapa suministrada · Final · Next")
+    expect(label("40")).toBe("Etapa previa · Step back (reason required)")
+    expect(s.dialog().textContent).not.toContain("Etapa actual · Etapa actual")
+    // The rollback keeps requiring a reason, now with our own copy and no dispatch.
+    await s.fill("stageId", "40")
+    expect(s.dialog().querySelector('label[for="follow-up-comment"]')!.textContent).toContain(
+      "Comment (required)"
+    )
+    await s.submit()
+    expect(s.add).not.toHaveBeenCalled()
+    expect(s.dialog().querySelector("#follow-up-comment-errors")!.textContent).toContain(
+      "Enter the reason for stepping back"
+    )
+    // A verified next stage still dispatches exactly the captured identity and a null comment.
+    await s.fill("stageId", "31")
+    await s.submit()
+    expect(s.add).toHaveBeenCalledExactlyOnceWith({ leadId: 7, stageId: 31, comment: null })
+    expect(s.dialog().textContent).toContain("Saving…")
+    expect(s.dialog().textContent).not.toContain("Guardando…")
+    expect(s.dialog().textContent).not.toContain("Registrar seguimiento")
   })
 })

@@ -15,6 +15,7 @@ import { LeadFollowUp } from "../../../domain/entities/lead-follow-up.entity"
 import { GetCustomerStatisticsUseCase } from "../../../application/use-cases/get-customer-statistics.use-case"
 import { CustomerError } from "../../../domain/errors/customer.error"
 import { CustomerAcquisitionStore } from "../../state/customer-acquisition.store"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
 
 type Read = Result<readonly LeadFollowUp[], CustomerError>
 const lead = (id = 7) =>
@@ -31,7 +32,11 @@ const rows = (owner = 7) => [
   LeadFollowUp.create(3, owner, 22, 32, null, new Date(0)),
   LeadFollowUp.create(5, owner, 23, 33, "", new Date(1))
 ]
-async function setup(server = false, url = "/admin/customers/leads/7?offset=10&limit=5") {
+async function setup(
+  server = false,
+  url = "/admin/customers/leads/7?offset=10&limit=5",
+  locale?: () => "es" | "en"
+) {
   const session = new BehaviorSubject<AuthSession | null>(
     AuthSession.create("Test", "test@example.test", null, Date.now() + 600000, 7)
   )
@@ -80,6 +85,7 @@ async function setup(server = false, url = "/admin/customers/leads/7?offset=10&l
         Actions.CreateLeadUseCase,
         Actions.UpdateLeadUseCase
       ].map(provide => ({ provide, useValue: { execute: unexpected } })),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -371,5 +377,58 @@ describe("T4 on-demand read-only follow-ups with real root store", () => {
     expect(s.read).not.toHaveBeenCalled()
     expect(s.profile).not.toHaveBeenCalled()
     expect(s.unexpected).not.toHaveBeenCalled()
+  })
+})
+
+describe("T5 follow-ups panel copy in the session language", () => {
+  // The panel is mounted by the prospect detail, inside the `/admin` locale scope, so its own copy
+  // follows the confirmed session language while every supplied follow-up stays literal.
+  it("renders its own copy in the session language while supplied rows stay literal", async () => {
+    const s = await setup(false, undefined, () => "en")
+    await s.loaded()
+    await s.toggle(true)
+    expect(s.panel().textContent).toContain("Loading follow-ups…")
+    expect(s.panel().textContent).toContain("Follow-ups")
+    expect(s.panel().textContent).toContain("Register follow-up")
+    await s.respond(Result.success(rows()))
+    const desktop = s.panel().querySelector("[catalogDesktop]")!
+    expect(desktop.textContent).toContain("Date (UTC)")
+    expect(desktop.textContent).toContain("Stage (ID)")
+    expect(desktop.textContent).toContain("User (ID)")
+    expect(desktop.textContent).toContain("Comment")
+    expect(desktop.querySelector("caption")?.textContent).toContain("Prospect follow-ups")
+    expect(s.panel().querySelector("[catalogMobile]")?.getAttribute("aria-label")).toBe(
+      "Prospect follow-ups"
+    )
+    // Supplied ids, instants, comments and their nulls stay literal.
+    expect(desktop.textContent).toContain("<b>Comentario literal</b>")
+    expect(desktop.textContent).toContain("2026-01-02T12:30:00.000Z")
+    expect(desktop.textContent).toContain("Not registered")
+    expect(s.panel().textContent).toContain("Follow-up ID 9")
+    expect(s.panel().textContent).toContain(
+      "CRM · Order received from the server, with no implicit stage changes"
+    )
+    expect(s.panel().textContent).not.toContain("Seguimientos")
+    expect(s.panel().textContent).not.toContain("No registrado")
+    expect(s.read).toHaveBeenCalledExactlyOnceWith(7)
+  })
+
+  it("maps a read failure and the verified empty page to its own copy in the session language", async () => {
+    const s = await setup(false, undefined, () => "en")
+    await s.loaded()
+    await s.toggle(true)
+    await s.respond(Result.failure(new CustomerError("FORBIDDEN")))
+    expect(s.panel().textContent).toContain("The follow-ups could not be read.")
+    expect(s.panel().textContent).toContain("Check your session and permissions")
+    const retry = [...s.panel().querySelectorAll<HTMLButtonElement>("button")].find(
+      button => button.textContent?.trim() === "Retry follow-ups"
+    )!
+    expect(retry).toBeDefined()
+    retry.click()
+    await s.settle()
+    await s.respond(Result.success([]))
+    expect(s.panel().textContent).toContain("No follow-ups were returned")
+    expect(s.panel().textContent).toContain("The server returned an empty list for this prospect.")
+    expect(s.panel().textContent).not.toContain("Reintentar seguimientos")
   })
 })

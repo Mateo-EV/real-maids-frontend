@@ -1,28 +1,24 @@
 <app-catalog-frame
   titleId="lead-follow-ups-title"
-  title="Seguimientos"
-  description="Consulta y registro de seguimientos del prospecto"
+  [title]="t('followUps.title')"
+  [description]="t('followUps.description')"
   [busy]="!!entry().pendingReads"
 >
   <button catalogControls hlmBtn type="button" [disabled]="writing()" (click)="register()">
-    Registrar seguimiento
+    {{ t("followUps.register") }}
   </button>
   @if (entry(); as read) {
     @if (read.pendingReads) {
       <p role="status" class="flex items-center gap-2 p-4">
-        <hlm-spinner />{{ read.loaded ? "Actualizando seguimientos…" : "Cargando seguimientos…" }}
+        <hlm-spinner />{{ read.loaded ? t("followUps.refreshing") : t("followUps.loading") }}
       </p>
     }
     @if (read.error) {
       <div class="p-4">
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>No se pudieron consultar los seguimientos.</h2>
+          <h2 hlmAlertTitle>{{ t("followUps.errorTitle") }}</h2>
           <p hlmAlertDescription>
-            {{
-              read.loaded
-                ? "Los datos pueden estar desactualizados."
-                : "Verifica tu sesión y permisos o vuelve a intentarlo."
-            }}
+            {{ read.loaded ? t("followUps.errorStale") : t("followUps.errorUnverified") }}
           </p>
         </div>
         <button
@@ -33,7 +29,7 @@
           [disabled]="!!read.pendingReads"
           (click)="load(true)"
         >
-          Reintentar seguimientos
+          {{ t("followUps.retry") }}
         </button>
       </div>
     }
@@ -41,23 +37,25 @@
       @if (!records.length) {
         <div hlmEmpty>
           <div hlmEmptyHeader>
-            <h2 hlmEmptyTitle>No se devolvieron seguimientos</h2>
-            <p hlmEmptyDescription>El servidor devolvió una lista vacía para este prospecto.</p>
+            <h2 hlmEmptyTitle>{{ t("followUps.emptyTitle") }}</h2>
+            <p hlmEmptyDescription>{{ t("followUps.emptyDescription") }}</p>
           </div>
         </div>
       } @else {
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Seguimientos del prospecto
+              {{
+                t("followUps.caption")
+              }}
             </caption>
             <thead hlmTHead>
               <tr hlmTr>
-                <th hlmTh scope="col">ID</th>
-                <th hlmTh scope="col">Fecha (UTC)</th>
-                <th hlmTh scope="col">Etapa (ID)</th>
-                <th hlmTh scope="col">Usuario (ID)</th>
-                <th hlmTh scope="col">Comentario</th>
+                <th hlmTh scope="col">{{ t("followUps.columnId") }}</th>
+                <th hlmTh scope="col">{{ t("followUps.columnDate") }}</th>
+                <th hlmTh scope="col">{{ t("followUps.columnStage") }}</th>
+                <th hlmTh scope="col">{{ t("followUps.columnUser") }}</th>
+                <th hlmTh scope="col">{{ t("followUps.columnComment") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -68,34 +66,40 @@
                   <td hlmTd>{{ record.stageId }}</td>
                   <td hlmTd>{{ record.userId }}</td>
                   <td hlmTd data-comment class="max-w-prose break-words whitespace-pre-wrap">
-                    {{ record.comment ?? "No registrado" }}
+                    {{ record.comment ?? t("detail.notRegistered") }}
                   </td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Seguimientos del prospecto">
+        <ul
+          catalogMobile
+          class="flex flex-col gap-4 p-4"
+          [attr.aria-label]="t('followUps.listLabel')"
+        >
           @for (record of records; track record.id) {
             <li class="min-w-0 rounded-xl border p-4" [attr.data-follow-up-id]="record.id">
-              <h3 class="font-semibold">Seguimiento ID {{ record.id }}</h3>
+              <h3 class="font-semibold">
+                {{ t("followUps.followUpId", { id: record.id }) }}
+              </h3>
               <dl class="my-3 grid gap-2 text-sm">
                 <div>
-                  <dt class="text-muted-foreground">Fecha (UTC)</dt>
+                  <dt class="text-muted-foreground">{{ t("followUps.columnDate") }}</dt>
                   <dd class="break-words">{{ record.occurredAt.toISOString() }}</dd>
                 </div>
                 <div>
-                  <dt class="text-muted-foreground">Etapa (ID)</dt>
+                  <dt class="text-muted-foreground">{{ t("followUps.columnStage") }}</dt>
                   <dd>{{ record.stageId }}</dd>
                 </div>
                 <div>
-                  <dt class="text-muted-foreground">Usuario (ID)</dt>
+                  <dt class="text-muted-foreground">{{ t("followUps.columnUser") }}</dt>
                   <dd>{{ record.userId }}</dd>
                 </div>
                 <div>
-                  <dt class="text-muted-foreground">Comentario</dt>
+                  <dt class="text-muted-foreground">{{ t("followUps.columnComment") }}</dt>
                   <dd data-comment class="break-words whitespace-pre-wrap">
-                    {{ record.comment ?? "No registrado" }}
+                    {{ record.comment ?? t("detail.notRegistered") }}
                   </dd>
                 </div>
               </dl>
@@ -106,6 +110,6 @@
     }
   }
   <p catalogFooter class="text-xs text-muted-foreground">
-    CRM · Orden recibido del servidor, sin cambios de etapa implícitos
+    {{ t("followUps.footer") }}
   </p>
 </app-catalog-frame>
