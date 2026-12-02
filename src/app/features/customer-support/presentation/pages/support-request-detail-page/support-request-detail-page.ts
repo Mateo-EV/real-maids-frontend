@@ -235,6 +235,9 @@ export class SupportRequestDetailPage {
       owner: this.destroyRef,
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
+      // The overlay is created by the root dialog service, so it cannot reach this scope: the
+      // page hands its own reactive read over and the overlay follows a confirmed locale change.
+      locale: this.i18n.language,
       onSaved: () => {
         if (current()) this.toast.success(this.t("detail.messageSaved"))
       }
@@ -268,6 +271,9 @@ export class SupportRequestDetailPage {
       owner: this.destroyRef,
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
+      // The overlay is created by the root dialog service, so it cannot reach this scope: the
+      // page hands its own reactive read over and the overlay follows a confirmed locale change.
+      locale: this.i18n.language,
       onSaved: () => {
         if (current()) this.toast.success(this.t("detail.stateSaved"))
       }

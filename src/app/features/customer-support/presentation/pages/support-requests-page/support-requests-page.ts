@@ -475,6 +475,9 @@ export class SupportRequestsPage implements OnInit {
     const context: SupportRequestCreateContext = {
       owner: this.destroyRef,
       current,
+      // The overlay is created by the root dialog service, so it cannot reach this scope: the
+      // page hands its own reactive read over and the overlay follows a confirmed locale change.
+      locale: this.i18n.language,
       onCreated: () => {
         if (current()) this.toast.success(this.t("inbox.created"))
       }

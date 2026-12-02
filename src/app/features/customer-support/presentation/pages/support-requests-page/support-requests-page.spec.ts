@@ -733,5 +733,41 @@ describe("SupportRequestsPage inbox", () => {
       expect(s.element.querySelector('[role="alert"]')).toBeNull()
       s.http.expectNone(() => true)
     })
+
+    /**
+     * T8/S1 integration: the create overlay is created by the root `HlmDialogService`, so the
+     * inbox must hand its own reactive read over through the context for the overlay to speak the
+     * same language. Nothing about the guarded Cancel/dismissal path changes.
+     */
+    it("opens the create overlay in the same English locale the page applies", async () => {
+      const s = await mount({ locale: () => "en" })
+      s.list().flush(page(0, 20, 45))
+      await s.settle()
+      await s.flushCatalog()
+
+      await s.click("Create case")
+      const drain = async () => {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        await s.settle()
+      }
+      await drain()
+
+      const overlay = document.querySelector<HTMLElement>("app-support-request-create-dialog")
+      expect(overlay, "Create overlay must be mounted").not.toBeNull()
+      expect(overlay!.querySelector("h2")?.textContent?.trim()).toBe("Create case")
+      expect(overlay!.textContent).toContain("Register a support case for a customer.")
+      expect(overlay!.textContent).toContain("Customer (required)")
+      expect(overlay!.querySelector("#support-create-cancel")?.textContent?.trim()).toBe("Cancel")
+      expect(overlay!.querySelector('button[type="submit"]')?.textContent?.trim()).toBe(
+        "Create case"
+      )
+      // The overlay is no longer stuck in the authored Spanish for an English session.
+      expect(overlay!.textContent).not.toMatch(/Crear atención|Datos de la atención|Cancelar/)
+
+      overlay!.querySelector<HTMLButtonElement>("#support-create-cancel")!.click()
+      await drain()
+      expect(document.querySelector("app-support-request-create-dialog")).toBeNull()
+      s.http.expectNone(() => true)
+    })
   })
 })

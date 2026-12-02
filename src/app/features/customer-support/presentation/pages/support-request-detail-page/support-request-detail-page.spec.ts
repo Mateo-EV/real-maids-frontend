@@ -615,5 +615,64 @@ describe("SupportRequestDetailPage", () => {
       expect(text).toContain("2026-03-02T09:30:00.000Z")
       app.http.expectNone(() => true)
     })
+
+    /**
+     * T8/S1 integration: both overlays are created by the root `HlmDialogService`, so the detail
+     * must hand its own reactive read over through the context. The reactive case proves the
+     * handed-over contract is a live signal, not a snapshot of the language at click time.
+     */
+    it("opens the reply and change-state overlays in the locale the page applies", async () => {
+      const locale = signal<"es" | "en">("en")
+      const app = await setup("/admin/support/17", { locale: () => locale() })
+      app.pending().flush(detailDto())
+      await app.settle()
+      const drain = async () => {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        await app.settle()
+      }
+      const open = async (label: string) => {
+        const control = [
+          ...app.element().querySelectorAll<HTMLButtonElement>("app-catalog-frame header button")
+        ].find(button => button.textContent?.trim() === label)
+        expect(control, label).toBeDefined()
+        expect(control!.disabled, label).toBe(false)
+        control!.click()
+        await drain()
+      }
+      const overlay = (selector: string) =>
+        document.querySelector<HTMLElement>(selector) as HTMLElement | null
+
+      await open("Add message")
+      const reply = overlay("app-support-message-dialog")
+      expect(reply, "Reply overlay must be mounted").not.toBeNull()
+      expect(reply!.querySelector("h2")?.textContent?.trim()).toBe("Add message")
+      // Supplied values stay exactly as the backend sent them, in every locale.
+      expect(reply!.textContent).toContain("Case #17")
+      expect(reply!.textContent).toContain("No puedo ver mi factura")
+      expect(reply!.textContent).not.toMatch(/Agregar mensaje|Mensaje \(obligatorio\)/)
+      reply!.querySelector<HTMLButtonElement>("#support-message-cancel")!.click()
+      await drain()
+      expect(overlay("app-support-message-dialog")).toBeNull()
+
+      await open("Change status")
+      const state = overlay("app-support-state-dialog")
+      expect(state, "State overlay must be mounted").not.toBeNull()
+      expect(state!.querySelector("h2")?.textContent?.trim()).toBe("Change status")
+      expect(state!.textContent).toContain("Current status: RECIBIDA · Recibida")
+      expect(
+        state!.querySelector<HTMLSelectElement>("#support-state-target")?.options[0].textContent
+      ).toBe("Select a target status")
+      expect(state!.textContent).not.toMatch(/Cambiar estado|Estado destino/)
+
+      // A confirmed locale change reaches the open overlay: the context carries the live read.
+      locale.set("es")
+      await drain()
+      expect(state!.querySelector("h2")?.textContent?.trim()).toBe("Cambiar estado")
+      expect(state!.textContent).toContain("Estado actual: RECIBIDA · Recibida")
+      state!.querySelector<HTMLButtonElement>("#support-state-cancel")!.click()
+      await drain()
+      expect(overlay("app-support-state-dialog")).toBeNull()
+      app.http.expectNone(() => true)
+    })
   })
 })
