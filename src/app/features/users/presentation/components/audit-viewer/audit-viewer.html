@@ -11,10 +11,10 @@
     <div class="flex gap-4 border-b pb-4 flex-col lg:flex-row justify-between">
       <div>
         <h1 id="audit-title" class="text-lg font-bold tracking-tight text-primary">
-          Visor de Auditoría y Trazabilidad
+          {{ t("viewer.title") }}
         </h1>
         <p class="mt-1 text-xs text-muted-foreground">
-          Consulta quién, cuándo y qué registro cambió.
+          {{ t("viewer.description") }}
         </p>
       </div>
       <div
@@ -22,7 +22,9 @@
         data-audit-toolbar
       >
         <div hlmField class="min-w-0 w-full sm:flex-1">
-          <label hlmFieldLabel for="audit-actor" class="text-xs">Usuario responsable</label>
+          <label hlmFieldLabel for="audit-actor" class="text-xs">{{
+            t("viewer.actorLabel")
+          }}</label>
           <hlm-combobox
             [value]="selectedActor() ? '' + selectedActor()!.id : 'all'"
             [search]="filterModel().actorSearch"
@@ -38,25 +40,25 @@
               <span
                 hlmComboboxValue
                 class="min-w-0 truncate"
-                placeholder="Todos los actores"
+                [placeholder]="t('viewer.actorAll')"
               ></span>
             </hlm-combobox-trigger>
             <hlm-combobox-content *hlmComboboxPortal class="max-w-[calc(100vw-2rem)]">
-              <label for="audit-actor-search" class="sr-only"
-                >Buscar actor por nombre o correo</label
-              >
+              <label for="audit-actor-search" class="sr-only">{{
+                t("viewer.actorSearchLabel")
+              }}</label>
               <input
                 hlmInput
                 brnComboboxInput
                 id="audit-actor-search"
-                placeholder="Buscar nombre o correo…"
+                [placeholder]="t('viewer.actorSearchPlaceholder')"
                 aria-describedby="audit-actor-help"
                 [attr.aria-activedescendant]="activeActorOption()"
               />
               <div hlmComboboxList>
-                <hlm-combobox-item value="all" [disabled]="exporting()"
-                  >Todos los actores</hlm-combobox-item
-                >
+                <hlm-combobox-item value="all" [disabled]="exporting()">{{
+                  t("viewer.actorAll")
+                }}</hlm-combobox-item>
                 @for (actor of actorOptions(); track actor.id) {
                   <hlm-combobox-item
                     [value]="'' + actor.id"
@@ -70,32 +72,32 @@
               </div>
               <div
                 class="flex items-center justify-between gap-2 border-t pt-2"
-                aria-label="Páginas de actores"
+                [attr.aria-label]="t('viewer.actorPages')"
               >
                 <button
                   hlmBtn
                   variant="outline"
                   size="sm"
                   type="button"
-                  aria-label="Actores anteriores"
+                  [attr.aria-label]="t('viewer.actorPreviousLabel')"
                   [disabled]="exporting() || !actorReady() || actorPage() <= 1"
                   (click)="goToActorPage(actorPage() - 1)"
                 >
-                  Anterior
+                  {{ t("viewer.actorPrevious") }}
                 </button>
-                <span class="text-xs text-muted-foreground"
-                  >Página {{ actorPage() }} de {{ actorPageCount() }}</span
-                >
+                <span class="text-xs text-muted-foreground">{{
+                  t("viewer.actorPage", { page: actorPage(), pages: actorPageCount() })
+                }}</span>
                 <button
                   hlmBtn
                   variant="outline"
                   size="sm"
                   type="button"
-                  aria-label="Actores siguientes"
+                  [attr.aria-label]="t('viewer.actorNextLabel')"
                   [disabled]="exporting() || !actorReady() || actorPage() >= actorPageCount()"
                   (click)="goToActorPage(actorPage() + 1)"
                 >
-                  Siguiente
+                  {{ t("viewer.actorNext") }}
                 </button>
               </div>
             </hlm-combobox-content>
@@ -113,13 +115,13 @@
           (click)="advancedOpen.set(!advancedOpen())"
         >
           <ng-icon name="lucideSlidersHorizontal" aria-hidden="true" />
-          Más filtros
+          {{ t("viewer.moreFilters") }}
           @if (secondaryCount()) {
             <span
               hlmBadge
               variant="secondary"
               data-audit-secondary-count
-              [attr.aria-label]="secondaryCount() + ' filtros adicionales aplicados'"
+              [attr.aria-label]="t('viewer.secondaryCount', { count: secondaryCount() })"
               >{{ secondaryCount() }}</span
             >
           }
@@ -134,16 +136,16 @@
           (click)="exportCsv()"
         >
           @if (exporting()) {
-            <hlm-spinner aria-label="Exportando" />
+            <hlm-spinner [aria-label]="t('viewer.exportingLabel')" />
           }
-          {{ exporting() ? "Exportando…" : "Exportar CSV" }}
+          {{ exporting() ? t("viewer.exporting") : t("viewer.exportCsv") }}
         </button>
       </div>
     </div>
     <div id="audit-advanced" [hidden]="!advancedOpen()">
       <div class="catalog-filter-row grid min-w-0 grid-cols-1 items-start gap-3 md:grid-cols-2">
         <div hlmField class="min-w-0">
-          <label hlmFieldLabel for="audit-from">Desde (UTC)</label>
+          <label hlmFieldLabel for="audit-from">{{ t("viewer.from") }}</label>
           <hlm-input-group>
             <input
               #from
@@ -156,11 +158,11 @@
             />
           </hlm-input-group>
           @for (error of filterForm.fromUTC().errors(); track error) {
-            <hlm-field-error>{{ error.message }}</hlm-field-error>
+            <hlm-field-error>{{ t("viewer.invalidDay") }}</hlm-field-error>
           }
         </div>
         <div hlmField class="min-w-0">
-          <label hlmFieldLabel for="audit-to">Hasta (UTC)</label>
+          <label hlmFieldLabel for="audit-to">{{ t("viewer.to") }}</label>
           <hlm-input-group>
             <input
               #to
@@ -173,32 +175,32 @@
             />
           </hlm-input-group>
           @for (error of filterForm.toUTC().errors(); track error) {
-            <hlm-field-error>{{ error.message }}</hlm-field-error>
+            <hlm-field-error>{{ t("viewer.invalidDay") }}</hlm-field-error>
           }
         </div>
         <div hlmField class="min-w-0">
-          <label hlmFieldLabel for="audit-entity">Entidad</label>
+          <label hlmFieldLabel for="audit-entity">{{ t("common.entity") }}</label>
           <hlm-native-select
             selectId="audit-entity"
             [value]="filters().entity ?? ''"
             [disabled]="exporting()"
             (valueChange)="setEntity($event)"
           >
-            <option value="">Todas las entidades</option>
+            <option value="">{{ t("viewer.allEntities") }}</option>
             @for (entity of entities; track entity) {
               <option [value]="entity">{{ entity }}</option>
             }
           </hlm-native-select>
         </div>
         <div hlmField class="min-w-0">
-          <label hlmFieldLabel for="audit-action">Acción</label>
+          <label hlmFieldLabel for="audit-action">{{ t("common.action") }}</label>
           <hlm-native-select
             selectId="audit-action"
             [value]="filters().action ?? ''"
             [disabled]="exporting()"
             (valueChange)="setAction($event)"
           >
-            <option value="">Todas las acciones</option>
+            <option value="">{{ t("viewer.allActions") }}</option>
             @for (action of actions; track action) {
               <option [value]="action">{{ action }}</option>
             }
@@ -207,7 +209,10 @@
       </div>
     </div>
     @if (appliedChips().length) {
-      <div class="flex min-w-0 flex-wrap items-center gap-2" aria-label="Filtros aplicados">
+      <div
+        class="flex min-w-0 flex-wrap items-center gap-2"
+        [attr.aria-label]="t('viewer.appliedFilters')"
+      >
         @for (chip of appliedChips(); track chip.field) {
           <span hlmBadge variant="secondary" class="max-w-full" data-audit-chip>
             <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ chip.label }}</span>
@@ -216,7 +221,7 @@
               variant="ghost"
               size="icon-xs"
               type="button"
-              [attr.aria-label]="'Quitar ' + chip.label"
+              [attr.aria-label]="t('viewer.removeFilter', { label: chip.label })"
               [disabled]="exporting()"
               (click)="removeFilter(chip.field); more.focus()"
             >
@@ -233,26 +238,24 @@
           [disabled]="exporting()"
           (click)="clearFilters(); more.focus()"
         >
-          Limpiar todo
+          {{ t("viewer.clearAll") }}
         </button>
       </div>
     }
   </form>
 
   <p id="audit-range-help" class="mt-2 text-xs text-muted-foreground">
-    Días UTC, desde y hasta incluidos. CSV: todos los resultados del filtro, máximo 10000 eventos.
+    {{ t("viewer.rangeHelp", { max: 10000 }) }}
   </p>
   <p id="audit-actor-help" class="mt-2 text-xs text-muted-foreground">
-    Busca usuarios y selecciona un actor. La búsqueda no cambia el filtro seleccionado. Actores
-    históricos o eliminados pueden no aparecer; Todos los actores conserva sus eventos. Los
-    resultados, totales y CSV provienen de auditoría del servidor, no del catálogo de usuarios.
+    {{ t("viewer.actorHelp") }}
   </p>
   @if (actors.loading()) {
-    <p class="mt-2 text-xs text-muted-foreground" role="status">Buscando actores…</p>
+    <p class="mt-2 text-xs text-muted-foreground" role="status">{{ t("viewer.actorsLoading") }}</p>
   } @else if (actors.error()) {
     <div hlmAlert variant="destructive" class="mt-3" role="alert">
-      <h2 hlmAlertTitle>No pudimos buscar actores</h2>
-      <p hlmAlertDescription>El actor elegido y la consulta de auditoría se conservan.</p>
+      <h2 hlmAlertTitle>{{ t("viewer.actorsErrorTitle") }}</h2>
+      <p hlmAlertDescription>{{ t("viewer.actorsErrorDescription") }}</p>
       <button
         hlmBtn
         variant="outline"
@@ -261,23 +264,26 @@
         [disabled]="exporting()"
         (click)="retryActors()"
       >
-        Reintentar búsqueda de actores
+        {{ t("viewer.actorsRetry") }}
       </button>
     </div>
   } @else if (!actorOptions().length) {
     <p class="mt-2 text-xs text-muted-foreground" role="status">
-      Sin coincidencias. Esto no indica ausencia de eventos.
+      {{ t("viewer.actorsEmpty") }}
     </p>
   }
   @if (exportError()) {
     <div hlmAlert variant="destructive" class="mt-4" role="alert">
-      <h2 hlmAlertTitle>No se inició la descarga</h2>
-      <p hlmAlertDescription>{{ exportError() }} Reintenta con Exportar CSV.</p>
+      <h2 hlmAlertTitle>{{ t("viewer.exportErrorTitle") }}</h2>
+      <p hlmAlertDescription>
+        {{ exportError() }}
+        {{ t("viewer.exportRetryHint", { action: t("viewer.exportCsv") }) }}
+      </p>
     </div>
   }
   @if (store.loading()) {
     <div class="flex flex-col gap-3 py-4" role="status">
-      <p class="text-xs text-muted-foreground">Cargando auditoría…</p>
+      <p class="text-xs text-muted-foreground">{{ t("viewer.loading") }}</p>
       @for (row of [1, 2, 3, 4, 5]; track row) {
         <div class="grid grid-cols-3 gap-4 border-b py-3" aria-hidden="true">
           <span hlmSkeleton class="h-4 w-full"></span><span hlmSkeleton class="h-4 w-full"></span
@@ -287,27 +293,27 @@
     </div>
   }
   @if (store.refreshing()) {
-    <p class="mt-3 text-sm" role="status">Actualizando auditoría…</p>
+    <p class="mt-3 text-sm" role="status">{{ t("viewer.refreshing") }}</p>
   }
   @if (store.error(); as error) {
     <div hlmAlert variant="destructive" class="mt-4" role="alert">
-      <h2 hlmAlertTitle>No pudimos consultar la auditoría</h2>
+      <h2 hlmAlertTitle>{{ t("viewer.errorTitle") }}</h2>
       <p hlmAlertDescription>
-        {{ error.message }}
+        {{ t(readErrorKey(error.code)) }}
         @if (store.hasVerifiedResult()) {
-          Los resultados conservados pueden estar desactualizados.
+          {{ t("viewer.stale") }}
         }
       </p>
     </div>
     <button hlmBtn variant="outline" size="sm" class="mt-3" type="button" (click)="retry()">
-      Reintentar
+      {{ t("common.retry") }}
     </button>
   }
   @if (store.hasVerifiedResult() && !store.items().length) {
     <hlm-empty
-      ><h2 hlmEmptyTitle>Sin resultados</h2>
+      ><h2 hlmEmptyTitle>{{ t("viewer.emptyTitle") }}</h2>
       <p hlmEmptyDescription>
-        No hay registros para estos filtros. Prueba otra fecha o limpia los filtros.
+        {{ t("viewer.emptyDescription") }}
       </p>
       <button
         hlmBtn
@@ -316,25 +322,37 @@
         [disabled]="exporting()"
         (click)="clearFilters()"
       >
-        Mostrar todos
+        {{ t("viewer.showAll") }}
       </button></hlm-empty
     >
   } @else if (store.hasVerifiedResult()) {
     <div class="mt-2 hidden overflow-x-auto lg:block">
       <table hlmTable class="w-full text-xs">
         <caption class="sr-only">
-          Registros de auditoría, fechas en UTC
+          {{
+            t("viewer.caption")
+          }}
         </caption>
         <thead hlmTHead class="bg-background">
           <tr hlmTr>
-            <th hlmTh scope="col" class="text-xs uppercase text-primary">Timestamp (UTC)</th>
-            <th hlmTh scope="col" class="text-xs uppercase text-primary">Usuario responsable</th>
-            <th hlmTh scope="col" class="text-xs uppercase text-primary">Acción</th>
-            <th hlmTh scope="col" class="text-xs uppercase text-primary">Entidad afectada</th>
-            <th hlmTh scope="col" class="text-xs uppercase text-primary">ID registro</th>
-            <th hlmTh scope="col" class="text-xs uppercase text-primary">IP / Origen</th>
+            <th hlmTh scope="col" class="text-xs uppercase text-primary">
+              {{ t("viewer.columnTimestamp") }}
+            </th>
+            <th hlmTh scope="col" class="text-xs uppercase text-primary">
+              {{ t("viewer.actorLabel") }}
+            </th>
+            <th hlmTh scope="col" class="text-xs uppercase text-primary">
+              {{ t("common.action") }}
+            </th>
+            <th hlmTh scope="col" class="text-xs uppercase text-primary">
+              {{ t("viewer.columnEntity") }}
+            </th>
+            <th hlmTh scope="col" class="text-xs uppercase text-primary">
+              {{ t("viewer.columnRecordId") }}
+            </th>
+            <th hlmTh scope="col" class="text-xs uppercase text-primary">{{ t("common.ip") }}</th>
             <th hlmTh scope="col" class="text-right text-xs uppercase text-primary">
-              Detalle (diff)
+              {{ t("viewer.columnDetail") }}
             </th>
           </tr>
         </thead>
@@ -345,7 +363,7 @@
                 {{ log.date | date: "yyyy-MM-dd HH:mm:ss" : "UTC" }}
               </td>
               <td hlmTd class="font-medium">
-                {{ log.actor ?? "No disponible" }}
+                {{ log.actor ?? t("common.unavailable") }}
                 @if (log.userId !== null) {
                   (#USR-{{ log.userId }})
                 }
@@ -354,9 +372,9 @@
                 <span hlmBadge variant="outline" class="font-mono text-xs">{{ log.action }}</span>
               </td>
               <td hlmTd class="font-mono">{{ log.entity }}</td>
-              <td hlmTd class="font-mono">{{ log.recordId ?? "No disponible" }}</td>
+              <td hlmTd class="font-mono">{{ log.recordId ?? t("common.unavailable") }}</td>
               <td hlmTd class="font-mono text-xs text-muted-foreground">
-                {{ log.ip ?? "No disponible" }}
+                {{ log.ip ?? t("common.unavailable") }}
               </td>
               <td hlmTd class="text-right">
                 <button
@@ -365,10 +383,10 @@
                   size="sm"
                   data-audit-detail
                   type="button"
-                  [attr.aria-label]="'Ver detalle LOG-' + log.id"
+                  [attr.aria-label]="t('viewer.viewDetailLabel', { id: log.id })"
                   (click)="showDetail(log)"
                 >
-                  {{ log.changes?.length ? "Ver cambios" : "Ver detalle" }}
+                  {{ log.changes?.length ? t("viewer.viewChanges") : t("viewer.viewDetail") }}
                 </button>
               </td>
             </tr>
@@ -381,7 +399,7 @@
         <article class="rounded-lg border p-3" [attr.data-audit-card]="log.id">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-sm font-semibold">
-              {{ log.actor ?? "No disponible" }}
+              {{ log.actor ?? t("common.unavailable") }}
               @if (log.userId !== null) {
                 · #USR-{{ log.userId }}
               }
@@ -389,26 +407,26 @@
             <span hlmBadge variant="outline">{{ log.action }}</span>
           </div>
           <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
-            <dt class="text-muted-foreground">Fecha UTC</dt>
+            <dt class="text-muted-foreground">{{ t("common.date") }}</dt>
             <dd class="font-mono break-words">
               {{ log.date | date: "yyyy-MM-dd HH:mm:ss" : "UTC" }}
             </dd>
-            <dt class="text-muted-foreground">Entidad</dt>
+            <dt class="text-muted-foreground">{{ t("common.entity") }}</dt>
             <dd class="font-mono break-words">{{ log.entity }}</dd>
-            <dt class="text-muted-foreground">Registro</dt>
-            <dd class="font-mono break-words">{{ log.recordId ?? "No disponible" }}</dd>
-            <dt class="text-muted-foreground">IP / Origen</dt>
-            <dd class="font-mono break-words">{{ log.ip ?? "No disponible" }}</dd>
+            <dt class="text-muted-foreground">{{ t("common.record") }}</dt>
+            <dd class="font-mono break-words">{{ log.recordId ?? t("common.unavailable") }}</dd>
+            <dt class="text-muted-foreground">{{ t("common.ip") }}</dt>
+            <dd class="font-mono break-words">{{ log.ip ?? t("common.unavailable") }}</dd>
           </dl>
           <button
             hlmBtn
             variant="link"
             size="sm"
             type="button"
-            [attr.aria-label]="'Ver detalle LOG-' + log.id"
+            [attr.aria-label]="t('viewer.viewDetailLabel', { id: log.id })"
             (click)="showDetail(log)"
           >
-            {{ log.changes?.length ? "Ver cambios" : "Ver detalle" }}
+            {{ log.changes?.length ? t("viewer.viewChanges") : t("viewer.viewDetail") }}
           </button>
         </article>
       }
@@ -417,12 +435,12 @@
   @if (store.hasVerifiedResult()) {
     <div class="mt-4 flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
       <p class="text-xs text-muted-foreground">
-        Mostrando {{ rangeStart() }}–{{ rangeEnd() }} de {{ store.total() }} registros
+        {{ t("viewer.range", { start: rangeStart(), end: rangeEnd(), total: store.total() }) }}
       </p>
       <app-table-pagination
         [currentPage]="page()"
         [pageCount]="pageCount()"
-        label="Paginación de auditoría"
+        [label]="t('viewer.paginationLabel')"
         (pageSelected)="goToPage($event)"
       />
     </div>

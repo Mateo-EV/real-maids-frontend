@@ -33,11 +33,12 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import {
+  AuditFilters,
   AUDIT_ACTIONS,
   AUDIT_ENTITIES,
-  AuditFilters,
   validAuditDay
 } from "../../../domain/models/audit-query"
+import type { AuditLogErrorCode } from "../../../domain/errors/audit-log.error"
 import { AuditLog } from "../../../domain/entities/audit-log.entity"
 import { ExportAuditLogsUseCase } from "../../../application/use-cases/export-audit-logs.use-case"
 import { AuditCsvDownload } from "../../../infrastructure/export/audit-csv-download"
@@ -45,6 +46,13 @@ import { UserStore } from "../../state/user.store"
 import { UserListQuery } from "../../../domain/models/user-list-query"
 import { AuditLogsStore } from "../../state/audit-logs.store"
 import { AuditDetail, AuditDetailContext } from "../audit-detail/audit-detail"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import {
+  iamAuditErrorKey,
+  iamAuditMessage,
+  IamAuditMessageKey
+} from "../../i18n/iam-audit.messages"
 
 @Component({
   selector: "app-audit-viewer",
@@ -78,6 +86,10 @@ export class AuditViewer implements OnInit {
   private readonly downloader = inject(AuditCsvDownload)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** T6b/S1: the locale `/admin` installs; the whole viewer inherits it and re-renders on change. */
+  private readonly localeScope = inject(LocaleScope)
+  /** Reactive locale handed to the root detail dialog, which cannot reach the shell's scope. */
+  readonly locale = this.localeScope.language
   private request?: Subscription
   readonly entities = AUDIT_ENTITIES
   readonly actions = AUDIT_ACTIONS
@@ -96,10 +108,26 @@ export class AuditViewer implements OnInit {
   )
   readonly rangeEnd = computed(() => Math.min(this.page() * this.pageSize, this.store.total()))
   readonly exporting = signal(false)
-  readonly exportError = signal("")
+  /**
+   * T6b/S1: export feedback as a copy key instead of a frozen sentence. The sentences come from this
+   * flow's catalog — the domain's Spanish map is project copy, not backend text — so the alert and
+   * the strings the specs read both follow the applied locale.
+   */
+  readonly exportErrorKey = signal<IamAuditMessageKey | null>(null)
+  readonly exportError = computed(() => {
+    const key = this.exportErrorKey()
+    return key ? this.t(key) : ""
+  })
+  /** Copy key of a typed read failure; resolved in the template so a locale change re-renders it. */
+  readonly readErrorKey = (code: AuditLogErrorCode): IamAuditMessageKey => iamAuditErrorKey(code)
   readonly users = inject(UserStore)
   private readonly actorQuery = signal<UserListQuery>({ offset: 0, limit: 10 })
   readonly actors = this.users.selectQuery(this.actorQuery)
+
+  /** Copy of this viewer in the locale the `/admin` shell applies, placeholders resolved. */
+  t(key: IamAuditMessageKey, params?: MessageParams): string {
+    return iamAuditMessage(this.locale(), key, params)
+  }
   private actorRequest?: Subscription
   readonly selectedActor = signal<{ id: number; name: string; email: string } | undefined>(
     undefined
@@ -183,19 +211,23 @@ export class AuditViewer implements OnInit {
     const chips: { field: "userId" | "fromUTC" | "toUTC" | "entity" | "action"; label: string }[] =
       []
     if (filters.userId !== undefined)
-      chips.push({ field: "userId", label: `Actor: ${this.actorLabel(String(filters.userId))}` })
-    for (const [field, title] of [
-      ["fromUTC", "Desde (UTC)"],
-      ["toUTC", "Hasta (UTC)"],
-      ["entity", "Entidad"],
-      ["action", "Acción"]
+      chips.push({
+        field: "userId",
+        label: this.t("viewer.chipActor", { value: this.actorLabel(String(filters.userId)) })
+      })
+    for (const [field, key] of [
+      ["fromUTC", "viewer.chipFrom"],
+      ["toUTC", "viewer.chipTo"],
+      ["entity", "viewer.chipEntity"],
+      ["action", "viewer.chipAction"]
     ] as const) {
-      if (filters[field]) chips.push({ field, label: `${title}: ${filters[field]}` })
+      if (filters[field])
+        chips.push({ field, label: this.t(key, { value: filters[field] as string }) })
     }
     return chips
   })
   readonly actorLabel = (value: string): string => {
-    if (value === "all") return "Todos los actores"
+    if (value === "all") return this.t("viewer.actorAll")
     const actor =
       this.selectedActor()?.id === Number(value)
         ? this.selectedActor()
@@ -203,12 +235,12 @@ export class AuditViewer implements OnInit {
     return actor ? `${actor.name} · ${actor.email} (USR-${actor.id})` : `USR-${value}`
   }
   readonly actorOptionLabel = (value: string): string => {
-    if (value === "all") return "Todos los actores"
+    if (value === "all") return this.t("viewer.actorAll")
     const actor =
       this.selectedActor()?.id === Number(value)
         ? this.selectedActor()
         : this.actorOptions().find(user => String(user.id) === value)
-    return actor ? `${actor.name} · ${actor.email}` : "Actor no disponible"
+    return actor ? `${actor.name} · ${actor.email}` : this.t("viewer.actorUnavailable")
   }
   // The server filters names/emails; Brain must not filter the returned page again.
   readonly showActorOption = () => true
@@ -240,9 +272,7 @@ export class AuditViewer implements OnInit {
     for (const field of [path.fromUTC, path.toUTC]) {
       disabled(field, () => this.exporting())
       validate(field, ({ value }) =>
-        !value() || validAuditDay(value())
-          ? undefined
-          : { kind: "date", message: "Usa una fecha válida AAAA-MM-DD." }
+        !value() || validAuditDay(value()) ? undefined : { kind: "date" }
       )
     }
     disabled(path.actorSearch, () => this.exporting())
@@ -284,7 +314,7 @@ export class AuditViewer implements OnInit {
   }
   private updateFilters(filters: AuditFilters): void {
     if (this.destroyRef.destroyed || this.exporting()) return
-    this.exportError.set("")
+    this.exportErrorKey.set(null)
     this.filters.set(filters)
     this.page.set(1)
     this.read()
@@ -349,7 +379,7 @@ export class AuditViewer implements OnInit {
   showDetail(log: AuditLog): void {
     if (this.destroyRef.destroyed) return
     this.dialogs.open<void, AuditDetailContext>(AuditDetail, {
-      context: { logId: log.id },
+      context: { logId: log.id, locale: this.locale },
       showCloseButton: false,
       disableClose: true,
       autoFocus: "first-tabbable",
@@ -368,7 +398,7 @@ export class AuditViewer implements OnInit {
       return
     this.actorOpen.set("closed")
     this.exporting.set(true)
-    this.exportError.set("")
+    this.exportErrorKey.set(null)
     const filters = { ...this.filters() }
     defer(() => this.exporter.execute(filters))
       .pipe(
@@ -379,16 +409,15 @@ export class AuditViewer implements OnInit {
         next: result => {
           if (this.destroyRef.destroyed) return
           if (!result.success) {
-            this.exportError.set(result.error.message)
+            this.exportErrorKey.set(iamAuditErrorKey(result.error.code))
             return
           }
           const downloaded = this.downloader.download(result.data)
-          if (downloaded.success) this.toast.success("Descarga de auditoría iniciada")
-          else this.exportError.set(downloaded.error.message)
+          if (downloaded.success) this.toast.success(this.t("viewer.exportStarted"))
+          else this.exportErrorKey.set(iamAuditErrorKey(downloaded.error.code))
         },
         error: () => {
-          if (!this.destroyRef.destroyed)
-            this.exportError.set("No se pudo exportar la auditoría. Inténtalo de nuevo.")
+          if (!this.destroyRef.destroyed) this.exportErrorKey.set("viewer.exportFailed")
         }
       })
   }
