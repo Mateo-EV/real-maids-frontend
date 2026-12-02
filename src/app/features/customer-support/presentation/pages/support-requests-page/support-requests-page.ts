@@ -15,6 +15,8 @@ import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTableImports } from "@spartan-ng/helm/table"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CustomersStore } from "@/app/features/customers/presentation/state/customers.store"
 import {
   CatalogCombobox,
@@ -37,6 +39,11 @@ import {
   SupportRequestCreateDialog
 } from "../../components/support-request-create-dialog/support-request-create-dialog"
 import { SupportMetrics } from "../../components/support-metrics/support-metrics"
+import {
+  SupportAdminMessageKey,
+  supportAdminInboxErrorKey,
+  supportAdminMessage
+} from "../../i18n/support-admin.messages"
 import { SupportRequestsStore } from "../../state/support-requests.store"
 import {
   noSupportFilters,
@@ -70,7 +77,6 @@ function listQuery(offset: number, limit: number, filters: SupportFilterValues):
  * and only the cleared filter offers an empty value (an absence of identity, not a name).
  */
 const customerPage = { offset: 0, limit: 20 } as const
-const anyCustomer: CatalogComboboxOption = { value: "", label: "Todos los clientes" }
 const searchDebounceMs = 250
 const anyState = ""
 
@@ -119,6 +125,8 @@ export class SupportRequestsPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** The locale scope the `/admin` shell installs; this page never installs its own. */
+  private readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private dialogIdentity: object | undefined
   /** The root store owns the shared pending gate; the page only mirrors it into controls. */
@@ -198,9 +206,7 @@ export class SupportRequestsPage implements OnInit {
   )
   readonly error = computed(() => this.list().error ?? this.admissionError())
   readonly typeEntry = computed(() => this.store.selectRequestTypes())
-  readonly typeError = computed(() =>
-    this.typeEntry().error ? "No se pudieron cargar los tipos de atención." : ""
-  )
+  readonly typeError = computed(() => (this.typeEntry().error ? this.t("inbox.typeError") : ""))
   readonly filtersActive = computed(() => {
     const filters = this.filters()
     return !!(
@@ -216,8 +222,13 @@ export class SupportRequestsPage implements OnInit {
     () => this.customerEntry().loading || this.customerEntry().refreshing
   )
   readonly customerError = computed(() =>
-    this.customerEntry().error ? "No se pudieron cargar los clientes." : ""
+    this.customerEntry().error ? this.t("inbox.customerError") : ""
   )
+  /** The cleared filter names no identity, and its label follows the active locale. */
+  private readonly anyCustomer = computed<CatalogComboboxOption>(() => ({
+    value: "",
+    label: this.t("inbox.customerAll")
+  }))
   /** Verified type options plus the retained identity; nothing is invented locally. */
   readonly typeOptions = computed<readonly CatalogComboboxOption[]>(() => {
     const loaded = (this.typeEntry().result ?? []).map(type => ({
@@ -230,7 +241,7 @@ export class SupportRequestsPage implements OnInit {
           ...loaded,
           {
             value: String(selected.id),
-            label: `${this.retainedLabel(selected, "Tipo")} · no disponible`
+            label: this.t("inbox.typeRetained", { id: selected.id })
           }
         ]
       : loaded
@@ -248,11 +259,11 @@ export class SupportRequestsPage implements OnInit {
         ? [
             {
               value: String(selected.id),
-              label: `${this.retainedLabel(selected, "Cliente")} · no disponible en esta página`
+              label: this.t("inbox.customerRetained", { id: selected.id })
             }
           ]
         : []
-    return [...(selected ? [anyCustomer] : []), ...retained, ...loaded]
+    return [...(selected ? [this.anyCustomer()] : []), ...retained, ...loaded]
   })
   readonly customerLabel = computed(() => {
     const selected = this.selectedCustomer()
@@ -260,35 +271,28 @@ export class SupportRequestsPage implements OnInit {
     const value = String(selected.id)
     return (
       this.customerOptions().find(option => option.value === value)?.label ??
-      this.retainedLabel(selected, "Cliente")
+      this.retainedLabel(selected)
     )
   })
   readonly filterSelects = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "support-filter-state",
-      label: "Estado",
-      allLabel: "Todos los estados",
+      label: this.t("inbox.stateFilter"),
+      allLabel: this.t("inbox.stateAll"),
       value: this.filters().state,
       // S4: the backend's fixed state enum; there is no status catalog endpoint.
       options: SUPPORT_STATE_CODES.map(code => ({ value: code, label: code }))
     }
   ])
   readonly filterDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "support-filter-from", label: "Desde", value: this.filters().from },
-    { id: "support-filter-until", label: "Hasta", value: this.filters().until }
+    { id: "support-filter-from", label: this.t("inbox.from"), value: this.filters().from },
+    { id: "support-filter-until", label: this.t("inbox.to"), value: this.filters().until }
   ])
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar atenciones."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNAVAILABLE":
-        return "No se pudo iniciar la consulta de atenciones. Inténtalo de nuevo."
-      default:
-        return "No se pudieron cargar las atenciones. Inténtalo de nuevo."
-    }
-  })
+  /**
+   * The read failure is a copy key mapped by documented code, never the store's own message:
+   * a later locale change re-renders the interval that is already painted.
+   */
+  readonly errorMessage = computed(() => this.t(supportAdminInboxErrorKey(this.error()?.code)))
 
   setSelect(id: string, value: string): void {
     if (this.destroyRef.destroyed || this.departing || !this.scope.check()) return
@@ -327,9 +331,7 @@ export class SupportRequestsPage implements OnInit {
     const retained = this.selectedCustomer()
     const label =
       loaded?.label ??
-      (retained && String(retained.id) === value
-        ? this.retainedLabel(retained, "Cliente")
-        : undefined)
+      (retained && String(retained.id) === value ? this.retainedLabel(retained) : undefined)
     if (!label) return
     this.selectedCustomer.set({ id: customerId, label })
     this.changeFilters({ customerId: value })
@@ -382,8 +384,13 @@ export class SupportRequestsPage implements OnInit {
    * A blank label is a filter that only the URL named yet, so the identity is described by
    * its own value instead of borrowing a name from somewhere else.
    */
-  private retainedLabel(selected: { id: number; label: string }, kind: string): string {
-    return selected.label || `${kind} #${selected.id}`
+  private retainedLabel(selected: { id: number; label: string }): string {
+    return selected.label || this.t("inbox.customerIdentity", { id: selected.id })
+  }
+
+  /** Resolved at paint time, so a confirmed locale change re-renders this page's own copy. */
+  t(key: SupportAdminMessageKey, params?: MessageParams): string {
+    return supportAdminMessage(this.i18n.language(), key, params)
   }
 
   private entryQuery(params: ParamMap): Query {
@@ -469,7 +476,7 @@ export class SupportRequestsPage implements OnInit {
       owner: this.destroyRef,
       current,
       onCreated: () => {
-        if (current()) this.toast.success("Atención creada correctamente.")
+        if (current()) this.toast.success(this.t("inbox.created"))
       }
     }
     this.dialog = this.dialogs.open(SupportRequestCreateDialog, {

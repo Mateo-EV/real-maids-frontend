@@ -6,6 +6,7 @@ import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -73,7 +74,10 @@ const customersStub = {
   }
 }
 
-async function mount(options: { server?: boolean; guest?: boolean } = {}, url: string = inbox) {
+async function mount(
+  options: { server?: boolean; guest?: boolean; locale?: () => "es" | "en" } = {},
+  url: string = inbox
+) {
   customerItems.set([
     { id: 8, name: "Cliente autorizado", isActive: true },
     { id: 9, name: "Cliente inactivo", isActive: false },
@@ -81,12 +85,15 @@ async function mount(options: { server?: boolean; guest?: boolean } = {}, url: s
   ])
   customerEntries.splice(0)
   const session = new BehaviorSubject<AuthSession | null>(options.guest ? null : caller())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
       provideHttpClientTesting(),
       provideCustomerSupportReads(),
-      provideRouter([{ path: "admin/support", component: SupportRequestsPage }]),
+      provideRouter([{ path: "admin/support", component: SupportRequestsPage, ...scope }]),
       { provide: CustomersStore, useValue: customersStub },
       { provide: API_URL, useValue: "https://api.example.test" },
       { provide: AuthStore, useValue: { session: () => session.value } },
@@ -650,5 +657,81 @@ describe("SupportRequestsPage inbox", () => {
       "7"
     ])
     s.http.expectNone(() => true)
+  })
+
+  /**
+   * T8/S1 — the staff inbox keeps its copy in the support-owned catalog, so it follows the
+   * `/admin` locale scope, and the KPI block it mounts follows the same locale. Backend values
+   * (subject, customer, type, state code and supplied name, instants, ids, paging metadata) are
+   * printed literally in both locales.
+   */
+  describe("SupportRequestsPage inbox in the English locale", () => {
+    it("renders its structural copy in English and keeps the supplied values literal", async () => {
+      const s = await mount({ locale: () => "en" })
+      expect(s.element.querySelector("app-catalog-frame h1")?.textContent).toContain(
+        "Customer support"
+      )
+      expect(s.element.textContent).toContain("Inbox of registered support cases")
+      expect(s.element.textContent).toMatch(/Loading support cases/)
+      // The module KPI block is rendered by this page and shares its locale.
+      expect(s.element.querySelector(".catalog-metrics")?.getAttribute("aria-label")).toBe(
+        "Support summary"
+      )
+
+      s.list().flush(page(0, 20, 45))
+      await s.settle()
+      await s.flushCatalog()
+
+      const records = s.element.querySelector("[catalogDesktop]")!
+      expect(records.querySelector("caption")?.textContent?.trim()).toBe("Registered support cases")
+      expect(
+        Array.from(records.querySelectorAll("thead th")).map(item => item.textContent?.trim())
+      ).toEqual(["Subject / customer", "Type", "Status", "Registered (UTC)", "Reply required"])
+      // Supplied values stay exactly as the backend sent them.
+      expect(records.textContent).toContain("Consulta de facturación")
+      expect(records.textContent).toContain("Cliente autorizado")
+      expect(records.textContent).toContain("Consulta")
+      expect(records.textContent).toContain("RECIBIDA · Recibida")
+      expect(records.textContent).toContain("2026-03-02T04:30:00.000Z")
+      expect(records.textContent).toContain("Yes, a reply is required")
+      expect(records.textContent).toContain("Case #17")
+      const link = records.querySelector<HTMLAnchorElement>('a[href^="/admin/support/"]')!
+      expect(link.getAttribute("aria-label")).toBe("View case 17 detail for Cliente autorizado")
+      expect(s.element.querySelector("ul[catalogMobile]")?.getAttribute("aria-label")).toBe(
+        "Registered support cases"
+      )
+      expect(s.element.textContent).toContain("1–20 of 45 records")
+      expect(s.element.querySelector("button.catalog-action-with-plus")?.textContent).toContain(
+        "Create case"
+      )
+      // Filter labels are copy; the documented filter shape and its values are not.
+      expect(s.typeSelect().value).toBe("")
+      expect(
+        Array.from(s.typeSelect().options).map(option => option.textContent?.trim())
+      ).toContain("All types")
+      expect(s.stateSelect().options[0].textContent?.trim()).toBe("All statuses")
+      expect(s.element.textContent).not.toMatch(
+        /Soporte al cliente|Cargando atenciones|No hay atenciones|Resultados sin verificar|Recibidas|Crear atención/
+      )
+      s.http.expectNone(() => true)
+    })
+
+    it("reports a denied read and the verified empty in English", async () => {
+      const s = await mount({ locale: () => "en" })
+      s.list().flush({ mensaje: "RAW INTERNAL DETAIL" }, { status: 403, statusText: "Forbidden" })
+      await s.flushCatalog()
+      expect(s.element.querySelector('[role="alert"]')?.textContent).toMatch(/permission/i)
+      expect(s.element.textContent).not.toMatch(/No hay atenciones|RAW INTERNAL DETAIL|0–0 of 0/)
+      expect(s.element.textContent).toMatch(/Unverified results/)
+
+      await s.click("Retry")
+      s.list().flush(page(0, 20, 0))
+      await s.settle()
+      expect(s.element.textContent).toMatch(/There are no support cases/)
+      expect(s.element.textContent).toContain("The server returned no support cases")
+      expect(s.element.textContent).toContain("0–0 of 0 records")
+      expect(s.element.querySelector('[role="alert"]')).toBeNull()
+      s.http.expectNone(() => true)
+    })
   })
 })

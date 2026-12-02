@@ -3,8 +3,8 @@
   <app-support-metrics />
   <app-catalog-frame
     titleId="support-requests-title"
-    title="Soporte al cliente"
-    description="Bandeja de atenciones registradas"
+    [title]="t('inbox.title')"
+    [description]="t('inbox.description')"
     [busy]="list().loading || list().refreshing"
   >
     <app-catalog-filters
@@ -15,19 +15,21 @@
       (dateChange)="setDate($event.id, $event.value)"
     >
       <div class="flex flex-col gap-1">
-        <label for="support-filter-type" class="text-xs font-medium">Tipo de atención</label>
+        <label for="support-filter-type" class="text-xs font-medium">{{
+          t("inbox.typeFilter")
+        }}</label>
         <hlm-native-select
           [selectId]="'support-filter-type'"
           [value]="filters().typeId"
           (valueChange)="setType($event)"
         >
-          <option value="">Todos los tipos</option>
+          <option value="">{{ t("inbox.typeAll") }}</option>
           @for (type of typeOptions(); track type.value) {
             <option [value]="type.value">{{ type.label }}</option>
           }
         </hlm-native-select>
         @if (typeEntry().loading) {
-          <p role="status" class="text-xs text-muted-foreground">Cargando tipos…</p>
+          <p role="status" class="text-xs text-muted-foreground">{{ t("inbox.typeLoading") }}</p>
         }
         @if (typeError()) {
           <div class="flex flex-wrap items-center gap-2">
@@ -40,19 +42,21 @@
               (click)="retryTypes()"
               [disabled]="typeEntry().loading || typeEntry().refreshing"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           </div>
         }
       </div>
       <div class="flex flex-col gap-1">
-        <label for="support-filter-customer" class="text-xs font-medium">Cliente</label>
+        <label for="support-filter-customer" class="text-xs font-medium">{{
+          t("inbox.customerFilter")
+        }}</label>
         <app-catalog-combobox
           [id]="'support-filter-customer'"
-          label="Cliente"
-          placeholder="Todos los clientes"
-          emptyLabel="Sin clientes para esta búsqueda."
-          searchPlaceholder="Buscar cliente…"
+          [label]="t('inbox.customerFilter')"
+          [placeholder]="t('inbox.customerAll')"
+          [emptyLabel]="t('inbox.customerEmpty')"
+          [searchPlaceholder]="t('inbox.customerSearch')"
           [selectedLabel]="customerLabel()"
           [options]="customerOptions()"
           [loading]="customerBusy()"
@@ -70,16 +74,18 @@
         [disabled]="writing()"
         (click)="create()"
       >
-        <ng-icon name="lucidePlus" aria-hidden="true" />Crear atención
+        <ng-icon name="lucidePlus" aria-hidden="true" />{{ t("inbox.create") }}
       </button>
     </app-catalog-filters>
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner />Cargando atenciones…
+        <hlm-spinner />{{ t("inbox.loading") }}
       </div>
     }
     @if (list().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando atenciones…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("inbox.refreshing") }}
+      </p>
     }
     @if (error()) {
       <div class="p-5">
@@ -87,7 +93,7 @@
           <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
           <div hlmAlertDescription>
             @if (result()) {
-              <p>Los datos pueden estar desactualizados.</p>
+              <p>{{ t("common.stale") }}</p>
             }
           </div>
         </div>
@@ -99,7 +105,7 @@
           (click)="retry()"
           [disabled]="list().loading || list().refreshing"
         >
-          Reintentar
+          {{ t("common.retry") }}
         </button>
       </div>
     }
@@ -108,15 +114,17 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Atenciones de soporte registradas
+              {{
+                t("inbox.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Asunto / cliente</th>
-                <th hlmTh scope="col">Tipo</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Registro (UTC)</th>
-                <th hlmTh scope="col">Requiere respuesta</th>
+                <th hlmTh scope="col">{{ t("inbox.colSubject") }}</th>
+                <th hlmTh scope="col">{{ t("inbox.colType") }}</th>
+                <th hlmTh scope="col">{{ t("inbox.colState") }}</th>
+                <th hlmTh scope="col">{{ t("inbox.colRegistered") }}</th>
+                <th hlmTh scope="col">{{ t("inbox.colRequiresResponse") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -128,12 +136,17 @@
                       [routerLink]="['/admin/support', request.id]"
                       [queryParams]="listParams()"
                       [attr.aria-label]="
-                        'Ver detalle de la atención ' + request.id + ' de ' + request.customerName
+                        t('inbox.viewDetailLabel', {
+                          id: request.id,
+                          customer: request.customerName
+                        })
                       "
                       >{{ request.subject }}</a
                     >
                     <p class="text-xs text-muted-foreground">{{ request.customerName }}</p>
-                    <p class="text-xs text-muted-foreground">Atención #{{ request.id }}</p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ t("common.caseId", { id: request.id }) }}
+                    </p>
                   </td>
                   <td hlmTd class="whitespace-normal break-words">{{ request.requestTypeName }}</td>
                   <td hlmTd>
@@ -148,7 +161,9 @@
                   <td hlmTd>{{ request.registeredAt.toISOString() }}</td>
                   <td hlmTd>
                     {{
-                      request.requiresResponse ? "Sí, requiere respuesta" : "No requiere respuesta"
+                      request.requiresResponse
+                        ? t("common.requiresResponseYes")
+                        : t("common.requiresResponseNo")
                     }}
                   </td>
                 </tr>
@@ -156,11 +171,7 @@
             </tbody>
           </table>
         </div>
-        <ul
-          catalogMobile
-          class="flex flex-col gap-4 p-4"
-          aria-label="Atenciones de soporte registradas"
-        >
+        <ul catalogMobile class="flex flex-col gap-4 p-4" [attr.aria-label]="t('inbox.caption')">
           @for (request of rows(); track request.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <div class="flex flex-wrap items-center gap-3">
@@ -170,7 +181,10 @@
                     [routerLink]="['/admin/support', request.id]"
                     [queryParams]="listParams()"
                     [attr.aria-label]="
-                      'Ver detalle de la atención ' + request.id + ' de ' + request.customerName
+                      t('inbox.viewDetailLabel', {
+                        id: request.id,
+                        customer: request.customerName
+                      })
                     "
                     >{{ request.subject }}</a
                   >
@@ -184,16 +198,16 @@
                 >
               </div>
               <p class="mt-1 text-xs text-muted-foreground">
-                {{ request.customerName }} · Atención #{{ request.id }}
+                {{ request.customerName }} · {{ t("common.caseId", { id: request.id }) }}
               </p>
               <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Tipo</dt>
+                <dt class="text-muted-foreground">{{ t("inbox.colType") }}</dt>
                 <dd class="break-words">{{ request.requestTypeName }}</dd>
-                <dt class="text-muted-foreground">Registro (UTC)</dt>
+                <dt class="text-muted-foreground">{{ t("inbox.colRegistered") }}</dt>
                 <dd class="break-words">{{ request.registeredAt.toISOString() }}</dd>
-                <dt class="text-muted-foreground">Requiere respuesta</dt>
+                <dt class="text-muted-foreground">{{ t("inbox.colRequiresResponse") }}</dt>
                 <dd>
-                  {{ request.requiresResponse ? "Sí" : "No" }}
+                  {{ request.requiresResponse ? t("common.yes") : t("common.no") }}
                 </dd>
               </dl>
             </li>
@@ -203,19 +217,15 @@
         <div hlmEmpty class="min-h-64">
           <div hlmEmptyHeader>
             <h2 hlmEmptyTitle>
-              {{ page.total === 0 ? "No hay atenciones" : "Esta página ya no tiene registros" }}
+              {{ page.total === 0 ? t("inbox.emptyTitle") : t("inbox.pageEmptyTitle") }}
             </h2>
             <p hlmEmptyDescription>
-              {{
-                page.total === 0
-                  ? "El servidor no devolvió atenciones para esta consulta."
-                  : "El catálogo cambió. Selecciona otra página o reintenta."
-              }}
+              {{ page.total === 0 ? t("inbox.emptyDescription") : t("inbox.pageEmptyDescription") }}
             </p>
           </div>
           @if (filtersActive() && page.total === 0) {
             <button hlmBtn type="button" variant="outline" (click)="clearFilters()">
-              Limpiar filtros
+              {{ t("inbox.clearFilters") }}
             </button>
           }
           @if (page.total > 0 && !error()) {
@@ -226,7 +236,7 @@
               (click)="retry()"
               [disabled]="list().refreshing"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           }
         </div>
@@ -235,13 +245,13 @@
     <ng-container catalogFooter>
       <p class="text-xs text-muted-foreground" role="status">
         @if (result(); as page) {
-          {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} registros
+          {{ t("inbox.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
         } @else {
-          Resultados sin verificar
+          {{ t("inbox.unverified") }}
         }
       </p>
       <app-table-pagination
-        label="Paginación de atenciones"
+        [label]="t('inbox.pagination')"
         [currentPage]="currentPage()"
         [pageCount]="pageCount()"
         [disabled]="list().loading || !result()"
