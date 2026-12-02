@@ -1,7 +1,7 @@
-import { DestroyRef } from "@angular/core"
+import { DestroyRef, Signal } from "@angular/core"
 import { Observable } from "rxjs"
+import { AppLocale } from "@/app/core/i18n/locale"
 import { ServiceOrderSummary } from "../../domain/models/operations-read.models"
-import { OperationsErrorCode } from "../../domain/errors/operations.error"
 
 export interface ServiceOrderWriteDialogContext {
   order: ServiceOrderSummary
@@ -9,6 +9,14 @@ export interface ServiceOrderWriteDialogContext {
   ownerChanged$: Observable<void>
   current: () => boolean
   onSaved: () => void
+  /**
+   * T7d/S1: the reactive locale of the page that opens this dialog. The dialog is created by the
+   * root `HlmDialogService`, so its component injector is the root one and the `/admin` scope the
+   * shell installs is not reachable from here; the consumer hands over the language it renders.
+   * Optional on purpose: a consumer that passes no locale keeps the previous behaviour, because the
+   * root scope reports no verified session and therefore resolves the Spanish source.
+   */
+  locale?: Signal<AppLocale>
 }
 export const orderPositiveId = (value: number) =>
   Number.isSafeInteger(value) && value > 0 && value <= 2147483647
@@ -33,19 +41,3 @@ export function orderCivilDate(value: string): boolean {
 }
 export const orderClock = (value: string) =>
   /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?$/.test(value)
-export function orderWriteError(code: OperationsErrorCode): string {
-  switch (code) {
-    case "FORBIDDEN":
-      return "No tienes permiso para realizar este cambio."
-    case "NOT_FOUND":
-      return "La orden ya no está disponible. Cierra y vuelve a consultarla."
-    case "INVALID_DATA":
-      return "Revisa los datos y el estado actual de la orden."
-    case "CONFLICT":
-      return "La orden o la disponibilidad cambió. Consulta su estado antes de reintentar."
-    case "UNAUTHENTICATED":
-      return "La sesión no está disponible. Vuelve a iniciar sesión."
-    default:
-      return "No se pudo confirmar el cambio. Consulta el estado antes de reintentar; la operación pudo haberse procesado."
-  }
-}

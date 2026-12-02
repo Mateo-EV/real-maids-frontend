@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { firstValueFrom, takeUntil } from "rxjs"
@@ -11,14 +11,21 @@ import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { GetActiveReschedulingReasonsUseCase } from "../../../application/use-cases/service-order-read.use-cases"
 import { ReschedulingReasonSummary } from "../../../domain/models/operations-read.models"
+import {
+  OperationsOrderDialogsMessageKey,
+  operationsOrderDialogsMessage,
+  operationsOrderWriteErrorKey
+} from "../../i18n/operations-order-dialogs.messages"
 import { ServiceOrdersStore } from "../../state/service-orders.store"
 import {
   ServiceOrderWriteDialogContext,
   orderCivilDate,
-  orderClock,
-  orderWriteError
+  orderClock
 } from "../service-order-write-dialog-context"
 
 @Component({
@@ -42,11 +49,16 @@ export class ServiceOrderScheduleDialog {
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(ServiceOrdersStore)
   private readonly reasonsUseCase = inject(GetActiveReschedulingReasonsUseCase)
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   readonly reasons = signal<readonly ReschedulingReasonSummary[]>([])
   readonly reasonsLoading = signal(false)
-  readonly reasonsError = signal("")
+  /** Reason-read failure as a copy key; the message is resolved in the template. */
+  readonly reasonsErrorKey = signal<OperationsOrderDialogsMessageKey | null>(null)
   readonly reasonsVerified = signal(false)
-  readonly error = signal("")
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<OperationsOrderDialogsMessageKey | null>(null)
   readonly model = signal({
     date: this.context.order.schedule?.date ?? "",
     startTime: this.context.order.schedule?.startTime ?? "",
@@ -54,20 +66,12 @@ export class ServiceOrderScheduleDialog {
     reasonId: ""
   })
   readonly profile = form(this.model, path => {
-    validate(path.date, ({ value }) =>
-      orderCivilDate(value())
-        ? undefined
-        : { kind: "date", message: "Escribe una fecha real AAAA-MM-DD." }
-    )
-    validate(path.startTime, ({ value }) =>
-      orderClock(value())
-        ? undefined
-        : { kind: "clock", message: "Escribe una hora HH:mm, con segundos opcionales." }
-    )
+    // Validators return only their kind: the copy is resolved in the template, so a confirmed
+    // locale change re-renders a message already on screen instead of freezing it.
+    validate(path.date, ({ value }) => (orderCivilDate(value()) ? undefined : { kind: "date" }))
+    validate(path.startTime, ({ value }) => (orderClock(value()) ? undefined : { kind: "clock" }))
     validate(path.endTime, ({ value }) =>
-      !value() || orderClock(value())
-        ? undefined
-        : { kind: "clock", message: "Revisa la hora de fin." }
+      !value() || orderClock(value()) ? undefined : { kind: "endClock" }
     )
   })
   readonly missingReason = computed(
@@ -78,12 +82,27 @@ export class ServiceOrderScheduleDialog {
   readonly pending = computed(() => this.profile().submitting() || this.store.writing())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(orderWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set(operationsOrderWriteErrorKey("UNAUTHENTICATED"))
   )
   constructor() {
     queueMicrotask(() => {
       if (this.current()) void this.loadReasons()
     })
+  }
+  /** Copy of this dialog in the locale the opening page applies, placeholders resolved. */
+  t(key: OperationsOrderDialogsMessageKey, params?: MessageParams): string {
+    return operationsOrderDialogsMessage(this.locale(), key, params)
+  }
+  /** Validation copy for `kind`, resolved at render time in the applied locale. */
+  validationCopy(kind: string): string {
+    switch (kind) {
+      case "date":
+        return this.t("schedule.validationDate")
+      case "endClock":
+        return this.t("schedule.validationEnd")
+      default:
+        return this.t("schedule.validationStart")
+    }
   }
   private current(): boolean {
     return (
@@ -97,7 +116,7 @@ export class ServiceOrderScheduleDialog {
     if (!this.current() || this.reasonsLoading() || this.pending()) return
     this.reasonsLoading.set(true)
     this.reasonsVerified.set(false)
-    this.reasonsError.set("")
+    this.reasonsErrorKey.set(null)
     try {
       const result = await firstValueFrom(
         this.reasonsUseCase
@@ -114,16 +133,16 @@ export class ServiceOrderScheduleDialog {
       if (result?.success) {
         this.reasons.set(result.data)
         this.reasonsVerified.set(true)
-      } else this.reasonsError.set("No se pudieron consultar los motivos activos.")
+      } else this.reasonsErrorKey.set("schedule.reasonsError")
     } catch {
-      if (this.current()) this.reasonsError.set("No se pudieron consultar los motivos activos.")
+      if (this.current()) this.reasonsErrorKey.set("schedule.reasonsError")
     } finally {
       if (this.current()) this.reasonsLoading.set(false)
     }
   }
   save(): Promise<boolean> {
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     return submit(this.profile, async () => {
       const value = this.model()
       const reasonId = value.reasonId === "" ? null : Number(value.reasonId)
@@ -131,10 +150,10 @@ export class ServiceOrderScheduleDialog {
         reasonId !== null &&
         (!this.reasonsVerified() ||
           this.reasonsLoading() ||
-          this.reasonsError() ||
+          this.reasonsErrorKey() ||
           !this.reasons().some(reason => reason.id === reasonId))
       ) {
-        this.error.set("Selecciona un motivo activo verificado o deja el campo sin seleccionar.")
+        this.errorKey.set("schedule.reasonInvalid")
         return
       }
       if (!this.current() || this.store.writing()) return
@@ -160,13 +179,13 @@ export class ServiceOrderScheduleDialog {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(orderWriteError(result.error.code))
+        if (!result.success) this.errorKey.set(operationsOrderWriteErrorKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current()) this.error.set(orderWriteError("UNKNOWN"))
+        if (this.current()) this.errorKey.set(operationsOrderWriteErrorKey("UNKNOWN"))
       }
     })
   }

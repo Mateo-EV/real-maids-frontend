@@ -1,24 +1,32 @@
+<!-- T7d/S1: every string here is application copy resolved in the locale the opening page hands over.
+     The order id/code/customer, the supplied schedule values and the reason names are interpolated
+     raw; no property access instructions or door codes reach this dialog. -->
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Programar orden</h2>
+  <h2 hlmDialogTitle>{{ t("schedule.title") }}</h2>
   <p hlmDialogDescription>
-    Orden {{ context.order.id }} · {{ context.order.code }} · {{ context.order.customerName }}
+    {{
+      t("common.orderContext", {
+        id: context.order.id,
+        code: context.order.code,
+        customer: context.order.customerName
+      })
+    }}
   </p>
 </hlm-dialog-header>
 <p class="mt-3 text-sm text-muted-foreground">
-  Usa la fecha y las horas civiles del servicio. El servidor valida el estado, el motivo requerido y
-  la disponibilidad; no se garantiza una reserva.
+  {{ t("schedule.help") }}
 </p>
 <form class="mt-4 flex flex-col gap-4" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey(); as key) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se confirmó la programación</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("schedule.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(key) }}</p>
     </div>
   }
   <fieldset hlmFieldSet [disabled]="pending()" class="min-w-0">
-    <legend hlmFieldLegend class="sr-only">Programación manual</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("schedule.legend") }}</legend>
     <div hlmField>
-      <label hlmFieldLabel for="order-schedule-date">Fecha (AAAA-MM-DD)</label>
+      <label hlmFieldLabel for="order-schedule-date">{{ t("schedule.dateLabel") }}</label>
       <input
         hlmInput
         id="order-schedule-date"
@@ -29,13 +37,15 @@
       <div id="order-schedule-date-errors">
         @if (profile.date().touched()) {
           @for (failure of profile.date().errors(); track failure.kind) {
-            <hlm-field-error [validator]="failure.kind">{{ failure.message }}</hlm-field-error>
+            <hlm-field-error [validator]="failure.kind">{{
+              validationCopy(failure.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
     </div>
     <div hlmField>
-      <label hlmFieldLabel for="order-schedule-start">Hora de inicio</label>
+      <label hlmFieldLabel for="order-schedule-start">{{ t("schedule.startLabel") }}</label>
       <input
         hlmInput
         id="order-schedule-start"
@@ -45,18 +55,20 @@
         aria-describedby="order-schedule-clock-help order-schedule-start-errors"
       />
       <p hlmFieldDescription id="order-schedule-clock-help">
-        Selecciona una hora civil. El navegador puede normalizar el valor mostrado.
+        {{ t("schedule.startHelp") }}
       </p>
       <div id="order-schedule-start-errors">
         @if (profile.startTime().touched()) {
           @for (failure of profile.startTime().errors(); track failure.kind) {
-            <hlm-field-error [validator]="failure.kind">{{ failure.message }}</hlm-field-error>
+            <hlm-field-error [validator]="failure.kind">{{
+              validationCopy(failure.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
     </div>
     <div hlmField>
-      <label hlmFieldLabel for="order-schedule-end">Hora de fin (opcional)</label>
+      <label hlmFieldLabel for="order-schedule-end">{{ t("schedule.endLabel") }}</label>
       <input
         hlmInput
         id="order-schedule-end"
@@ -68,19 +80,21 @@
       <div id="order-schedule-end-errors">
         @if (profile.endTime().touched()) {
           @for (failure of profile.endTime().errors(); track failure.kind) {
-            <hlm-field-error [validator]="failure.kind">{{ failure.message }}</hlm-field-error>
+            <hlm-field-error [validator]="failure.kind">{{
+              validationCopy(failure.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
     </div>
     <div hlmField>
       <label hlmFieldLabel for="order-schedule-reason">
-        Motivo activo (opcional; el servidor decide si es necesario)
+        {{ t("schedule.reasonLabel") }}
       </label>
       <select hlmNativeSelect id="order-schedule-reason" [formField]="profile.reasonId">
-        <option value="">Sin seleccionar</option>
+        <option value="">{{ t("schedule.reasonNone") }}</option>
         @if (missingReason()) {
-          <option [value]="model().reasonId">Motivo no disponible</option>
+          <option [value]="model().reasonId">{{ t("schedule.reasonMissing") }}</option>
         }
         @for (reason of reasons(); track reason.id) {
           <option [value]="'' + reason.id">{{ reason.name }}</option>
@@ -88,27 +102,27 @@
       </select>
     </div>
     @if (reasonsLoading()) {
-      <p role="status">Cargando motivos…</p>
+      <p role="status">{{ t("schedule.reasonsLoading") }}</p>
     }
-    @if (reasonsError()) {
-      <p role="alert">{{ reasonsError() }}</p>
+    @if (reasonsErrorKey(); as key) {
+      <p role="alert">{{ t(key) }}</p>
       <button hlmBtn type="button" variant="outline" (click)="loadReasons()">
-        Reintentar motivos
+        {{ t("schedule.reasonsRetry") }}
       </button>
     }
     @if (reasonsVerified() && !reasons().length) {
-      <p role="status">No se devolvieron motivos activos.</p>
+      <p role="status">{{ t("schedule.reasonsEmpty") }}</p>
     }
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
     <button hlmBtn type="button" variant="outline" [disabled]="pending()" (click)="cancel()">
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button hlmBtn type="submit" [disabled]="pending()" [attr.aria-busy]="pending()">
       @if (pending()) {
-        <hlm-spinner aria-label="Guardando programación" />
+        <hlm-spinner [aria-label]="t('schedule.submitBusy')" />
       }
-      {{ pending() ? "Guardando…" : "Confirmar programación" }}
+      {{ pending() ? t("common.saving") : t("schedule.submit") }}
     </button>
   </hlm-dialog-footer>
 </form>
