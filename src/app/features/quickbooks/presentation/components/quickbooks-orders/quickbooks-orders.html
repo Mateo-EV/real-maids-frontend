@@ -1,15 +1,15 @@
 <div class="flex flex-col gap-4">
   <section hlmCard aria-labelledby="quickbooks-orders-title" data-quickbooks-orders>
     <header hlmCardHeader>
-      <h2 id="quickbooks-orders-title" hlmCardTitle>Órdenes</h2>
-      <p hlmCardDescription>Órdenes de la empresa y su factura en QuickBooks.</p>
+      <h2 id="quickbooks-orders-title" hlmCardTitle>{{ t("orders.title") }}</h2>
+      <p hlmCardDescription>{{ t("orders.description") }}</p>
     </header>
     <div hlmCardContent>
       @if (!rows().length) {
         <div hlmEmpty>
           <div hlmEmptyHeader>
-            <h3 hlmEmptyTitle>Sin órdenes para facturar</h3>
-            <p hlmEmptyDescription>Todavía no hay órdenes disponibles en la empresa.</p>
+            <h3 hlmEmptyTitle>{{ t("orders.emptyTitle") }}</h3>
+            <p hlmEmptyDescription>{{ t("orders.emptyDescription") }}</p>
           </div>
         </div>
       } @else {
@@ -32,7 +32,9 @@
                   {{ row.customerName }}
                 </p>
                 <p class="text-xs text-muted-foreground">
-                  Servicio <span data-quickbooks-order-date>{{ row.serviceDate }}</span> · Total
+                  {{ t("orders.service") }}
+                  <span data-quickbooks-order-date>{{ row.serviceDate }}</span> ·
+                  {{ t("orders.total") }}
                   <span class="tabular-nums" data-quickbooks-order-total>{{ row.total }}</span>
                 </p>
               </div>
@@ -43,7 +45,7 @@
                     class="text-xs text-muted-foreground"
                     data-quickbooks-order-pending
                   >
-                    Facturando orden…
+                    {{ t("orders.pending") }}
                   </p>
                 }
                 @if (confirmation(row)) {
@@ -52,7 +54,7 @@
                     class="text-xs text-muted-foreground sm:text-right"
                     data-quickbooks-order-success
                   >
-                    Factura emitida en QuickBooks.
+                    {{ t("orders.success") }}
                   </p>
                 }
                 @if (failureFor(row); as message) {
@@ -75,7 +77,10 @@
                     (click)="readInvoice(row)"
                   >
                     <ng-icon name="lucideFileText" aria-hidden="true" size="16" />
-                    Ver factura<span class="sr-only"> de la orden {{ row.code }}</span>
+                    {{ t("orders.readInvoice")
+                    }}<span class="sr-only">
+                      {{ t("orders.readInvoiceTarget", { code: row.code }) }}</span
+                    >
                   </button>
                 } @else {
                   <button
@@ -87,7 +92,10 @@
                     (click)="issueInvoice(row)"
                   >
                     <ng-icon name="lucideReceipt" aria-hidden="true" size="16" />
-                    Facturar<span class="sr-only"> la orden {{ row.code }} en QuickBooks</span>
+                    {{ t("orders.invoice")
+                    }}<span class="sr-only">
+                      {{ t("orders.invoiceTarget", { code: row.code }) }}</span
+                    >
                   </button>
                 }
               </div>
@@ -103,9 +111,13 @@
       <header hlmCardHeader class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <h2 id="quickbooks-invoice-title" hlmCardTitle data-quickbooks-invoice-number>
-            Factura {{ stored.number }}
+            {{ t("orders.invoiceTitle", { number: stored.number }) }}
           </h2>
-          <p hlmCardDescription>Orden {{ stored.orderCode }} · {{ stored.customerName }}</p>
+          <p hlmCardDescription>
+            {{
+              t("orders.invoiceOrder", { code: stored.orderCode, customer: stored.customerName })
+            }}
+          </p>
         </div>
         <span
           hlmBadge
@@ -118,43 +130,43 @@
       <div hlmCardContent class="flex flex-col gap-4">
         <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div class="flex min-w-0 flex-col gap-0.5">
-            <dt class="text-xs text-muted-foreground">Subtotal</dt>
+            <dt class="text-xs text-muted-foreground">{{ t("orders.subtotal") }}</dt>
             <dd class="text-sm font-medium tabular-nums" data-quickbooks-invoice-subtotal>
               {{ stored.subtotal }}
             </dd>
           </div>
           <div class="flex min-w-0 flex-col gap-0.5">
-            <dt class="text-xs text-muted-foreground">Impuesto</dt>
+            <dt class="text-xs text-muted-foreground">{{ t("orders.tax") }}</dt>
             <dd class="text-sm font-medium tabular-nums" data-quickbooks-invoice-tax>
               {{ stored.tax }}
             </dd>
           </div>
           <div class="flex min-w-0 flex-col gap-0.5">
-            <dt class="text-xs text-muted-foreground">Total</dt>
+            <dt class="text-xs text-muted-foreground">{{ t("orders.total") }}</dt>
             <dd class="text-sm font-semibold tabular-nums" data-quickbooks-invoice-total>
               {{ stored.total }}
             </dd>
           </div>
           <div class="flex min-w-0 flex-col gap-0.5">
-            <dt class="text-xs text-muted-foreground">Saldo pendiente</dt>
+            <dt class="text-xs text-muted-foreground">{{ t("orders.outstanding") }}</dt>
             <dd class="text-sm tabular-nums" data-quickbooks-invoice-outstanding>
               {{ stored.outstandingBalance }}
             </dd>
           </div>
           <div class="flex min-w-0 flex-col gap-0.5">
-            <dt class="text-xs text-muted-foreground">Emitida (UTC)</dt>
+            <dt class="text-xs text-muted-foreground">{{ t("orders.issued") }}</dt>
             <dd class="text-sm" data-quickbooks-invoice-issued>{{ issuedText() }}</dd>
           </div>
           <div class="flex min-w-0 flex-col gap-0.5">
-            <dt class="text-xs text-muted-foreground">Vence</dt>
+            <dt class="text-xs text-muted-foreground">{{ t("orders.due") }}</dt>
             <dd class="text-sm" data-quickbooks-invoice-due>
-              {{ stored.dueDate ?? "Sin vencimiento registrado" }}
+              {{ stored.dueDate ?? t("orders.dueMissing") }}
             </dd>
           </div>
         </dl>
         <div hlmSeparator></div>
         <div class="flex flex-col gap-1">
-          <h3 class="text-sm font-medium">Detalle</h3>
+          <h3 class="text-sm font-medium">{{ t("orders.detail") }}</h3>
           <ul class="flex flex-col divide-y">
             @for (line of stored.lines; track $index) {
               <li
@@ -172,7 +184,7 @@
         <div hlmSeparator></div>
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-medium">Pagos</h3>
+            <h3 class="text-sm font-medium">{{ t("orders.payments") }}</h3>
             <button
               hlmBtn
               type="button"
@@ -183,7 +195,7 @@
               (click)="refreshPaymentState()"
             >
               <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
-              Actualizar estado de pago
+              {{ t("orders.paymentRefresh") }}
             </button>
           </div>
           @if (paymentPending()) {
@@ -192,7 +204,7 @@
               class="text-xs text-muted-foreground"
               data-quickbooks-invoice-payment-pending
             >
-              Actualizando el estado de pago…
+              {{ t("orders.paymentPending") }}
             </p>
           }
           @if (paymentConfirmed()) {
@@ -201,7 +213,7 @@
               class="text-xs text-muted-foreground"
               data-quickbooks-invoice-payment-success
             >
-              Estado de pago actualizado.
+              {{ t("orders.paymentSuccess") }}
             </p>
           }
           @if (paymentError(); as message) {
@@ -215,7 +227,7 @@
           }
           @if (!paymentRows().length) {
             <p class="text-xs text-muted-foreground" data-quickbooks-invoice-payment-empty>
-              Sin pagos registrados.
+              {{ t("orders.paymentEmpty") }}
             </p>
           } @else {
             <ul class="flex flex-col divide-y">

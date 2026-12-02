@@ -2,6 +2,8 @@ import { Component, signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { of, Subject } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { SESSION_LANGUAGE_SOURCE, SessionLanguageReader } from "@/app/core/i18n/locale-scope"
 import { Result } from "@/app/shared/utils/result"
 import {
   ListQuickbooksEventsUseCase,
@@ -66,6 +68,8 @@ interface Options {
   synchronizations?: (query: SyncPage) => unknown
   events?: (query: SyncPage) => unknown
   retry?: () => unknown
+  /** Verified session language; without it the panel renders the Spanish source, as authored. */
+  locale?: SessionLanguageReader
 }
 
 const compose = (options: Options = {}) => {
@@ -87,7 +91,8 @@ const compose = (options: Options = {}) => {
       {
         provide: RetryQuickbooksSynchronizationUseCase,
         useValue: { execute: retrySynchronization }
-      }
+      },
+      ...(options.locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: options.locale }] : [])
     ]
   })
   const fixture = TestBed.createComponent(QuickbooksHistoryPanel)
@@ -342,6 +347,83 @@ describe("QuickBooks history panel", () => {
     )
     expect(syncRow(root, "7702").querySelector("[data-quickbooks-history-retry]")).toBeNull()
     expect(text(root, "[data-quickbooks-events-range]")).toBe("Mostrando 1–2 de 5")
+  })
+
+  // S1/T8: the panel inherits the locale of the `/admin` scope it is rendered in.
+  it("renders the history copy and both ranges of an English session", async () => {
+    const language = signal<AppLocale | null>("en")
+    const { fixture } = compose({ locale: () => language() })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    expect(root.textContent).toContain("Synchronizations")
+    expect(root.textContent).toContain("Record of the company synchronizations with QuickBooks.")
+    expect(text(syncRow(root, "7702"), "[data-quickbooks-history-state]")).toBe("With error")
+    expect(text(syncRow(root, "7701"), "[data-quickbooks-history-state]")).toBe("Synchronized")
+    expect(text(syncRow(root, "7702"), "[data-quickbooks-history-synchronized]")).toContain(
+      "No synchronization recorded"
+    )
+    expect(text(syncRow(root, "7702"), "[data-quickbooks-history-attempts]")).toContain("Attempt 2")
+    // Supplied ids, entities and the stored error stay literal.
+    expect(text(syncRow(root, "7702"), "[data-quickbooks-history-sync-error]")).toBe(
+      failedSync.lastErrorSummary
+    )
+    expect(text(root, "[data-quickbooks-history-range]")).toBe("Showing 1–2 of 3")
+    expect(text(root, "[data-quickbooks-history-prev]")).toBe("Previous")
+    expect(text(root, "[data-quickbooks-history-next]")).toBe("Next")
+    expect(text(root, "[data-quickbooks-events-range]")).toBe("Showing 1–2 of 4")
+    expect(root.textContent).toContain("Events")
+
+    language.set("es")
+    fixture.detectChanges()
+    expect(text(root, "[data-quickbooks-history-range]")).toBe("Mostrando 1–2 de 3")
+    expect(text(root, "[data-quickbooks-history-prev]")).toBe("Anterior")
+  })
+
+  it("resolves the read and retry failures in English", async () => {
+    let attempt = 0
+    const { fixture } = compose({
+      // The first page read is denied, so the panel has no verified rows and offers only the read
+      // retry; the explicit retry re-reads and the verified page then exposes the record retry.
+      synchronizations: (query: SyncPage) => {
+        attempt += 1
+        return attempt === 1
+          ? of(Result.failure(new QuickbooksError("FORBIDDEN")))
+          : of(syncPage(query))
+      },
+      retry: () => of(Result.failure(new QuickbooksError("INTEGRATION_REJECTED"))),
+      locale: () => "en"
+    })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    const alert = root.querySelector("[data-quickbooks-history-error]")
+    expect(alert!.textContent).toContain(
+      "You do not have permission to view the QuickBooks history."
+    )
+    expect(text(root, "[data-quickbooks-history-read-retry]")).toBe("Retry")
+    expect(root.querySelector("[data-quickbooks-history-sync]")).toBeNull()
+
+    root.querySelector<HTMLButtonElement>("[data-quickbooks-history-read-retry]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(root.querySelector("[data-quickbooks-history-error]")).toBeNull()
+
+    // The retry of a failed record is a separate contract with its own mapped copy.
+    syncRow(root, "7702")
+      .querySelector<HTMLButtonElement>("[data-quickbooks-history-retry]")!
+      .click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(
+      syncRow(root, "7702").querySelector("[data-quickbooks-history-failure]")!.textContent
+    ).toContain("The synchronization is already resolved in QuickBooks.")
   })
 
   it("stays an ordinary screen: named actions, no external destination, no simulation wording", async () => {

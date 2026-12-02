@@ -1,6 +1,9 @@
+import { signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { of, Subject } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { SESSION_LANGUAGE_SOURCE, SessionLanguageReader } from "@/app/core/i18n/locale-scope"
 import { Result } from "@/app/shared/utils/result"
 import { QuickbooksOrderRow } from "../../../application/ports/quickbooks-orders.port"
 import {
@@ -70,6 +73,8 @@ const compose = (options: {
   invoice?: () => unknown
   getInvoice?: () => unknown
   refreshPayment?: () => unknown
+  /** Verified session language; without it the panel renders the Spanish source, as authored. */
+  locale?: SessionLanguageReader
 }) => {
   TestBed.configureTestingModule({
     imports: [QuickbooksOrdersPanel],
@@ -97,7 +102,8 @@ const compose = (options: {
           execute:
             options.refreshPayment ?? (() => of(Result.failure(new QuickbooksError("UNEXPECTED"))))
         }
-      }
+      },
+      ...(options.locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: options.locale }] : [])
     ]
   })
   const fixture = TestBed.createComponent(QuickbooksOrdersPanel)
@@ -472,6 +478,95 @@ describe("QuickBooks order invoicing panel", () => {
     expect(root.querySelector("[data-quickbooks-invoice-payment]")).toBeNull()
     expect(text(root, "[data-quickbooks-invoice-payment-empty]")).toBe("Sin pagos registrados.")
     expect(root.textContent).not.toMatch(/cobrar|cobro|pagar|procesar pago/i)
+  })
+
+  // S1/T8: the panel inherits the locale of the `/admin` scope it is rendered in.
+  it("renders the order list and invoice copy of an English session", async () => {
+    const language = signal<AppLocale | null>("en")
+    const getInvoice = vi.fn(() => of(Result.success(seededInvoice)))
+    const read = vi.fn(orderRows)
+    const fixture = compose({ read, getInvoice, locale: () => language() })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    expect(root.textContent).toContain("Orders")
+    expect(root.textContent).toContain("Company orders and their QuickBooks invoice.")
+    expect(text(row(root, 499), "[data-quickbooks-order-state]")).toBe("Invoiced")
+    expect(text(row(root, 501), "[data-quickbooks-order-state]")).toBe("Not invoiced")
+    // Supplied codes, customers, dates and figures stay literal in both locales.
+    expect(text(row(root, 499), "[data-quickbooks-order-code]")).toBe("SR-2026-0499")
+    expect(text(row(root, 499), "[data-quickbooks-order-total]")).toBe("2478.00")
+    const readButton = row(root, 499).querySelector<HTMLButtonElement>(
+      "[data-quickbooks-order-invoice-read]"
+    )!
+    const issueButton = row(root, 501).querySelector<HTMLButtonElement>(
+      "[data-quickbooks-order-invoice]"
+    )!
+    expect(readButton.textContent).toContain("View invoice")
+    expect(readButton.textContent).toContain("of order SR-2026-0499")
+    expect(issueButton.textContent).toContain("Invoice")
+    expect(issueButton.textContent).toContain("order SR-2026-0501 in QuickBooks")
+    expect(read).toHaveBeenCalledTimes(1)
+
+    readButton.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    // The invoice card and its labels are app-owned copy; its values are supplied literally.
+    expect(text(root, "[data-quickbooks-invoice-number]")).toContain("Invoice")
+    expect(text(root, "[data-quickbooks-invoice-status]")).toBe(seededInvoice.paymentStatus)
+    expect(root.textContent).toContain("Outstanding balance")
+    expect(root.textContent).toContain("Issued (UTC)")
+    expect(root.textContent).toContain("Payments")
+    expect(text(root, "[data-quickbooks-invoice-payment-refresh]")).toBe("Refresh payment status")
+
+    language.set("es")
+    fixture.detectChanges()
+    expect(text(row(root, 499), "[data-quickbooks-order-state]")).toBe("Facturada")
+    expect(text(root, "[data-quickbooks-invoice-payment-refresh]")).toBe(
+      "Actualizar estado de pago"
+    )
+  })
+
+  it("resolves the invoicing and payment failure copy in English", async () => {
+    const invoice = vi.fn(() => of(Result.failure(new QuickbooksError("INTEGRATION_REJECTED"))))
+    const getInvoice = vi.fn(() => of(Result.success(seededInvoice)))
+    const refreshPayment = vi.fn(() => of(Result.failure(new QuickbooksError("FORBIDDEN"))))
+    const fixture = compose({
+      invoice,
+      getInvoice,
+      refreshPayment,
+      locale: () => "en"
+    })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    row(root, 501).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(row(root, 501).querySelector("[data-quickbooks-order-failure]")!.textContent).toContain(
+      "QuickBooks rejected the invoicing of this order. Try again."
+    )
+    // The refused order keeps its state and stays actionable.
+    expect(text(row(root, 501), "[data-quickbooks-order-state]")).toBe("Not invoiced")
+    expect(
+      row(root, 501).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice]")!.disabled
+    ).toBe(false)
+
+    row(root, 499).querySelector<HTMLButtonElement>("[data-quickbooks-order-invoice-read]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    root.querySelector<HTMLButtonElement>("[data-quickbooks-invoice-payment-refresh]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(root.querySelector("[data-quickbooks-invoice-payment-failure]")!.textContent).toContain(
+      "You do not have permission to consult the invoice payments."
+    )
   })
 
   it("stays an ordinary screen: named actions, no external destination, no simulation wording", async () => {

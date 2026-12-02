@@ -21,50 +21,29 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmCardImports } from "@spartan-ng/helm/card"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { map, mergeMap, Subject, switchMap, take } from "rxjs"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import {
   ListQuickbooksEventsUseCase,
   ListQuickbooksSynchronizationsUseCase,
   RetryQuickbooksSynchronizationUseCase
 } from "../../../application/use-cases/quickbooks-history.use-cases"
-import { QuickbooksErrorCode } from "../../../domain/errors/quickbooks.error"
 import {
   IntegrationEventSummary,
   SynchronizationSummary
 } from "../../../domain/models/quickbooks.models"
+import {
+  QuickbooksPanelsMessageKey,
+  quickbooksHistoryReadErrorKey,
+  quickbooksHistoryRetryErrorKey,
+  quickbooksPanelsMessage
+} from "../../i18n/quickbooks-panels.messages"
 
 /** Page the two registries ask for; the metadata the document returns is the one adopted. */
 const PAGE_SIZE = 2
 
 /** The document's failed state; only a record holding it offers the explicit retry. */
 const FAILED_SYNCHRONIZATION = "ERROR"
-
-/** One message per closed error code: a failed page stays visible instead of disappearing. */
-const readMessages: Record<QuickbooksErrorCode, string> = {
-  UNAUTHENTICATED: "Tu sesión no está disponible. Iniciá sesión de nuevo para ver el historial.",
-  FORBIDDEN: "No tenés permiso para ver el historial de QuickBooks.",
-  NETWORK: "No se pudo contactar al servicio de QuickBooks. Volvé a intentar.",
-  UNCONFIGURED: "El historial no está disponible en este momento. Volvé a intentar.",
-  NOT_FOUND: "El servicio no encontró el historial de la integración.",
-  VALIDATION: "La consulta del historial no es válida.",
-  INTEGRATION_REJECTED: "QuickBooks rechazó la consulta del historial.",
-  INVALID_RESPONSE: "El servicio devolvió una respuesta inesperada para el historial.",
-  UNEXPECTED: "Ocurrió un error inesperado al consultar el historial."
-}
-
-const retryMessages: Record<QuickbooksErrorCode, string> = {
-  UNAUTHENTICATED: "Tu sesión no está disponible. Iniciá sesión de nuevo para reintentar.",
-  FORBIDDEN: "No tenés permiso para reintentar esta sincronización.",
-  NETWORK: "No se pudo contactar al servicio de QuickBooks. Volvé a intentar.",
-  UNCONFIGURED: "El reintento no está disponible en este momento. Volvé a intentar.",
-  NOT_FOUND: "La sincronización ya no está disponible.",
-  VALIDATION: "La solicitud de reintento no es válida.",
-  INTEGRATION_REJECTED: "La sincronización ya está resuelta en QuickBooks.",
-  INVALID_RESPONSE: "El servicio devolvió una respuesta inesperada para el reintento.",
-  UNEXPECTED: "Ocurrió un error inesperado al reintentar la sincronización."
-}
-
-const rangeText = (offset: number, count: number, total: number): string =>
-  count === 0 ? "" : `Mostrando ${offset + 1}–${offset + count} de ${total}`
 
 /**
  * T6 history (S3 «ver historial con errores y reintento explícito»). Two independent paged
@@ -73,7 +52,9 @@ const rangeText = (offset: number, count: number, total: number): string =>
  * read retry are reads, so they can never invoice, consult a payment, synchronize or retry.
  * The single write is the explicit retry of one failed synchronization, offered only on a record
  * the document reports as failed; it advances that same record and the page is read again instead
- * of being patched. Nothing pages, retries or writes by itself.
+ * of being patched. Nothing pages, retries or writes by itself. The app-owned copy lives in this
+ * feature's own es/en catalog, inherited from the `LocaleScope` of the `/admin` shell: both
+ * failures are stored as keys, so a confirmed language change re-renders them.
  */
 @Component({
   selector: "app-quickbooks-history",
@@ -89,6 +70,8 @@ export class QuickbooksHistoryPanel implements OnInit {
   private readonly listEvents = inject(ListQuickbooksEventsUseCase)
   private readonly retrySynchronization = inject(RetryQuickbooksSynchronizationUseCase)
   private readonly destroyRef = inject(DestroyRef)
+  /** Copy of this panel in the locale `/admin` applies; inherited from the shell's scope. */
+  private readonly i18n = inject(LocaleScope)
   /** One stream per registry, so a new page cancels the read it replaces without touching the other. */
   private readonly synchronizationReads = new Subject<{ offset: number; limit: number }>()
   private readonly eventReads = new Subject<{ offset: number; limit: number }>()
@@ -102,30 +85,36 @@ export class QuickbooksHistoryPanel implements OnInit {
   readonly synchronizationsOffset = signal(0)
   readonly synchronizationsLimit = signal(PAGE_SIZE)
   readonly synchronizationsLoading = signal(false)
-  readonly synchronizationsError = signal("")
+  private readonly synchronizationsFailureKey = signal<QuickbooksPanelsMessageKey | null>(null)
 
   readonly events = signal<readonly IntegrationEventSummary[] | undefined>(undefined)
   readonly eventsTotal = signal(0)
   readonly eventsOffset = signal(0)
   readonly eventsLimit = signal(PAGE_SIZE)
   readonly eventsLoading = signal(false)
-  readonly eventsError = signal("")
+  private readonly eventsFailureKey = signal<QuickbooksPanelsMessageKey | null>(null)
 
   /** The single in-flight retry; null while nothing is pending. */
   readonly pendingId = signal<string | null>(null)
   readonly confirmedId = signal<string | null>(null)
-  readonly retryFailure = signal<{ id: string; message: string } | null>(null)
+  private readonly retryFailureKey = signal<{
+    id: string
+    key: QuickbooksPanelsMessageKey
+  } | null>(null)
 
   readonly pending = computed(() => this.pendingId() !== null)
+  /** Read failures are resolved in the active locale, so they follow a confirmed language change. */
+  readonly synchronizationsError = computed(() => this.text(this.synchronizationsFailureKey()))
+  readonly eventsError = computed(() => this.text(this.eventsFailureKey()))
   readonly synchronizationsRange = computed(() =>
-    rangeText(
+    this.rangeText(
       this.synchronizationsOffset(),
       this.synchronizations()?.length ?? 0,
       this.synchronizationsTotal()
     )
   )
   readonly eventsRange = computed(() =>
-    rangeText(this.eventsOffset(), this.events()?.length ?? 0, this.eventsTotal())
+    this.rangeText(this.eventsOffset(), this.events()?.length ?? 0, this.eventsTotal())
   )
   readonly hasPreviousSynchronizations = computed(() => this.synchronizationsOffset() > 0)
   readonly hasNextSynchronizations = computed(
@@ -159,10 +148,10 @@ export class QuickbooksHistoryPanel implements OnInit {
             this.synchronizationsTotal.set(page.total)
             this.synchronizationsOffset.set(page.offset)
             this.synchronizationsLimit.set(page.limit)
-            this.synchronizationsError.set("")
+            this.synchronizationsFailureKey.set(null)
           },
           // A failed page keeps the verified rows and makes the failure visible and retryable.
-          error => this.synchronizationsError.set(readMessages[error.code])
+          error => this.synchronizationsFailureKey.set(quickbooksHistoryReadErrorKey(error.code))
         )
       })
 
@@ -185,9 +174,9 @@ export class QuickbooksHistoryPanel implements OnInit {
             this.eventsTotal.set(page.total)
             this.eventsOffset.set(page.offset)
             this.eventsLimit.set(page.limit)
-            this.eventsError.set("")
+            this.eventsFailureKey.set(null)
           },
-          error => this.eventsError.set(readMessages[error.code])
+          error => this.eventsFailureKey.set(quickbooksHistoryReadErrorKey(error.code))
         )
       })
 
@@ -208,7 +197,7 @@ export class QuickbooksHistoryPanel implements OnInit {
           () => {
             // The document owns both registries, so both current pages are read again.
             this.confirmedId.set(record.id)
-            this.retryFailure.set(null)
+            this.retryFailureKey.set(null)
             this.readSynchronizations(this.synchronizationsOffset())
             this.readEvents(this.eventsOffset())
             this.synchronizationRetried.emit()
@@ -216,7 +205,10 @@ export class QuickbooksHistoryPanel implements OnInit {
           // A refusal keeps the verified page and leaves the record available for an explicit retry.
           error => {
             this.confirmedId.set(null)
-            this.retryFailure.set({ id: record.id, message: retryMessages[error.code] })
+            this.retryFailureKey.set({
+              id: record.id,
+              key: quickbooksHistoryRetryErrorKey(error.code)
+            })
           }
         )
       })
@@ -225,6 +217,23 @@ export class QuickbooksHistoryPanel implements OnInit {
   ngOnInit(): void {
     this.readSynchronizations(0)
     this.readEvents(0)
+  }
+
+  /** Copy of this panel in the active locale; the template reads it, so a change re-renders. */
+  t(key: QuickbooksPanelsMessageKey, params?: MessageParams): string {
+    return quickbooksPanelsMessage(this.i18n.language(), key, params)
+  }
+
+  /** A stored failure rendered in the active locale, or the empty string when there is none. */
+  private text(failure: QuickbooksPanelsMessageKey | null): string {
+    return failure === null ? "" : this.t(failure)
+  }
+
+  /** The supplied range, rendered in the active locale; an empty page prints no range. */
+  private rangeText(offset: number, count: number, total: number): string {
+    return count === 0
+      ? ""
+      : this.t("history.range", { start: offset + 1, end: offset + count, total })
   }
 
   nextSynchronizations(): void {
@@ -259,7 +268,7 @@ export class QuickbooksHistoryPanel implements OnInit {
   retry(record: SynchronizationSummary): void {
     if (this.destroyRef.destroyed || this.pending() || !this.isFailed(record)) return
     this.confirmedId.set(null)
-    this.retryFailure.set(null)
+    this.retryFailureKey.set(null)
     this.pendingId.set(record.id)
     this.retries.next(record)
   }
@@ -269,8 +278,8 @@ export class QuickbooksHistoryPanel implements OnInit {
   }
 
   stateLabel(record: SynchronizationSummary): string {
-    if (record.status === "SINCRONIZADO") return "Sincronizado"
-    if (record.status === FAILED_SYNCHRONIZATION) return "Con error"
+    if (record.status === "SINCRONIZADO") return this.t("history.stateSynchronized")
+    if (record.status === FAILED_SYNCHRONIZATION) return this.t("history.stateError")
     // Any other supplied state is printed as it arrives instead of being guessed.
     return record.status
   }
@@ -296,8 +305,8 @@ export class QuickbooksHistoryPanel implements OnInit {
   }
 
   failureFor(record: SynchronizationSummary): string {
-    const failure = this.retryFailure()
-    return failure?.id === record.id ? failure.message : ""
+    const failure = this.retryFailureKey()
+    return failure?.id === record.id ? this.t(failure.key) : ""
   }
 
   private readSynchronizations(offset: number): void {

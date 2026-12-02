@@ -16,6 +16,8 @@ import { HlmCardImports } from "@spartan-ng/helm/card"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSeparatorImports } from "@spartan-ng/helm/separator"
 import { map, mergeMap, Observable, of, Subject, take } from "rxjs"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { Result } from "@/app/shared/utils/result"
 import { QuickbooksOrderRow } from "../../../application/ports/quickbooks-orders.port"
 import {
@@ -24,10 +26,16 @@ import {
   ListQuickbooksOrdersUseCase,
   RefreshQuickbooksOrderPaymentUseCase
 } from "../../../application/use-cases/quickbooks-orders.use-cases"
-import { QuickbooksError, QuickbooksErrorCode } from "../../../domain/errors/quickbooks.error"
+import { QuickbooksError } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksInvoice } from "../../../domain/models/quickbooks.models"
+import {
+  QuickbooksOrderIntent,
+  QuickbooksPanelsMessageKey,
+  quickbooksOrderErrorKey,
+  quickbooksPanelsMessage
+} from "../../i18n/quickbooks-panels.messages"
 
-type OrderAction = "invoice" | "read" | "payment"
+type OrderAction = QuickbooksOrderIntent
 
 /** One explicit intent per activation: invoice an order, read its invoice or consult its payments. */
 type OrderIntent = { kind: OrderAction; orderId: number }
@@ -39,29 +47,6 @@ interface SettledIntent {
   invoice: Result<QuickbooksInvoice, QuickbooksError> | null
 }
 
-/** One message per closed error code and action; a refusal is visible, never an empty screen. */
-const failureMessage = (action: OrderAction, code: QuickbooksErrorCode): string => {
-  if (code === "UNAUTHENTICATED") return "Tu sesión no está disponible. Iniciá sesión de nuevo."
-  if (code === "FORBIDDEN") {
-    if (action === "invoice") return "No tenés permiso para facturar órdenes en QuickBooks."
-    if (action === "payment") return "No tenés permiso para consultar los pagos de la factura."
-    return "No tenés permiso para ver la factura de esta orden."
-  }
-  if (code === "NETWORK") return "No se pudo contactar al servicio de QuickBooks. Volvé a intentar."
-  if (action === "payment")
-    return code === "NOT_FOUND"
-      ? "La orden ya no tiene una factura en QuickBooks."
-      : "No se pudo actualizar el estado de pago. Volvé a intentar."
-  if (action === "read") return "No se pudo leer la factura de la orden. Volvé a intentar."
-  if (code === "INTEGRATION_REJECTED")
-    return "QuickBooks rechazó la facturación de esta orden. Volvé a intentar."
-  if (code === "VALIDATION") return "La solicitud de facturación no es válida."
-  if (code === "NOT_FOUND") return "La orden ya no está disponible para facturar."
-  if (code === "UNCONFIGURED")
-    return "La facturación no está disponible en este momento. Volvé a intentar."
-  return "Ocurrió un error inesperado al facturar la orden."
-}
-
 /**
  * T4 order invoicing and T5 payment consultation (S3 «facturar órdenes» / «consultar pagos»).
  * The panel lists the synthetic orders of the feature's own document, invoices one eligible order
@@ -71,7 +56,9 @@ const failureMessage = (action: OrderAction, code: QuickbooksErrorCode): string 
  * payment sum. The payment action is an explicit consultation of the stored state — never a
  * charge, a collection or a payment — and it is labelled as what it is. Nothing invoices, reads,
  * refreshes or retries by itself, and an order that already holds an invoice offers only the read
- * of that invoice, so the document can never store a duplicate.
+ * of that invoice, so the document can never store a duplicate. The app-owned copy lives in this
+ * feature's own es/en catalog, inherited from the `LocaleScope` of the `/admin` shell: the failures
+ * are stored as keys and resolved when rendered, so a confirmed language change follows them.
  */
 @Component({
   selector: "app-quickbooks-orders",
@@ -93,22 +80,29 @@ export class QuickbooksOrdersPanel implements OnInit {
   private readonly getOrderInvoice = inject(GetQuickbooksOrderInvoiceUseCase)
   private readonly requestPaymentRefresh = inject(RefreshQuickbooksOrderPaymentUseCase)
   private readonly destroyRef = inject(DestroyRef)
+  /** Copy of this panel in the locale `/admin` applies; inherited from the shell's scope. */
+  private readonly i18n = inject(LocaleScope)
   /** The only subscription owner: every issuance, invoice read and payment consultation flows
    * through it, so at most one operation is in flight. */
   private readonly intents = new Subject<OrderIntent>()
 
   readonly rows = signal<readonly QuickbooksOrderRow[]>([])
   readonly confirmed = signal<number | null>(null)
-  readonly failure = signal<{ id: number; message: string } | null>(null)
+  private readonly failureKey = signal<{ id: number; key: QuickbooksPanelsMessageKey } | null>(null)
   readonly invoice = signal<QuickbooksInvoice | null>(null)
   readonly paymentConfirmed = signal(false)
-  readonly paymentError = signal("")
+  private readonly paymentFailureKey = signal<QuickbooksPanelsMessageKey | null>(null)
   /** The single in-flight intent; null while nothing is pending. */
   private readonly pendingIntent = signal<OrderIntent | null>(null)
 
   /** One operation at a time, so a duplicate activation can never dispatch. */
   readonly busy = computed(() => this.pendingIntent() !== null)
   readonly paymentPending = computed(() => this.pendingIntent()?.kind === "payment")
+  /** A stored payment failure resolved in the active locale, or empty when there is none. */
+  readonly paymentError = computed(() => {
+    const key = this.paymentFailureKey()
+    return key === null ? "" : this.t(key)
+  })
   /** The issuance instant is printed as supplied UTC metadata, never shifted by a local zone. */
   readonly issuedText = computed(() => this.invoice()?.issuedAt.toISOString() ?? "")
   /** The payments the service supplied for the invoice on screen; never a computed sum. */
@@ -116,7 +110,7 @@ export class QuickbooksOrdersPanel implements OnInit {
     (this.invoice()?.payments ?? []).map(payment => ({
       id: payment.id,
       amount: payment.amount,
-      reference: payment.externalReference ?? "Sin referencia registrada",
+      reference: payment.externalReference ?? this.t("orders.paymentReferenceMissing"),
       paidText: payment.paidAt.toISOString()
     }))
   )
@@ -163,21 +157,21 @@ export class QuickbooksOrdersPanel implements OnInit {
               // The refreshed projection replaces the previous one; nothing is merged or derived.
               this.invoice.set(stored)
               this.paymentConfirmed.set(true)
-              this.paymentError.set("")
+              this.paymentFailureKey.set(null)
             },
             // A failed consultation keeps the verified state and leaves an explicit retry.
             error => {
               this.paymentConfirmed.set(false)
-              this.paymentError.set(failureMessage("payment", error.code))
+              this.paymentFailureKey.set(quickbooksOrderErrorKey("payment", error.code))
             }
           )
           return
         }
 
         if (issued && !issued.success) {
-          this.failure.set({
+          this.failureKey.set({
             id: intent.orderId,
-            message: failureMessage("invoice", issued.error.code)
+            key: quickbooksOrderErrorKey("invoice", issued.error.code)
           })
           return
         }
@@ -185,24 +179,32 @@ export class QuickbooksOrdersPanel implements OnInit {
           // The source owns the stored record, so the list is read again instead of patched.
           this.rows.set(this.listOrders.execute())
           this.confirmed.set(intent.orderId)
-          this.failure.set(null)
+          this.failureKey.set(null)
         }
         if (!invoice) return
 
         invoice.either(
           stored => {
             this.invoice.set(stored)
-            this.failure.set(null)
+            this.failureKey.set(null)
           },
           // A failed read keeps the invoice that was already verified and offers an explicit retry.
           error =>
-            this.failure.set({ id: intent.orderId, message: failureMessage("read", error.code) })
+            this.failureKey.set({
+              id: intent.orderId,
+              key: quickbooksOrderErrorKey("read", error.code)
+            })
         )
       })
   }
 
   ngOnInit(): void {
     this.rows.set(this.listOrders.execute())
+  }
+
+  /** Copy of this panel in the active locale; the template reads it, so a change re-renders. */
+  t(key: QuickbooksPanelsMessageKey, params?: MessageParams): string {
+    return quickbooksPanelsMessage(this.i18n.language(), key, params)
   }
 
   /** Explicit user action on an eligible order; a pending operation or a destroyed view refuses. */
@@ -230,7 +232,7 @@ export class QuickbooksOrdersPanel implements OnInit {
   }
 
   stateLabel(row: QuickbooksOrderRow): string {
-    return this.isInvoiced(row) ? "Facturada" : "Sin facturar"
+    return this.isInvoiced(row) ? this.t("orders.stateInvoiced") : this.t("orders.stateNotInvoiced")
   }
 
   stateVariant(row: QuickbooksOrderRow): "secondary" | "outline" {
@@ -253,16 +255,16 @@ export class QuickbooksOrdersPanel implements OnInit {
   }
 
   failureFor(row: QuickbooksOrderRow): string {
-    const failure = this.failure()
-    return failure?.id === row.id ? failure.message : ""
+    const failure = this.failureKey()
+    return failure?.id === row.id ? this.t(failure.key) : ""
   }
 
   private dispatch(intent: OrderIntent): void {
     if (this.destroyRef.destroyed || this.busy()) return
     this.confirmed.set(null)
-    this.failure.set(null)
+    this.failureKey.set(null)
     this.paymentConfirmed.set(false)
-    this.paymentError.set("")
+    this.paymentFailureKey.set(null)
     this.pendingIntent.set(intent)
     this.intents.next(intent)
   }
