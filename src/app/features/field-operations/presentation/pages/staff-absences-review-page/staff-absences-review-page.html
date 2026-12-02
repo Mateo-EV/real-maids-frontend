@@ -1,8 +1,8 @@
 <main class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6">
   <app-catalog-frame
     titleId="staff-absences-review-title"
-    title="Ausencias del personal"
-    description="Solicitudes de ausencia del personal de campo y su resolución"
+    [title]="t('frame.title')"
+    [description]="t('frame.description')"
     [busy]="list().loading || list().refreshing"
   >
     <div catalogControls class="flex min-w-0 flex-col gap-2">
@@ -13,13 +13,15 @@
         (dateChange)="setDate($event.id, $event.value)"
       >
         <div class="flex flex-col gap-1">
-          <label for="absence-filter-staff" class="text-xs font-medium">Empleado</label>
+          <label for="absence-filter-staff" class="text-xs font-medium">{{
+            t("filters.staff")
+          }}</label>
           <app-catalog-combobox
             [id]="'absence-filter-staff'"
-            label="Empleado"
-            placeholder="Todo el personal"
-            emptyLabel="Sin personal para esta búsqueda."
-            searchPlaceholder="Buscar por nombre o documento…"
+            [label]="t('filters.staff')"
+            [placeholder]="t('filters.staffAny')"
+            [emptyLabel]="t('filters.staffEmpty')"
+            [searchPlaceholder]="t('filters.staffSearch')"
             [selectedLabel]="staffLabel()"
             [options]="staffOptions()"
             [loading]="staffEntry().loading || staffEntry().refreshing"
@@ -42,11 +44,13 @@
     </div>
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner />Cargando ausencias…
+        <hlm-spinner />{{ t("state.loading") }}
       </div>
     }
     @if (list().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando ausencias…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("state.refreshing") }}
+      </p>
     }
     @if (error()) {
       <div class="p-5">
@@ -54,7 +58,7 @@
           <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
           <div hlmAlertDescription>
             @if (result()) {
-              <p>Los datos pueden estar desactualizados.</p>
+              <p>{{ t("state.stale") }}</p>
             }
           </div>
         </div>
@@ -66,7 +70,7 @@
           (click)="retry()"
           [disabled]="list().loading || list().refreshing"
         >
-          Reintentar
+          {{ t("state.retry") }}
         </button>
       </div>
     }
@@ -75,15 +79,17 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Ausencias del personal de campo
+              {{
+                t("list.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Personal</th>
-                <th hlmTh scope="col">Días</th>
-                <th hlmTh scope="col">Motivo</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Acciones</th>
+                <th hlmTh scope="col">{{ t("field.staff") }}</th>
+                <th hlmTh scope="col">{{ t("field.days") }}</th>
+                <th hlmTh scope="col">{{ t("field.reason") }}</th>
+                <th hlmTh scope="col">{{ t("field.status") }}</th>
+                <th hlmTh scope="col">{{ t("list.actions") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -92,17 +98,19 @@
                   <td hlmTd>
                     <p class="font-medium break-words">{{ absence.staffName }}</p>
                     <p class="text-xs text-muted-foreground">
-                      Registro (UTC): {{ absence.registeredAt.toISOString() }}
+                      {{ t("field.registeredAt") }}: {{ absence.registeredAt.toISOString() }}
                     </p>
                   </td>
                   <td hlmTd>
                     <p>{{ absence.startDate }} → {{ absence.endDate }}</p>
-                    <p class="text-xs text-muted-foreground">{{ absence.days }} días completos</p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ t("common.daysComplete", { days: absence.days }) }}
+                    </p>
                   </td>
                   <td hlmTd class="max-w-xs break-words">{{ absence.reason }}</td>
                   <td hlmTd>
-                    <span hlmBadge variant="outline" [appBadgeTone]="statusName(absence.status)">
-                      {{ statusName(absence.status) }}
+                    <span hlmBadge variant="outline" [appBadgeTone]="absence.status">
+                      {{ statusLabel(absence.status) }}
                     </span>
                   </td>
                   <td hlmTd>
@@ -126,7 +134,7 @@
                         variant="ghost"
                         (click)="openDetail(absence.id)"
                       >
-                        Ver detalle
+                        {{ t("list.viewDetail") }}
                       </button>
                     </div>
                   </td>
@@ -135,7 +143,7 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Ausencias del personal">
+        <ul catalogMobile class="flex flex-col gap-4 p-4" [attr.aria-label]="t('list.label')">
           @for (absence of rows(); track absence.id) {
             <li
               class="flex min-w-0 flex-col rounded-xl border p-4"
@@ -145,18 +153,18 @@
                 <h2 class="min-w-0 flex-1 text-sm font-semibold break-words">
                   {{ absence.staffName }}
                 </h2>
-                <span hlmBadge variant="outline" [appBadgeTone]="statusName(absence.status)">
-                  {{ statusName(absence.status) }}
+                <span hlmBadge variant="outline" [appBadgeTone]="absence.status">
+                  {{ statusLabel(absence.status) }}
                 </span>
               </div>
               <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Días</dt>
+                <dt class="text-muted-foreground">{{ t("field.days") }}</dt>
                 <dd class="break-words">
                   {{ absence.startDate }} → {{ absence.endDate }} ({{ absence.days }})
                 </dd>
-                <dt class="text-muted-foreground">Motivo</dt>
+                <dt class="text-muted-foreground">{{ t("field.reason") }}</dt>
                 <dd class="break-words">{{ absence.reason }}</dd>
-                <dt class="text-muted-foreground">Registro (UTC)</dt>
+                <dt class="text-muted-foreground">{{ t("field.registeredAt") }}</dt>
                 <dd class="break-words">{{ absence.registeredAt.toISOString() }}</dd>
               </dl>
               <div class="mt-4 flex flex-wrap gap-2">
@@ -179,7 +187,7 @@
                   variant="ghost"
                   (click)="openDetail(absence.id)"
                 >
-                  Ver detalle
+                  {{ t("list.viewDetail") }}
                 </button>
               </div>
             </li>
@@ -189,18 +197,10 @@
         <div hlmEmpty class="min-h-64">
           <div hlmEmptyHeader>
             <h2 hlmEmptyTitle>
-              {{
-                page.total === 0
-                  ? "No hay ausencias para este filtro"
-                  : "Esta página ya no tiene registros"
-              }}
+              {{ page.total === 0 ? t("empty.noMatchTitle") : t("empty.pageTitle") }}
             </h2>
             <p hlmEmptyDescription>
-              {{
-                page.total === 0
-                  ? "Ninguna solicitud coincide con los filtros aplicados."
-                  : "La lista cambió. Vuelve a la primera página o reintenta."
-              }}
+              {{ page.total === 0 ? t("empty.noMatchDescription") : t("empty.pageDescription") }}
             </p>
           </div>
         </div>
@@ -214,21 +214,21 @@
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="absence-detail-title" class="text-sm font-semibold">
-            Detalle de la ausencia {{ detailId() }}
+            {{ t("detail.title", { id: detailId() ?? "" }) }}
           </h2>
           <button hlmBtn type="button" size="sm" variant="ghost" (click)="closeDetail()">
-            Cerrar detalle
+            {{ t("detail.close") }}
           </button>
         </div>
         @if (detailLoading()) {
           <p role="status" class="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-            <hlm-spinner />Cargando detalle…
+            <hlm-spinner />{{ t("detail.loading") }}
           </p>
         }
         @if (detailDenied()) {
           <div hlmAlert variant="destructive" role="alert" class="mt-3">
             <p hlmAlertTitle>{{ detailErrorMessage() }}</p>
-            <p hlmAlertDescription>Puedes reintentar la consulta del detalle.</p>
+            <p hlmAlertDescription>{{ t("read.detailRetryHint") }}</p>
           </div>
           <button
             hlmBtn
@@ -239,13 +239,13 @@
             (click)="retryDetail()"
             [disabled]="detailLoading()"
           >
-            Reintentar
+            {{ t("state.retry") }}
           </button>
         } @else if (detail()?.error; as failure) {
           <div hlmAlert variant="destructive" role="alert" class="mt-3">
             <p hlmAlertTitle>{{ detailErrorMessage() }}</p>
             @if (failure.code !== "NOT_FOUND") {
-              <p hlmAlertDescription>Puedes reintentar la consulta del detalle.</p>
+              <p hlmAlertDescription>{{ t("read.detailRetryHint") }}</p>
             }
           </div>
           @if (failure.code !== "NOT_FOUND") {
@@ -258,30 +258,32 @@
               (click)="retryDetail()"
               [disabled]="detailLoading()"
             >
-              Reintentar
+              {{ t("state.retry") }}
             </button>
           }
         }
         @if (detailRecord(); as record) {
           <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-            <dt class="text-muted-foreground">Personal</dt>
+            <dt class="text-muted-foreground">{{ t("field.staff") }}</dt>
             <dd class="break-words">{{ record.staffName }}</dd>
-            <dt class="text-muted-foreground">Días</dt>
+            <dt class="text-muted-foreground">{{ t("field.days") }}</dt>
             <dd class="break-words">
-              {{ record.startDate }} → {{ record.endDate }} ({{ record.days }} días completos)
+              {{ record.startDate }} → {{ record.endDate }} ({{
+                t("common.daysComplete", { days: record.days })
+              }})
             </dd>
-            <dt class="text-muted-foreground">Estado</dt>
-            <dd>{{ statusName(record.status) }}</dd>
-            <dt class="text-muted-foreground">Motivo</dt>
+            <dt class="text-muted-foreground">{{ t("field.status") }}</dt>
+            <dd>{{ statusLabel(record.status) }}</dd>
+            <dt class="text-muted-foreground">{{ t("field.reason") }}</dt>
             <dd class="break-words">{{ record.reason }}</dd>
-            <dt class="text-muted-foreground">Registro (UTC)</dt>
+            <dt class="text-muted-foreground">{{ t("field.registeredAt") }}</dt>
             <dd class="break-words">{{ record.registeredAt.toISOString() }}</dd>
             @if (record.resolvedAt) {
-              <dt class="text-muted-foreground">Resolución (UTC)</dt>
+              <dt class="text-muted-foreground">{{ t("field.resolvedAt") }}</dt>
               <dd class="break-words">{{ record.resolvedAt.toISOString() }}</dd>
             }
             @if (record.resolutionObservation) {
-              <dt class="text-muted-foreground">Observación de la resolución</dt>
+              <dt class="text-muted-foreground">{{ t("field.resolutionObservation") }}</dt>
               <dd class="break-words">{{ record.resolutionObservation }}</dd>
             }
           </dl>
@@ -292,13 +294,13 @@
       @if (!denied()) {
         <p class="text-xs text-muted-foreground" role="status">
           @if (result(); as page) {
-            {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} registros
+            {{ t("footer.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
           } @else {
-            Resultados sin verificar
+            {{ t("footer.unverified") }}
           }
         </p>
         <app-table-pagination
-          label="Paginación de ausencias del personal"
+          [label]="t('footer.pagination')"
           [currentPage]="currentPage()"
           [pageCount]="pageCount()"
           [disabled]="list().loading || !result()"

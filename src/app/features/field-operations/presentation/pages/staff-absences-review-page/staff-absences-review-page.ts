@@ -16,11 +16,11 @@ import {
 } from "@spartan-ng/helm/empty"
 import { HlmSpinner } from "@spartan-ng/helm/spinner"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import { FieldOperationsError } from "../../../domain/errors/field-operations.error"
 import {
   StaffAbsence,
   staffAbsenceStatuses,
-  staffAbsenceStatusName,
   StaffAbsenceDecision,
   StaffAbsenceStatus
 } from "../../../domain/models/staff-absence"
@@ -45,6 +45,12 @@ import { TablePagination } from "@/app/shared/components/table-pagination/table-
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 import { PaginationParams } from "@/app/shared/pagination/pagination.params"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
+import {
+  HrAbsenceReviewMessageKey,
+  hrAbsenceReviewActionKey,
+  hrAbsenceReviewMessage,
+  hrAbsenceReviewStatusKey
+} from "../../i18n/hr-absence-review.messages"
 
 type Query = Required<PaginationParams> & StaffAbsenceQuery
 type Page = PaginationResponse<StaffAbsence>
@@ -61,7 +67,8 @@ const noFilters: FilterValues = { status: "", staffId: "", from: "", until: "" }
  * deactivated afterwards, so the picker offers both states instead of inventing a narrower catalog.
  */
 const staffPage = { offset: 0, limit: 20 } as const
-const anyStaff: CatalogComboboxOption = { value: "", label: "Todo el personal" }
+/** The only way to drop a chosen employee; its authored label comes from the flow catalog. */
+const anyStaffValue = ""
 const searchDebounceMs = 250
 /** A real calendar day, because the transport refuses to serialize anything else. */
 const calendarDay = (value: string): boolean => {
@@ -77,6 +84,8 @@ interface PickerRequest {
   readonly force: boolean
   readonly delay: number
 }
+/** The two day-range problems the page refuses to dispatch, kept as keys so they re-render. */
+type RangeProblemKey = Extract<HrAbsenceReviewMessageKey, "range.invalid" | "range.reversed">
 /** The latched denial, presented as the read's own error so one message explains the screen. */
 const forbiddenRead = () => new FieldOperationsError("FORBIDDEN", "Absence read denied")
 
@@ -147,6 +156,13 @@ export class StaffAbsencesReviewPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /**
+   * The `/admin` scope `AdminShell` installs; this page inherits it and never installs its own. The
+   * authored copy is resolved from the flow catalog on every read, so a confirmed language change
+   * re-renders the page without remounting it or re-reading anything.
+   */
+  private readonly i18n = inject(LocaleScope)
+  readonly language = this.i18n.language
   private dialog: BrnDialogRef | undefined
   private dialogIdentity: object | undefined
   private readonly ownerChanged = new Subject<void>()
@@ -163,9 +179,9 @@ export class StaffAbsencesReviewPage implements OnInit {
   )
   private readonly staffReads = new Subject<PickerRequest | null>()
   /** Explains a day range the page refuses to dispatch; the draft stays in the controls. */
-  readonly rangeError = signal("")
+  private readonly rangeProblemKey = signal<RangeProblemKey | null>(null)
   readonly detailId = signal<number | null>(null)
-  private readonly detailError = signal("")
+  private readonly detailFailed = signal(false)
   private readonly admissionError = signal("")
   /**
    * A denial is authoritative for the queue: once the server answers `FORBIDDEN` the verified rows,
@@ -184,12 +200,12 @@ export class StaffAbsencesReviewPage implements OnInit {
     this.detailRequests.next(null)
     this.staffReads.next(null)
     this.detailId.set(null)
-    this.detailError.set("")
+    this.detailFailed.set(false)
     this.admissionError.set("")
     this.filters.set(noFilters)
     this.selectedStaff.set(null)
     this.staffQuery.set(staffPage)
-    this.rangeError.set("")
+    this.rangeProblemKey.set(null)
     this.requested.set({ offset: 0, limit: 20 })
     const generation = this.scope.generation()
     queueMicrotask(() => {
@@ -201,7 +217,6 @@ export class StaffAbsencesReviewPage implements OnInit {
   })
 
   readonly statuses = staffAbsenceStatuses
-  readonly statusName = staffAbsenceStatusName
   readonly list = computed(() => this.store.selectAbsences(this.requested()))
   readonly result = computed(() => (this.denied() ? undefined : this.list().result))
   readonly rows = computed(() => this.result()?.items ?? [])
@@ -214,7 +229,7 @@ export class StaffAbsencesReviewPage implements OnInit {
   private readonly loadedStaff = computed<readonly CatalogComboboxOption[]>(() =>
     (this.staffEntry().result?.items ?? []).map(item => ({
       value: String(item.id),
-      label: item.isActive ? item.name : `${item.name} · Inactivo`
+      label: item.isActive ? item.name : this.t("filters.staffInactive", { name: item.name })
     }))
   )
   /** Verified page options plus the retained identity; the clear entry exists only once set. */
@@ -226,10 +241,14 @@ export class StaffAbsencesReviewPage implements OnInit {
         ? [
             {
               value: String(selected.id),
-              label: `${selected.label} · no disponible en esta página`
+              label: this.t("filters.staffUnavailable", { name: selected.label })
             }
           ]
         : []
+    const anyStaff: CatalogComboboxOption = {
+      value: anyStaffValue,
+      label: this.t("filters.staffAny")
+    }
     return [...(selected ? [anyStaff] : []), ...retained, ...loaded]
   })
   readonly staffLabel = computed(() => {
@@ -239,24 +258,29 @@ export class StaffAbsencesReviewPage implements OnInit {
     return this.staffOptions().find(option => option.value === value)?.label ?? selected.label
   })
   readonly staffError = computed(() =>
-    this.staffEntry().error ? "No se pudo cargar el personal." : ""
+    this.staffEntry().error ? this.t("filters.staffLoadError") : ""
   )
   readonly filterSelects = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "absence-status-filter",
-      label: "Estado",
-      allLabel: "Todos",
+      label: this.t("filters.status"),
+      allLabel: this.t("filters.all"),
       value: this.filters().status,
       options: staffAbsenceStatuses.map(status => ({
         value: status,
-        label: staffAbsenceStatusName(status)
+        label: this.statusLabel(status)
       }))
     }
   ])
   readonly filterDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "absence-filter-from", label: "Desde", value: this.filters().from },
-    { id: "absence-filter-until", label: "Hasta", value: this.filters().until }
+    { id: "absence-filter-from", label: this.t("filters.from"), value: this.filters().from },
+    { id: "absence-filter-until", label: this.t("filters.until"), value: this.filters().until }
   ])
+  /** The refused day-range explanation, resolved in the active locale from its own key. */
+  readonly rangeError = computed(() => {
+    const key = this.rangeProblemKey()
+    return key ? this.t(key) : ""
+  })
   readonly currentPage = computed(() => Math.floor(this.query().offset / this.query().limit) + 1)
   readonly pageCount = computed(() =>
     Math.max(1, Math.ceil((this.result()?.total ?? 0) / this.query().limit))
@@ -275,13 +299,13 @@ export class StaffAbsencesReviewPage implements OnInit {
   readonly errorMessage = computed(() => {
     switch (this.error()?.code) {
       case "FORBIDDEN":
-        return "No tienes permiso para revisar las ausencias del personal."
+        return this.t("read.forbidden")
       case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
+        return this.t("read.session")
       case "UNCONFIGURED":
-        return "El servicio de ausencias no está disponible en este entorno."
+        return this.t("read.unconfigured")
       default:
-        return "No se pudieron cargar las ausencias del personal. Inténtalo de nuevo."
+        return this.t("read.listFailed")
     }
   })
   readonly detail = computed(() => {
@@ -297,12 +321,10 @@ export class StaffAbsencesReviewPage implements OnInit {
   )
   readonly detailLoading = computed(() => this.detail()?.loading ?? false)
   readonly detailErrorMessage = computed(() => {
-    if (this.detailDenied()) return "No tienes permiso para consultar el detalle de esta ausencia."
+    if (this.detailDenied()) return this.t("read.detailDenied")
     const error = this.detail()?.error
-    if (!error) return this.detailError()
-    return error.code === "NOT_FOUND"
-      ? "La ausencia ya no está disponible para tu consulta."
-      : "No se pudo cargar el detalle de la ausencia. Inténtalo de nuevo."
+    if (!error) return this.detailFailed() ? this.t("read.detailFailed") : ""
+    return error.code === "NOT_FOUND" ? this.t("read.detailMissing") : this.t("read.detailFailed")
   })
 
   constructor() {
@@ -330,7 +352,7 @@ export class StaffAbsencesReviewPage implements OnInit {
                   return
                 }
                 if (!this.store.selectAbsences(query).error)
-                  this.admissionError.set("No se pudieron cargar las ausencias del personal.")
+                  this.admissionError.set(this.t("read.listFailed"))
                 return
               }
               this.deniedAccess.set(false)
@@ -357,7 +379,7 @@ export class StaffAbsencesReviewPage implements OnInit {
             }),
             catchError(() => {
               if (this.current(generation, revision))
-                this.admissionError.set("No se pudieron cargar las ausencias del personal.")
+                this.admissionError.set(this.t("read.listFailed"))
               return EMPTY
             })
           )
@@ -373,7 +395,7 @@ export class StaffAbsencesReviewPage implements OnInit {
             : this.store.observeAbsence(request.id, request.force).pipe(
                 tap(response => {
                   if (!this.current(this.scope.generation())) return
-                  this.detailError.set("")
+                  this.detailFailed.set(false)
                   if (!response.success && response.error.code === "FORBIDDEN") {
                     // The denial owns this record: drop it and any overlay that was showing it.
                     this.detailDeniedAccess.set(true)
@@ -383,8 +405,7 @@ export class StaffAbsencesReviewPage implements OnInit {
                   if (response.success) this.detailDeniedAccess.set(false)
                 }),
                 catchError(() => {
-                  if (this.current(this.scope.generation()))
-                    this.detailError.set("No se pudo cargar el detalle de la ausencia.")
+                  if (this.current(this.scope.generation())) this.detailFailed.set(true)
                   return EMPTY
                 })
               )
@@ -509,23 +530,23 @@ export class StaffAbsencesReviewPage implements OnInit {
     }
   }
 
+  /** The authored copy of one resolved value; the state code is never translated. */
+  t(key: HrAbsenceReviewMessageKey, params?: Record<string, string | number>): string {
+    return hrAbsenceReviewMessage(this.language(), key, params)
+  }
+
+  statusLabel(status: StaffAbsenceStatus): string {
+    return this.t(hrAbsenceReviewStatusKey(status))
+  }
+
   actionLabel(decision: StaffAbsenceDecision): string {
-    switch (decision) {
-      case "APROBADA":
-        return "Aprobar"
-      case "RECHAZADA":
-        return "Rechazar"
-      case "RETIRADA":
-        return "Retirar"
-      case "CANCELADA":
-        return "Cancelar"
-    }
+    return this.t(hrAbsenceReviewActionKey(decision))
   }
 
   /** One absence detail is read only on an explicit request; closing releases the observation. */
   openDetail(id: number): void {
     if (this.destroyRef.destroyed || !this.scope.check() || this.denied()) return
-    this.detailError.set("")
+    this.detailFailed.set(false)
     // A latched detail denial also reads from the server: a retained entry cannot clear it.
     const force = this.detailDeniedAccess()
     this.detailDeniedAccess.set(false)
@@ -535,7 +556,7 @@ export class StaffAbsencesReviewPage implements OnInit {
 
   closeDetail(): void {
     this.detailId.set(null)
-    this.detailError.set("")
+    this.detailFailed.set(false)
     this.detailDeniedAccess.set(false)
     this.detailRequests.next(null)
   }
@@ -543,7 +564,7 @@ export class StaffAbsencesReviewPage implements OnInit {
   retryDetail(): void {
     const id = this.detailId()
     if (id === null || this.detail()?.loading || this.detail()?.refreshing) return
-    this.detailError.set("")
+    this.detailFailed.set(false)
     this.detailRequests.next({ id, force: true })
   }
 
@@ -570,17 +591,21 @@ export class StaffAbsencesReviewPage implements OnInit {
       },
       target,
       actor: "hr",
+      locale: this.language,
       owner: this.destroyRef,
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
       onChanged: () => {
         if (!current()) return
+        // The toast is emitted by the page, so it re-reads the catalog instead of freezing it.
         this.toast.success(
-          target === "APROBADA"
-            ? "Ausencia aprobada."
-            : target === "RECHAZADA"
-              ? "Ausencia rechazada."
-              : "Ausencia retirada."
+          this.t(
+            target === "APROBADA"
+              ? "toast.approved"
+              : target === "RECHAZADA"
+                ? "toast.rejected"
+                : "toast.withdrawn"
+          )
         )
         // Confirmed success alone; the store already expired the queue and this detail, and their
         // active observations re-read them exactly once. No duplicate reload is added here.
@@ -624,22 +649,22 @@ export class StaffAbsencesReviewPage implements OnInit {
     const filters = { ...this.filters(), ...patch }
     this.filters.set(filters)
     const problem = this.rangeProblem(filters)
-    this.rangeError.set(problem)
+    this.rangeProblemKey.set(problem)
     if (problem) return
     this.recoveryUsed = false
     // A filter change restarts at the first page and keeps the effective page size.
     this.load(this.buildQuery(0, this.query().limit, filters))
   }
 
-  private rangeProblem(filters: FilterValues): string {
+  private rangeProblem(filters: FilterValues): RangeProblemKey | null {
     if (
       (filters.from !== "" && !calendarDay(filters.from)) ||
       (filters.until !== "" && !calendarDay(filters.until))
     )
-      return "El rango debe usar fechas válidas."
+      return "range.invalid"
     if (filters.from !== "" && filters.until !== "" && filters.from > filters.until)
-      return "La fecha «Desde» no puede ser posterior a la fecha «Hasta»."
-    return ""
+      return "range.reversed"
+    return null
   }
 
   /** Only documented, validated keys are ever serialized; blank means "not sent". */

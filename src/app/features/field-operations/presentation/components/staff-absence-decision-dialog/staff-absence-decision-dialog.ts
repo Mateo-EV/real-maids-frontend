@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   inject,
+  Signal,
   signal
 } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
@@ -31,12 +32,21 @@ import { HlmTextarea } from "@spartan-ng/helm/textarea"
 import {
   StaffAbsenceDecision,
   staffAbsenceMaxObservation,
-  staffAbsenceStatusName,
   StaffAbsenceStatus
 } from "../../../domain/models/staff-absence"
 import { StaffAbsencesStore } from "../../state/staff-absences.store"
 import { staffDialogLifecycle } from "../staff-editor/staff-dialog-lifecycle"
-import { staffAbsenceWriteError } from "../staff-absence-errors"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { FieldOperationsErrorCode } from "../../../domain/errors/field-operations.error"
+import {
+  HrAbsenceReviewMessageKey,
+  hrAbsenceReviewDialogConfirmKey,
+  hrAbsenceReviewDialogTitleKey,
+  hrAbsenceReviewMessage,
+  hrAbsenceReviewStatusKey,
+  hrAbsenceReviewWriteErrorKey
+} from "../../i18n/hr-absence-review.messages"
 
 /** Which side of the workflow is asking: the employee's own cancellation, or an HR decision. */
 export type StaffAbsenceActor = "owner" | "hr"
@@ -55,25 +65,18 @@ export interface StaffAbsenceDecisionContext {
   absence: StaffAbsenceDecisionRecord
   target: StaffAbsenceDecision
   actor: StaffAbsenceActor
+  /**
+   * The owning experience's locale read (T8/S1). The dialog is created by the root
+   * `HlmDialogService`, whose injector is the root one, so it never reaches the `/admin` scope: the
+   * consumer propagates its own reactive reading here. A consumer that passes nothing keeps the
+   * previous behavior, because the root scope reports "no verified session" and therefore Spanish.
+   */
+  locale?: Signal<AppLocale>
   owner: DestroyRef
   ownerChanged$: Observable<unknown>
   current: () => boolean
   /** Confirmed success: the owner emits one generic message and re-reads the affected entries once. */
   onChanged: () => void
-}
-
-const title: Record<StaffAbsenceDecision, string> = {
-  APROBADA: "Aprobar ausencia",
-  RECHAZADA: "Rechazar ausencia",
-  CANCELADA: "Cancelar solicitud",
-  RETIRADA: "Retirar ausencia"
-}
-
-const confirmLabel: Record<StaffAbsenceDecision, string> = {
-  APROBADA: "Aprobar ausencia",
-  RECHAZADA: "Rechazar ausencia",
-  CANCELADA: "Cancelar solicitud",
-  RETIRADA: "Retirar ausencia"
 }
 
 /**
@@ -119,33 +122,59 @@ export class StaffAbsenceDecisionDialog {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly absences = inject(StaffAbsencesStore)
-  readonly error = signal("")
+  /**
+   * The locale of the owning experience, propagated through the context, with the root scope as the
+   * safe default. Every piece of authored copy is resolved from the flow catalog on read, so a
+   * confirmed language change re-renders the overlay without remounting it.
+   */
+  private readonly scope = inject(LocaleScope)
+  readonly language = computed(() => this.context.locale?.() ?? this.scope.language())
+  /**
+   * The refusal is kept as its documented **code**, never as a frozen sentence, so the alert that is
+   * already on screen also changes language.
+   */
+  readonly errorCode = signal<FieldOperationsErrorCode | null>(null)
   readonly model = signal({ observation: "" })
   /**
    * Documented `@Size(max = 250)` on `observacion`, counted on the trimmed text. The draft is kept
-   * and explained instead of being truncated while the user types.
+   * and explained instead of being truncated while the user types, and only the kind is frozen: the
+   * template resolves its sentence, so the check follows a change of locale too.
    */
   readonly profile = form(this.model, path => {
     validate(path.observation, ({ value }) =>
-      value().trim().length <= staffAbsenceMaxObservation
-        ? undefined
-        : {
-            kind: "maxLength",
-            message: `La observación admite como máximo ${staffAbsenceMaxObservation} caracteres.`
-          }
+      value().trim().length <= staffAbsenceMaxObservation ? undefined : { kind: "maxLength" }
     )
   })
-  readonly title = computed(() => title[this.context.target])
-  readonly confirmLabel = computed(() => confirmLabel[this.context.target])
-  readonly targetName = computed(() => staffAbsenceStatusName(this.context.target))
-  readonly currentName = computed(() => staffAbsenceStatusName(this.context.absence.status))
+  readonly title = computed(() => this.t(hrAbsenceReviewDialogTitleKey(this.context.target)))
+  readonly confirmLabel = computed(() =>
+    this.t(hrAbsenceReviewDialogConfirmKey(this.context.target))
+  )
+  readonly targetName = computed(() => this.t(hrAbsenceReviewStatusKey(this.context.target)))
+  readonly currentName = computed(() =>
+    this.t(hrAbsenceReviewStatusKey(this.context.absence.status))
+  )
+  readonly error = computed(() => {
+    const code = this.errorCode()
+    return code ? this.t(hrAbsenceReviewWriteErrorKey(code)) : ""
+  })
+  /** The observation bound of the authoured help and of the validation message. */
+  readonly maxObservation = staffAbsenceMaxObservation
   /** The optional observation belongs to an HR resolution; an own cancellation sends `null`. */
   readonly asksObservation = computed(() => this.context.actor === "hr")
   readonly pending = computed(() => this.profile().submitting())
   private readonly lifecycle = staffDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(staffAbsenceWriteError("UNAUTHENTICATED"))
+    () => this.errorCode.set("UNAUTHENTICATED")
   )
+
+  t(key: HrAbsenceReviewMessageKey, params?: Record<string, string | number>): string {
+    return hrAbsenceReviewMessage(this.language(), key, params)
+  }
+
+  /** The one authored sentence of a refused observation, resolved when it is painted. */
+  validationCopy(kind: string): string {
+    return kind === "maxLength" ? this.t("validation.max", { max: staffAbsenceMaxObservation }) : ""
+  }
 
   /** The owner closes this overlay itself; a destroyed owner only forces the overlay away. */
   constructor() {
@@ -165,7 +194,7 @@ export class StaffAbsenceDecisionDialog {
 
   save(): Promise<boolean> {
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorCode.set(null)
     return submit(this.profile, async () => {
       const observation = this.asksObservation() ? this.model().observation.trim() : ""
       if (observation.length > staffAbsenceMaxObservation || !this.current()) return
@@ -187,13 +216,13 @@ export class StaffAbsenceDecisionDialog {
         )
         if (!result || !this.current()) return
         if (!result.success) {
-          this.error.set(staffAbsenceWriteError(result.error.code))
+          this.errorCode.set(result.error.code)
           return
         }
         this.context.onChanged()
         if (this.current()) this.dialog.close()
       } catch {
-        if (this.current()) this.error.set(staffAbsenceWriteError("UNKNOWN"))
+        if (this.current()) this.errorCode.set("UNKNOWN")
       }
     })
   }

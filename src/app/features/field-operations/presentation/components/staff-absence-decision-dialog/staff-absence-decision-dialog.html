@@ -1,39 +1,34 @@
 <hlm-dialog-header>
   <h2 hlmDialogTitle>{{ title() }}</h2>
   <p hlmDialogDescription>
-    @if (context.actor === "owner") {
-      Esta solicitud dejará de estar pendiente. La decisión de RRHH ya no podrá aplicarse.
-    } @else {
-      La decisión queda registrada con el empleado, los días y el estado que muestra esta
-      confirmación.
-    }
+    {{ t(context.actor === "owner" ? "dialog.descriptionOwner" : "dialog.descriptionHr") }}
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
   @if (error()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó la operación</p>
+      <p hlmAlertTitle>{{ t("dialog.errorTitle") }}</p>
       <p hlmAlertDescription>{{ error() }}</p>
     </div>
   }
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-    <dt class="text-muted-foreground">Empleado</dt>
+    <dt class="text-muted-foreground">{{ t("field.staff") }}</dt>
     <dd class="break-words">{{ context.absence.staffName }}</dd>
-    <dt class="text-muted-foreground">Días</dt>
+    <dt class="text-muted-foreground">{{ t("field.days") }}</dt>
     <dd class="break-words">
       {{ context.absence.startDate }} → {{ context.absence.endDate }} ({{ context.absence.days }}
-      {{ context.absence.days === 1 ? "día" : "días" }}
-      completos)
+      {{ t(context.absence.days === 1 ? "dialog.daysOne" : "dialog.daysMany") }}
+      {{ t("dialog.daysComplete") }})
     </dd>
-    <dt class="text-muted-foreground">Estado</dt>
+    <dt class="text-muted-foreground">{{ t("field.status") }}</dt>
     <dd class="break-words">{{ currentName() }} → {{ targetName() }}</dd>
   </dl>
   <fieldset hlmFieldSet class="grid min-w-0 gap-3.5" [disabled]="pending()">
-    <legend hlmFieldLegend class="sr-only">Detalle de la resolución</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("dialog.legend") }}</legend>
     @if (asksObservation()) {
       <div hlmField class="min-w-0 gap-1.5">
         <label hlmFieldLabel for="absence-resolution-observation">
-          Observación de la resolución (opcional)
+          {{ t("dialog.observation") }}
         </label>
         <textarea
           hlmTextarea
@@ -44,13 +39,14 @@
           [formField]="profile.observation"
         ></textarea>
         <p hlmFieldDescription id="absence-resolution-observation-help">
-          Queda asociada a esta resolución: hasta 250 caracteres. No sustituye la resolución de los
-          servicios en conflicto, que el servidor valida antes de aprobar.
+          {{ t("dialog.observationHelp", { max: maxObservation }) }}
         </p>
         <div id="absence-resolution-observation-errors">
           @if (profile.observation().touched()) {
             @for (error of profile.observation().errors(); track error.kind) {
-              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              <hlm-field-error [validator]="error.kind">{{
+                validationCopy(error.kind)
+              }}</hlm-field-error>
             }
           }
         </div>
@@ -59,7 +55,7 @@
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
     <button hlmBtn type="button" variant="outline" [disabled]="pending()" (click)="cancel()">
-      Cancelar
+      {{ t("dialog.cancel") }}
     </button>
     <button
       hlmBtn
@@ -69,9 +65,9 @@
       [attr.aria-busy]="pending()"
     >
       @if (pending()) {
-        <hlm-spinner aria-label="Confirmando" />
+        <hlm-spinner [aria-label]="t('dialog.pendingSpinner')" />
       }
-      {{ pending() ? "Confirmando…" : confirmLabel() }}
+      {{ pending() ? t("dialog.pending") : confirmLabel() }}
     </button>
   </hlm-dialog-footer>
 </form>

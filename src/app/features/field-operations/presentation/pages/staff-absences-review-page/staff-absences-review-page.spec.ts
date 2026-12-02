@@ -7,6 +7,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { EMPTY } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -78,7 +79,7 @@ function page(
   }
 }
 
-async function setup(options: { server?: boolean } = {}) {
+async function setup(options: { server?: boolean; locale?: () => "es" | "en" } = {}) {
   TestBed.resetTestingModule()
   const session = signal(hr())
   const toast = { success: vi.fn(), error: vi.fn() }
@@ -92,7 +93,8 @@ async function setup(options: { server?: boolean } = {}) {
       { provide: AuthStore, useValue: { session } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => EMPTY } },
       { provide: HotToastService, useValue: toast },
-      { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" }
+      { provide: PLATFORM_ID, useValue: options.server ? "server" : "browser" },
+      ...(options.locale ? provideLocaleScope(() => options.locale!) : [])
     ]
   })
   const harness = await RouterTestingHarness.create("/admin/staff/absences")
@@ -975,5 +977,161 @@ describe("StaffAbsencesReviewPage", () => {
     const s = await setup({ server: true })
     expect(s.element().querySelector("app-catalog-filters")).not.toBeNull()
     s.http.expectNone(() => true)
+  })
+
+  /**
+   * T8/S1 — the HR queue and the decision dialog it owns hold their copy in the flow-owned
+   * catalog, so the `/admin` locale scope decides the language. The supplied record, the reason and
+   * the wire contract are printed literally in both locales and the dialog keeps sending exactly the
+   * same payload.
+   */
+  describe("StaffAbsencesReviewPage in the English locale", () => {
+    const english = () => setup({ locale: () => "en" })
+
+    it("renders the queue, its filters and the supplied record in English", async () => {
+      const s = await english()
+      expect(s.element().querySelector('[role="status"]')?.textContent).toMatch(/Loading absences/)
+      s.listRequest().flush(page([dto()]))
+      await s.settle()
+
+      const text = s.element().textContent!
+      expect(text).toContain("Staff absences")
+      expect(text).toContain("Field staff absence requests and their resolution")
+      expect(text).toContain("Pending")
+      expect(text).toContain("Approve")
+      expect(text).toContain("Reject")
+      expect(text).toContain("View detail")
+      expect(text).toContain("Registered (UTC)")
+      expect(text).toContain("1–1 of 1 records")
+      // Supplied values stay literal in both locales.
+      expect(text).toContain("Personal 30")
+      expect(text).toContain("Motivo reservado 9")
+      expect(text).toContain("2026-04-06")
+      expect(text).toContain("3 complete days")
+
+      const status = s.element().querySelector<HTMLSelectElement>("#absence-status-filter")!
+      expect(Array.from(status.options).map(option => option.textContent?.trim())).toEqual([
+        "All",
+        "Pending",
+        "Approved",
+        "Rejected",
+        "Cancelled",
+        "Withdrawn"
+      ])
+      expect(s.element().querySelector("label[for='absence-filter-staff']")?.textContent).toBe(
+        "Employee"
+      )
+      expect(s.staffTrigger().getAttribute("aria-label")).toBe("Employee")
+      expect(s.staffTrigger().textContent?.trim()).toBe("All staff")
+      expect(s.router.url).toBe("/admin/staff/absences")
+      s.http.expectNone(() => true)
+    })
+
+    it("prints the opened detail and the supplied resolution in English", async () => {
+      const s = await english()
+      s.listRequest().flush(page([dto(9, "APROBADA")]))
+      await s.settle()
+      await s.click(s.button("View detail"), "View detail")
+      s.http.expectOne(`${api}/9`).flush(
+        dto(9, "APROBADA", {
+          observacionResolucion: "Servicios reasignados",
+          fechaResolucion: stamp
+        })
+      )
+      await s.settle()
+
+      const detail = s.element().querySelector("[data-absence-detail]")!
+      expect(detail.textContent).toContain("Absence detail 9")
+      expect(detail.textContent).toContain("Resolution observation")
+      expect(detail.textContent).toContain("Resolved (UTC)")
+      expect(detail.textContent).toContain("Approved")
+      // The restricted reason and the supplied observation are printed, never translated.
+      expect(detail.textContent).toContain("Motivo reservado 9")
+      expect(detail.textContent).toContain("Servicios reasignados")
+
+      await s.click(s.button("Close detail"), "Close detail")
+      expect(s.element().querySelector("[data-absence-detail]")).toBeNull()
+      s.http.expectNone(() => true)
+    })
+
+    it("opens the decision dialog in English and sends the unchanged payload", async () => {
+      const s = await english()
+      s.listRequest().flush(page([dto()]))
+      await s.settle()
+      await s.click(s.element().querySelector("[data-absence-decision='APROBADA']")!, "Approve")
+
+      const host = decisionHost()!
+      expect(host.textContent).toContain("Approve absence")
+      expect(host.textContent).toContain("Pending")
+      expect(host.textContent).toContain("Approved")
+      expect(host.textContent).toContain("Employee")
+      expect(host.textContent).toContain("up to 250 characters")
+      expect(host.textContent).not.toContain("Motivo reservado")
+
+      const observation = host.querySelector<HTMLTextAreaElement>(
+        "#absence-resolution-observation"
+      )!
+      observation.value = "  Servicios reasignados  "
+      observation.dispatchEvent(new Event("input"))
+      await settleOverlay(s)
+      await s.click(decisionButton("Approve absence"), "Approve absence")
+
+      const patch = s.http.expectOne({ url: `${api}/9/estado`, method: "PATCH" })
+      expect(patch.request.body).toEqual({
+        estado: "APROBADA",
+        observacion: "Servicios reasignados"
+      })
+      patch.flush(dto(9, "APROBADA", { fechaResolucion: stamp }))
+      await settleOverlay(s)
+
+      expect(s.toast.success).toHaveBeenCalledTimes(1)
+      expect(s.toast.success).toHaveBeenCalledWith("Absence approved.")
+      s.listRequest().flush(page([dto(9, "APROBADA", { fechaResolucion: stamp })]))
+      await s.settle()
+      expect(decisionHost()).toBeNull()
+      s.http.expectNone(() => true)
+    })
+
+    it("states a denied queue in English without rendering protected content", async () => {
+      const s = await english()
+      s.listRequest().flush(page([dto()]))
+      await s.settle()
+      await s.filter("APROBADA")
+      s.listRequest(0, 20, "APROBADA").flush(
+        { mensaje: "RAW DENIAL DETAIL" },
+        { status: 403, statusText: "Forbidden" }
+      )
+      await s.settle()
+
+      const text = s.element().textContent!
+      expect(text).toContain("You do not have permission to review staff absences.")
+      expect(text).not.toContain("Motivo reservado 9")
+      expect(text).not.toContain("RAW DENIAL DETAIL")
+      expect(s.element().querySelectorAll("[data-absence]").length).toBe(0)
+      expect(decisionButton("Approve")).toBeUndefined()
+      s.http.expectNone(() => true)
+    })
+
+    it("re-renders on a confirmed locale change without remounting or re-reading", async () => {
+      const locale = signal<"es" | "en">("es")
+      const s = await setup({ locale: () => locale() })
+      s.listRequest().flush(page([dto()]))
+      await s.settle()
+      expect(s.element().textContent).toContain("Ausencias del personal")
+      expect(s.element().textContent).toContain("Pendiente")
+
+      const element = s.element()
+      locale.set("en")
+      await s.settle()
+
+      expect(s.element()).toBe(element)
+      const text = s.element().textContent!
+      expect(text).toContain("Staff absences")
+      expect(text).not.toContain("Ausencias del personal")
+      // Only the authored copy moves: the supplied record stays exactly as it arrived.
+      expect(text).toContain("Motivo reservado 9")
+      expect(text).toContain("Pending")
+      s.http.expectNone(() => true)
+    })
   })
 })
