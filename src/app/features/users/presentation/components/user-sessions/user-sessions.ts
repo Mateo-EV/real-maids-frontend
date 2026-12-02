@@ -22,10 +22,13 @@ import { HlmInputGroupImports } from "@spartan-ng/helm/input-group"
 import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { Subject, Subscription, switchMap } from "rxjs"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { UserSession } from "../../../domain/entities/user-session.entity"
 import { UserSessionOwnerQuery } from "../../../domain/models/user-session-owner-query"
 import { UserSessionsStore } from "../../state/user-sessions.store"
 import { UserStore } from "../../state/user.store"
+import { IamSessionsMessageKey, iamSessionsMessage } from "../../i18n/iam-sessions.messages"
 import {
   RevokeSessionContext,
   RevokeSessionDialog
@@ -55,6 +58,10 @@ export class UserSessions implements OnInit {
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
   private readonly destroyRef = inject(DestroyRef)
+  /** T6d/S1: the locale `/admin` installs; this consumer inherits it and re-renders on change. */
+  private readonly localeScope = inject(LocaleScope)
+  /** Reactive locale handed to the root revoke dialog, which cannot reach the shell's scope. */
+  readonly locale = this.localeScope.language
   readonly search = signal("")
   readonly presence = signal("all")
   readonly openIds = signal(new Set<number>())
@@ -187,6 +194,20 @@ export class UserSessions implements OnInit {
     this.detailSubscriptions.set(userId, subscription)
     previous?.unsubscribe()
   }
+  /** Copy of this consumer in the locale the `/admin` shell applies, placeholders resolved. */
+  t(key: IamSessionsMessageKey, params?: MessageParams): string {
+    return iamSessionsMessage(this.locale(), key, params)
+  }
+  /**
+   * Accessible name of the revoke action. The supplied owner name and device stay literal; only the
+   * surrounding sentence is authored copy.
+   */
+  revokeLabel(session: UserSession): string {
+    return this.t("sessions.revokeLabel", {
+      name: session.userName ?? "",
+      device: session.device
+    })
+  }
   revoke(session: UserSession): void {
     if (
       this.destroyRef.destroyed ||
@@ -201,8 +222,9 @@ export class UserSessions implements OnInit {
         session,
         onRevoked: () => {
           if (!this.destroyRef.destroyed)
-            this.toast.success(`Sesión de ${session.userName} cerrada`)
-        }
+            this.toast.success(this.t("sessions.toastRevoked", { name: session.userName ?? "" }))
+        },
+        locale: this.locale
       },
       showCloseButton: false,
       disableClose: true,

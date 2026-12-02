@@ -5,67 +5,73 @@
 >
   <div class="flex flex-wrap items-end justify-between gap-4 border-b p-4">
     <div class="xl:self-start">
-      <h1 id="sessions-title" class="text-lg font-bold text-primary">Sesiones por usuario</h1>
+      <h1 id="sessions-title" class="text-lg font-bold text-primary">{{ t("sessions.title") }}</h1>
       <p class="mt-1 text-xs text-muted-foreground">
-        Abre un usuario para consultar sus conexiones del servidor.
+        {{ t("sessions.description") }}
       </p>
     </div>
     <div class="catalog-filter-row flex gap-2">
       <div hlmField class="catalog-filter-search w-fit">
-        <label hlmFieldLabel class="text-xs" for="session-search">Buscar nombre o correo</label>
+        <label hlmFieldLabel class="text-xs" for="session-search">{{
+          t("sessions.searchLabel")
+        }}</label>
         <hlm-input-group>
           <input
             hlmInputGroupInput
             id="session-search"
             type="search"
-            placeholder="Buscar nombre o email…"
+            [placeholder]="t('sessions.searchPlaceholder')"
             [value]="search()"
             (input)="setSearch($event.target.value)"
           />
         </hlm-input-group>
       </div>
       <div hlmField class="w-fit">
-        <label hlmFieldLabel class="text-xs" for="session-presence">Sesiones</label>
+        <label hlmFieldLabel class="text-xs" for="session-presence">{{
+          t("sessions.presenceLabel")
+        }}</label>
         <hlm-native-select
           selectId="session-presence"
           [value]="presence()"
           (valueChange)="setPresence($event)"
           class="w-fit"
         >
-          <option value="all">Todos</option>
-          <option value="with">Con sesiones</option>
-          <option value="without">Sin sesiones</option>
+          <option value="all">{{ t("sessions.presenceAll") }}</option>
+          <option value="with">{{ t("sessions.presenceWith") }}</option>
+          <option value="without">{{ t("sessions.noSessions") }}</option>
         </hlm-native-select>
       </div>
     </div>
   </div>
   @if (owners.loading()) {
     <div class="flex items-center gap-3 p-4" role="status">
-      <hlm-spinner />Cargando sesiones… Los recuentos están sin verificar.
+      <hlm-spinner />{{ t("sessions.loading") }}
     </div>
   } @else if (owners.error()) {
     <div class="p-4">
       <div hlmAlert variant="destructive" role="alert">
-        <h2 hlmAlertTitle>No pudimos cargar los usuarios con sesiones</h2>
+        <h2 hlmAlertTitle>{{ t("sessions.errorTitle") }}</h2>
         <p hlmAlertDescription>
-          {{ owners.error()?.message }} Reintenta la lectura; no se repetirán cierres confirmados.
+          {{ owners.error()?.message }} {{ t("sessions.errorDescription") }}
           @if (owners.loaded()) {
-            Las sesiones conservadas pueden estar desactualizadas.
+            {{ t("sessions.errorStale") }}
           }
         </p>
       </div>
       <button hlmBtn variant="outline" class="mt-3" type="button" (click)="reload()">
-        Reintentar sesiones
+        {{ t("sessions.errorRetry") }}
       </button>
     </div>
   } @else if (!owners.loaded()) {
     <p class="p-4 text-sm" role="status">
-      Sesiones sin verificar.
-      <button hlmBtn variant="outline" type="button" (click)="reload()">Consultar sesiones</button>
+      {{ t("sessions.unverified") }}
+      <button hlmBtn variant="outline" type="button" (click)="reload()">
+        {{ t("sessions.verifyAction") }}
+      </button>
     </p>
   }
   @if (owners.refreshing()) {
-    <p class="p-4 text-sm" role="status">Actualizando sesiones…</p>
+    <p class="p-4 text-sm" role="status">{{ t("sessions.refreshing") }}</p>
   }
   @if (owners.loaded()) {
     <div class="grid gap-3 p-4">
@@ -82,29 +88,31 @@
             <span class="font-semibold break-words">{{ user.name }} · #USR-{{ user.id }}</span>
             <span class="ml-2 text-xs break-words">{{ user.email }}</span>
             <span hlmBadge variant="secondary" class="ml-2">{{
-              user.sessionCount ? user.sessionCount + " sesiones" : "Sin sesiones"
+              user.sessionCount
+                ? t("sessions.count", { count: user.sessionCount })
+                : t("sessions.noSessions")
             }}</span>
           </summary>
           <div class="grid gap-3 border-t p-4">
             @let detail = sessions.details()[user.id];
             @if (detail?.loading) {
-              <p role="status"><hlm-spinner />Cargando conexiones…</p>
+              <p role="status"><hlm-spinner />{{ t("sessions.detailLoading") }}</p>
             }
             @if (detail?.refreshing) {
-              <p role="status"><hlm-spinner />Actualizando conexiones…</p>
+              <p role="status"><hlm-spinner />{{ t("sessions.detailRefreshing") }}</p>
             }
             @if (detail?.error) {
               <div hlmAlert variant="destructive" role="alert">
-                <h2 hlmAlertTitle>No pudimos cargar las conexiones</h2>
+                <h2 hlmAlertTitle>{{ t("sessions.detailErrorTitle") }}</h2>
                 <p hlmAlertDescription>
                   {{ detail.error?.message }}
                   @if (detail.loaded) {
-                    Las conexiones conservadas pueden estar desactualizadas.
+                    {{ t("sessions.detailStale") }}
                   }
                 </p>
               </div>
               <button hlmBtn variant="outline" type="button" (click)="refreshDetail(user.id)">
-                Reintentar conexiones de {{ user.name }}
+                {{ t("sessions.detailRetry", { name: user.name }) }}
               </button>
             }
             @if (detail?.loaded) {
@@ -115,7 +123,7 @@
                 type="button"
                 (click)="refreshDetail(user.id)"
               >
-                Actualizar conexiones de {{ user.name }}
+                {{ t("sessions.detailRefresh", { name: user.name }) }}
               </button>
               @for (session of detail.items; track session.id) {
                 <article
@@ -130,36 +138,34 @@
                       </p>
                     </div>
                     @if (session.isCurrent) {
-                      <span hlmBadge>Tu sesión actual</span>
-                      <p class="text-xs text-muted-foreground">Para cerrarla usa Salir.</p>
+                      <span hlmBadge>{{ t("sessions.currentBadge") }}</span>
+                      <p class="text-xs text-muted-foreground">{{ t("sessions.currentHelp") }}</p>
                     } @else {
                       <button
                         hlmBtn
                         variant="destructive"
                         size="sm"
                         type="button"
-                        [attr.aria-label]="
-                          'Cerrar sesión de ' + session.userName + ' en ' + session.device
-                        "
+                        [attr.aria-label]="revokeLabel(session)"
                         (click)="revoke(session)"
                       >
-                        Cerrar sesión
+                        {{ t("sessions.revokeAction") }}
                       </button>
                     }
                   </div>
                   <dl class="mt-3 grid gap-3 text-xs sm:grid-cols-3">
                     <div>
-                      <dt class="text-muted-foreground">Dirección IP</dt>
+                      <dt class="text-muted-foreground">{{ t("sessions.ip") }}</dt>
                       <dd class="mt-1 break-all">{{ session.ip }}</dd>
                     </div>
                     <div>
-                      <dt class="text-muted-foreground">Inicio · UTC</dt>
+                      <dt class="text-muted-foreground">{{ t("sessions.start") }}</dt>
                       <dd class="mt-1 tabular-nums">
                         {{ session.startDate | date: "dd/MM/yyyy HH:mm" : "UTC" }}
                       </dd>
                     </div>
                     <div>
-                      <dt class="text-muted-foreground">Expira · UTC</dt>
+                      <dt class="text-muted-foreground">{{ t("sessions.expiry") }}</dt>
                       <dd class="mt-1 tabular-nums">
                         {{ session.expiryDate | date: "dd/MM/yyyy HH:mm" : "UTC" }}
                       </dd>
@@ -168,12 +174,12 @@
                 </article>
               } @empty {
                 <p class="text-sm text-muted-foreground">
-                  Sin conexiones vigentes en esta consulta.
+                  {{ t("sessions.emptyDetail") }}
                 </p>
               }
             } @else if (!detail?.loading && !detail?.error) {
               <p class="text-sm text-muted-foreground">
-                Conexiones sin verificar. Abre el usuario para consultarlas.
+                {{ t("sessions.detailUnverified") }}
               </p>
             }
           </div>
@@ -181,19 +187,24 @@
       } @empty {
         <div hlmEmpty>
           <div hlmEmptyHeader>
-            <h2 hlmEmptyTitle>Sin usuarios para estos filtros</h2>
-            <p hlmEmptyDescription>Prueba otra búsqueda o restablece los filtros.</p>
+            <h2 hlmEmptyTitle>{{ t("sessions.emptyTitle") }}</h2>
+            <p hlmEmptyDescription>{{ t("sessions.emptyDescription") }}</p>
           </div>
         </div>
       }
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3 border-t p-4">
       <p class="text-xs text-muted-foreground" role="status">
-        Mostrando {{ rangeStart() }}–{{ rangeEnd() }} de {{ owners.result()?.total }} usuarios
-        filtrados
+        {{
+          t("sessions.range", {
+            start: rangeStart(),
+            end: rangeEnd(),
+            total: owners.result()?.total ?? 0
+          })
+        }}
       </p>
       <app-table-pagination
-        label="Paginación de usuarios con sesiones"
+        [label]="t('sessions.paginationLabel')"
         [currentPage]="currentPage()"
         [pageCount]="pageCount()"
         [disabled]="owners.loading() || !visibleUsers().length"

@@ -194,7 +194,7 @@ describe("RevokeSessionDialog", () => {
       const response = new Subject<Result<void, UserSessionError>>()
       vi.spyOn(sessions, "revokeSession").mockReturnValue(response)
       const pending = dialog.confirm(),
-        feedback = vi.spyOn(dialog.error, "set")
+        feedback = vi.spyOn(dialog.errorKey, "set")
       cdk.close()
       expect(response.observed).toBe(false)
       response.next(
