@@ -210,7 +210,15 @@ export class CustomersPage implements OnInit {
         )
     }
     this.dialog = this.dialogs.open(deactivate ? CustomerStatusDialog : CustomerEditor, {
-      context: { customer, owner: this.destroyRef, onSaved: confirmed, onChanged: confirmed },
+      // T5f/S1: the root dialog service cannot see this page's inherited locale scope, so the editor
+      // receives the reactive language this page renders. The status dialog ignores the extra key.
+      context: {
+        customer,
+        owner: this.destroyRef,
+        onSaved: confirmed,
+        onChanged: confirmed,
+        locale: this.i18n.language
+      },
       showCloseButton: false,
       disableClose: true,
       contentClass: "sm:max-w-lg"

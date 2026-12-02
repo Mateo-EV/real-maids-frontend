@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   inject,
+  Signal,
   signal
 } from "@angular/core"
 import { form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
@@ -17,23 +18,40 @@ import { HlmInputImports } from "@spartan-ng/helm/input"
 import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { Customer, CustomerType } from "../../../domain/entities/customer.entity"
 import { CustomerErrorCode } from "../../../domain/errors/customer.error"
 import { CustomersStore } from "../../state/customers.store"
 import {
-  customerDialogLifecycle,
-  customerFieldError,
-  customerWriteError
-} from "./customer-dialog-lifecycle"
+  CustomerEditorFieldFailure,
+  CustomerEditorMessageKey,
+  customerEditorFieldFailure,
+  customerEditorWriteErrorKey,
+  crmCustomerEditorMessage
+} from "../../i18n/crm-customer-editor.messages"
+import { customerDialogLifecycle } from "./customer-dialog-lifecycle"
 
 export interface CustomerEditorContext {
   customer: Customer | null
   owner: DestroyRef
   onSaved: () => void
+  /**
+   * T5f/S1: the reactive locale of the page that opens this dialog. The dialog is created by the
+   * root `HlmDialogService`, so its component injector is the root one and the `/admin` scope the
+   * shell installs is not reachable from here; the consumer hands over the language it renders.
+   * Optional on purpose: a consumer that passes no locale keeps the previous behaviour, because the
+   * root scope reports no verified session and therefore resolves the Spanish source.
+   */
+  locale?: Signal<AppLocale>
 }
 
 /** Portal account state of the captured record; `none` also covers a legacy payload without a state. */
 type AccountState = "none" | "active" | "inactive" | "unknown"
+
+/** Fields with authored validation copy; the same `maxLength` kind means a different limit each. */
+type ValidationField = "name" | "type" | "email" | "phone" | "password"
 
 @Component({
   selector: "app-customer-editor",
@@ -56,9 +74,13 @@ export class CustomerEditor {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly customers = inject(CustomersStore)
-  readonly error = signal("")
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<CustomerEditorMessageKey | null>(null)
   /** Field-specific server failures already carry a documented marker; `null` means general alert. */
-  readonly fieldError = signal<{ field: "email" | "password"; message: string } | null>(null)
+  readonly fieldError = signal<CustomerEditorFieldFailure | null>(null)
   readonly account = computed<AccountState>(() => {
     const customer = this.context.customer
     if (!customer) return "none"
@@ -86,73 +108,90 @@ export class CustomerEditor {
   /** Deactivation cuts portal access immediately, so it needs an explicit second step. */
   readonly retireConfirmed = signal(false)
   readonly retireBlocked = computed(() => this.retireRequested() && !this.retireConfirmed())
-  readonly accountStateLabel = computed(() => {
+  /** Account state as a copy key; the template resolves it in the applied locale. */
+  readonly accountStateKey = computed<CustomerEditorMessageKey>(() => {
     switch (this.account()) {
       case "active":
-        return "activa"
+        return "account.stateActive"
       case "inactive":
-        return "desactivada"
+        return "account.stateInactive"
       case "unknown":
-        return "desconocida (respuesta sin el campo de estado)"
+        return "account.stateUnknown"
       default:
-        return "sin cuenta"
+        return "account.stateNone"
     }
   })
-  readonly accountToggleLabel = computed(() => {
+  /** Label of the tri-state switch, as a copy key of the current account state. */
+  readonly accountToggleKey = computed<CustomerEditorMessageKey>(() => {
     switch (this.account()) {
       case "active":
-        return "Mantener la cuenta del portal activa"
+        return "account.toggleKeep"
       case "inactive":
-        return "Recrear la cuenta del portal"
+        return "account.toggleRecreate"
       default:
-        return "Crear cuenta del portal"
+        return "account.toggleCreate"
     }
   })
+  /** Validation kinds → copy keys, per field: `maxLength` documents a different limit each time. */
+  private readonly validationKeys: Readonly<
+    Record<ValidationField, Readonly<Record<string, CustomerEditorMessageKey>>>
+  > = {
+    name: { required: "validation.nameRequired", maxLength: "validation.nameMax" },
+    type: { type: "validation.typeRequired" },
+    email: {
+      maxLength: "validation.emailMax",
+      accountEmail: "validation.accountEmail",
+      email: "validation.emailInvalid"
+    },
+    phone: { maxLength: "validation.phoneMax", phone: "validation.phoneInvalid" },
+    password: { required: "validation.passwordRequired" }
+  }
   readonly profile = form(this.model, path => {
+    // Validators return the documented kind only: the copy is resolved when the dialog renders, so a
+    // language change with the dialog open re-renders the message instead of freezing the old one.
     validate(path.name, ({ value }) => {
       const name = value().trim()
-      return !name
-        ? { kind: "required", message: "Ingresa el nombre." }
-        : name.length > 150
-          ? { kind: "maxLength", message: "Usa como máximo 150 caracteres." }
-          : undefined
+      return !name ? { kind: "required" } : name.length > 150 ? { kind: "maxLength" } : undefined
     })
     validate(path.type, ({ value }) =>
-      Object.values(CustomerType).includes(value())
-        ? undefined
-        : { kind: "type", message: "Selecciona el tipo de cliente." }
+      Object.values(CustomerType).includes(value()) ? undefined : { kind: "type" }
     )
     validate(path.email, ({ value }) => {
       const email = value().trim()
       return email.length > 120
-        ? { kind: "maxLength", message: "Usa como máximo 120 caracteres." }
+        ? { kind: "maxLength" }
         : !email && this.accountRequested()
-          ? {
-              kind: "accountEmail",
-              message: "La cuenta del portal necesita el correo del cliente."
-            }
+          ? { kind: "accountEmail" }
           : email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-            ? { kind: "email", message: "Ingresa un correo válido." }
+            ? { kind: "email" }
             : undefined
     })
     validate(path.phone, ({ value }) => {
       const phone = value().trim()
       return phone.length > 30
-        ? { kind: "maxLength", message: "Usa como máximo 30 caracteres." }
+        ? { kind: "maxLength" }
         : phone && !/^\+?[0-9 ()-]{7,30}$/.test(phone)
-          ? { kind: "phone", message: "Ingresa un teléfono válido de 7 a 30 caracteres." }
+          ? { kind: "phone" }
           : undefined
     })
     validate(path.password, ({ value }) =>
-      this.accountRequested() && value().length === 0
-        ? { kind: "required", message: "La cuenta del portal necesita una contraseña inicial." }
-        : undefined
+      this.accountRequested() && value().length === 0 ? { kind: "required" } : undefined
     )
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(customerWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set(customerEditorWriteErrorKey("UNAUTHENTICATED"))
   )
+
+  /** Copy of this dialog in the locale the opening page applies, placeholders resolved. */
+  t(key: CustomerEditorMessageKey, params?: MessageParams): string {
+    return crmCustomerEditorMessage(this.locale(), key, params)
+  }
+
+  /** Validation copy of `field` for `kind`, resolved at render time in the applied locale. */
+  validationCopy(field: ValidationField, kind: string): string {
+    return this.t(this.validationKeys[field][kind] ?? "validation.invalid")
+  }
 
   /**
    * The tri-state the form emits. `undefined` is the absent state that never touches the account;
@@ -171,14 +210,14 @@ export class CustomerEditor {
       : {}
   }
   private reportFailure(code: CustomerErrorCode): void {
-    const field = customerFieldError(code)
-    if (field && (field.field === "email" || this.accountRequested())) {
-      this.error.set("")
-      this.fieldError.set(field)
+    const failure = customerEditorFieldFailure(code)
+    if (failure && (failure.field === "email" || this.accountRequested())) {
+      this.errorKey.set(null)
+      this.fieldError.set(failure)
       return
     }
     this.fieldError.set(null)
-    this.error.set(field ? field.message : customerWriteError(code))
+    this.errorKey.set(failure ? failure.key : customerEditorWriteErrorKey(code))
   }
   clearFieldError(): void {
     this.fieldError.set(null)
@@ -206,7 +245,7 @@ export class CustomerEditor {
       this.retireBlocked()
     )
       return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.fieldError.set(null)
     return submit(this.profile, async () => {
       if (this.retireBlocked()) return
@@ -237,7 +276,7 @@ export class CustomerEditor {
           if (this.lifecycle.current()) this.dialog.close()
         }
       } catch {
-        if (this.lifecycle.current()) this.error.set(customerWriteError("UNEXPECTED"))
+        if (this.lifecycle.current()) this.errorKey.set(customerEditorWriteErrorKey("UNEXPECTED"))
       }
     })
   }
