@@ -1,22 +1,25 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>{{ context.contact ? "Editar contacto" : "Nuevo contacto" }}</h2>
+  <h2 hlmDialogTitle>
+    {{ t(context.contact ? "contactDialog.editTitle" : "contactDialog.createTitle") }}
+  </h2>
   <p hlmDialogDescription>
-    Cliente: {{ context.customerName }} · ID {{ context.customerId }}
+    {{ t("contactDialog.customer", { name: context.customerName, id: context.customerId }) }}
     @if (context.contact; as contact) {
-      <span class="block">Contacto: {{ contact.name }} · ID {{ contact.id }}</span>
+      <span class="block">{{
+        t("contactDialog.contact", { name: contact.name, id: contact.id })
+      }}</span>
     }
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó el guardado</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("contactDialog.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(errorKey()!) }}</p>
     </div>
   }
   <p hlmFieldDescription id="contact-help">
-    Se omiten espacios al inicio y al final. Los opcionales vacíos se guardan como no registrados,
-    también al editar.
+    {{ t("contactDialog.help") }}
   </p>
   <fieldset
     hlmFieldSet
@@ -24,9 +27,11 @@
     [disabled]="profile().submitting()"
     aria-describedby="contact-help"
   >
-    <legend hlmFieldLegend class="sr-only">Datos del contacto</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("contactDialog.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="contact-name">Nombre (obligatorio, máximo 120)</label>
+      <label hlmFieldLabel for="contact-name">{{
+        t("contactDialog.nameLabel", { max: 120 })
+      }}</label>
       <input
         hlmInput
         id="contact-name"
@@ -36,11 +41,13 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.name, id: 'contact-name-errors' }"
+        [ngTemplateOutletContext]="{ field: profile.name, id: 'contact-name-errors', name: 'name' }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="contact-position">Cargo (opcional, máximo 80)</label>
+      <label hlmFieldLabel for="contact-position">{{
+        t("contactDialog.positionLabel", { max: 80 })
+      }}</label>
       <input
         hlmInput
         id="contact-position"
@@ -50,11 +57,17 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.position, id: 'contact-position-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.position,
+          id: 'contact-position-errors',
+          name: 'position'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="contact-email">Correo (opcional, máximo 120)</label>
+      <label hlmFieldLabel for="contact-email">{{
+        t("contactDialog.emailLabel", { max: 120 })
+      }}</label>
       <input
         hlmInput
         id="contact-email"
@@ -65,11 +78,17 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.email, id: 'contact-email-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.email,
+          id: 'contact-email-errors',
+          name: 'email'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="contact-phone">Teléfono (opcional, máximo 30)</label>
+      <label hlmFieldLabel for="contact-phone">{{
+        t("contactDialog.phoneLabel", { max: 30 })
+      }}</label>
       <input
         hlmInput
         id="contact-phone"
@@ -80,16 +99,20 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.phone, id: 'contact-phone-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.phone,
+          id: 'contact-phone-errors',
+          name: 'phone'
+        }"
       />
     </div>
     <div hlmField orientation="horizontal" class="items-center gap-2">
       <hlm-checkbox inputId="contact-isPrimary" [formField]="profile.isPrimary" />
-      <label hlmFieldLabel for="contact-isPrimary">Contacto principal</label>
+      <label hlmFieldLabel for="contact-isPrimary">{{ t("contactDialog.primaryLabel") }}</label>
     </div>
     <div hlmField orientation="horizontal" class="items-center gap-2">
       <hlm-checkbox inputId="contact-isActive" [formField]="profile.isActive" />
-      <label hlmFieldLabel for="contact-isActive">Contacto activo</label>
+      <label hlmFieldLabel for="contact-isActive">{{ t("contactDialog.activeLabel") }}</label>
     </div>
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
@@ -100,7 +123,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button
       hlmBtn
@@ -109,17 +132,19 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [aria-label]="t('common.savingLabel')" />
       }
-      {{ profile().submitting() ? "Guardando…" : "Guardar contacto" }}
+      {{ profile().submitting() ? t("common.saving") : t("contactDialog.save") }}
     </button>
   </hlm-dialog-footer>
 </form>
-<ng-template #errors let-field="field" let-id="id">
+<ng-template #errors let-field="field" let-id="id" let-name="name">
   <div [id]="id">
     @if (field().touched()) {
       @for (error of field().errors(); track error.kind) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        <hlm-field-error [validator]="error.kind">{{
+          validationCopy(name, error.kind)
+        }}</hlm-field-error>
       }
     }
   </div>

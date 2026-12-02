@@ -1,28 +1,24 @@
 <app-catalog-frame
   titleId="customer-contacts-title"
-  title="Contactos"
-  description="Contactos del cliente, incluidos los inactivos"
+  [title]="t('contacts.title')"
+  [description]="t('contacts.description')"
   [busy]="!!contacts().pendingReads"
 >
   <button catalogControls hlmBtn size="sm" [disabled]="pending()" (click)="edit()">
-    Nuevo contacto
+    {{ t("contacts.create") }}
   </button>
   @if (contacts(); as read) {
     @if (read.pendingReads) {
       <p role="status" class="flex items-center gap-2 p-4">
-        <hlm-spinner />{{ read.loaded ? "Actualizando contactos…" : "Cargando contactos…" }}
+        <hlm-spinner />{{ t(read.loaded ? "contacts.refreshing" : "contacts.loading") }}
       </p>
     }
     @if (read.error) {
       <div class="p-4">
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>No se pudieron consultar los contactos.</h2>
+          <h2 hlmAlertTitle>{{ t("contacts.errorTitle") }}</h2>
           <p hlmAlertDescription>
-            {{
-              read.loaded
-                ? "Los datos pueden estar desactualizados."
-                : "Verifica tu sesión y permisos o vuelve a intentarlo."
-            }}
+            {{ t(read.loaded ? "common.stale" : "common.verifySession") }}
           </p>
         </div>
         <button
@@ -32,7 +28,7 @@
           [disabled]="!!read.pendingReads"
           (click)="load(true)"
         >
-          Reintentar contactos
+          {{ t("contacts.retry") }}
         </button>
       </div>
     }
@@ -40,33 +36,35 @@
       @if (!read.data.length) {
         <div hlmEmpty>
           <div hlmEmptyHeader>
-            <h2 hlmEmptyTitle>No hay contactos registrados</h2>
-            <p hlmEmptyDescription>El servidor no devolvió contactos para este cliente.</p>
+            <h2 hlmEmptyTitle>{{ t("contacts.emptyTitle") }}</h2>
+            <p hlmEmptyDescription>{{ t("contacts.emptyDescription") }}</p>
           </div>
         </div>
       } @else {
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Contactos del cliente
+              {{
+                t("contacts.caption")
+              }}
             </caption>
             <thead hlmTHead>
               <tr hlmTr>
-                <th hlmTh scope="col">Nombre</th>
-                <th hlmTh scope="col">Cargo</th>
-                <th hlmTh scope="col">Correo</th>
-                <th hlmTh scope="col">Teléfono</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Acciones</th>
+                <th hlmTh scope="col">{{ t("common.name") }}</th>
+                <th hlmTh scope="col">{{ t("common.position") }}</th>
+                <th hlmTh scope="col">{{ t("common.email") }}</th>
+                <th hlmTh scope="col">{{ t("common.phone") }}</th>
+                <th hlmTh scope="col">{{ t("common.status") }}</th>
+                <th hlmTh scope="col">{{ t("common.actions") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
               @for (contact of read.data; track contact.id) {
                 <tr hlmTr>
                   <td hlmTd class="font-semibold">{{ contact.name }}</td>
-                  <td hlmTd>{{ contact.position ?? "No registrado" }}</td>
-                  <td hlmTd>{{ contact.email ?? "No registrado" }}</td>
-                  <td hlmTd>{{ contact.phone ?? "No registrado" }}</td>
+                  <td hlmTd>{{ contact.position ?? t("common.notRegistered") }}</td>
+                  <td hlmTd>{{ contact.email ?? t("common.notRegistered") }}</td>
+                  <td hlmTd>{{ contact.phone ?? t("common.notRegistered") }}</td>
                   <td hlmTd>
                     <ng-container
                       [ngTemplateOutlet]="status"
@@ -84,7 +82,11 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Contactos del cliente">
+        <ul
+          catalogMobile
+          class="flex flex-col gap-4 p-4"
+          [attr.aria-label]="t('contacts.listLabel')"
+        >
           @for (contact of read.data; track contact.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <h2 class="font-semibold break-words">{{ contact.name }}</h2>
@@ -93,12 +95,12 @@
                 [ngTemplateOutletContext]="{ $implicit: contact }"
               />
               <dl class="my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Cargo</dt>
-                <dd class="break-words">{{ contact.position ?? "No registrado" }}</dd>
-                <dt class="text-muted-foreground">Correo</dt>
-                <dd class="break-all">{{ contact.email ?? "No registrado" }}</dd>
-                <dt class="text-muted-foreground">Teléfono</dt>
-                <dd class="break-words">{{ contact.phone ?? "No registrado" }}</dd>
+                <dt class="text-muted-foreground">{{ t("common.position") }}</dt>
+                <dd class="break-words">{{ contact.position ?? t("common.notRegistered") }}</dd>
+                <dt class="text-muted-foreground">{{ t("common.email") }}</dt>
+                <dd class="break-all">{{ contact.email ?? t("common.notRegistered") }}</dd>
+                <dt class="text-muted-foreground">{{ t("common.phone") }}</dt>
+                <dd class="break-words">{{ contact.phone ?? t("common.notRegistered") }}</dd>
               </dl>
               <ng-container
                 [ngTemplateOutlet]="actions"
@@ -113,8 +115,8 @@
   <p catalogFooter class="text-xs text-muted-foreground">
     {{
       contacts().loaded
-        ? contacts().data.length + " contactos de este cliente"
-        : "Contactos sin verificar"
+        ? t("contacts.footer", { count: contacts().data.length })
+        : t("contacts.footerUnverified")
     }}
   </p>
 </app-catalog-frame>
@@ -125,10 +127,10 @@
       variant="outline"
       [appBadgeTone]="contact.isActive"
       badgeToneKind="active-state"
-      >{{ contact.isActive ? "Activo" : "Inactivo" }}</span
+      >{{ t(contact.isActive ? "common.active" : "common.inactive") }}</span
     >
     @if (contact.isPrimary) {
-      <span hlmBadge variant="secondary">Principal</span>
+      <span hlmBadge variant="secondary">{{ t("contacts.primary") }}</span>
     }
   </div>
 </ng-template>
@@ -137,10 +139,10 @@
     hlmBtn
     variant="outline"
     size="sm"
-    [attr.aria-label]="'Editar contacto ' + contact.name"
+    [attr.aria-label]="t('contacts.editLabel', { name: contact.name })"
     [disabled]="pending()"
     (click)="edit(contact)"
   >
-    Editar
+    {{ t("common.edit") }}
   </button>
 </ng-template>

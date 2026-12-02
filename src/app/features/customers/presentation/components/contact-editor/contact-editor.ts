@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core"
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  Signal,
+  signal
+} from "@angular/core"
 import { NgTemplateOutlet } from "@angular/common"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
@@ -11,13 +18,18 @@ import { HlmInputImports } from "@spartan-ng/helm/input"
 import { HlmCheckboxImports } from "@spartan-ng/helm/checkbox"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CustomerContact } from "../../../domain/entities/customer-contact.entity"
 import { CreateCustomerContactParams } from "../../../domain/params/customer-relations.params"
 import { CustomerRelationsStore } from "../../state/customer-relations.store"
 import {
-  customerDialogLifecycle,
-  customerWriteError
-} from "../customer-editor/customer-dialog-lifecycle"
+  CrmCustomerRelationsMessageKey,
+  crmCustomerRelationsContactWriteKey,
+  crmCustomerRelationsMessage
+} from "../../i18n/crm-customer-relations.messages"
+import { customerDialogLifecycle } from "../customer-editor/customer-dialog-lifecycle"
 
 export interface ContactEditorContext {
   customerId: number
@@ -26,8 +38,19 @@ export interface ContactEditorContext {
   owner: DestroyRef
   ownerChanged$: Observable<void>
   current: () => boolean
+  /**
+   * T5/S1: the reactive locale of the panel that opens this dialog. The dialog is created by the
+   * root `HlmDialogService`, so its component injector is the root one and the `/admin` scope the
+   * shell installs is not reachable from here; the consumer hands the language it renders over.
+   * Optional on purpose: a consumer that passes no locale keeps the previous behaviour, because the
+   * root scope reports no verified session and therefore resolves the Spanish source.
+   */
+  locale?: Signal<AppLocale>
   onSaved: () => void
 }
+/** Fields with authored validation copy; the same `maxLength` kind documents a different limit. */
+type ValidationField = "name" | "position" | "email" | "phone"
+
 @Component({
   selector: "app-contact-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -50,7 +73,17 @@ export class ContactEditor {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly relations = inject(CustomerRelationsStore)
-  readonly error = signal("")
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<CrmCustomerRelationsMessageKey | null>(null)
+  private readonly maxLength: Readonly<Record<ValidationField, number>> = {
+    name: 120,
+    position: 80,
+    email: 120,
+    phone: 30
+  }
   readonly model = signal({
     name: this.context.contact?.name ?? "",
     position: this.context.contact?.position ?? "",
@@ -62,30 +95,39 @@ export class ContactEditor {
   readonly profile = form(this.model, path => {
     disabled(path.isPrimary, () => this.relations.pendingContactWrites() > 0)
     disabled(path.isActive, () => this.relations.pendingContactWrites() > 0)
-    validate(path.name, ({ value }) =>
-      !value().trim() ? { kind: "required", message: "Ingresa el nombre." } : undefined
-    )
-    for (const [key, max] of [
-      ["name", 120],
-      ["position", 80],
-      ["email", 120],
-      ["phone", 30]
-    ] as const)
+    // Validators return the documented kind only: the copy is resolved when the dialog renders, so a
+    // language change with the dialog open re-renders the message instead of freezing the old one.
+    validate(path.name, ({ value }) => (!value().trim() ? { kind: "required" } : undefined))
+    for (const key of ["name", "position", "email", "phone"] as const)
       validate(path[key], ({ value }) =>
-        value().trim().length > max
-          ? { kind: "maxLength", message: `Usa como máximo ${max} caracteres.` }
-          : undefined
+        value().trim().length > this.maxLength[key] ? { kind: "maxLength" } : undefined
       )
     validate(path.email, ({ value }) =>
       value().trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value().trim())
-        ? { kind: "email", message: "Ingresa un correo válido." }
+        ? { kind: "email" }
         : undefined
     )
   })
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(customerWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set(crmCustomerRelationsContactWriteKey("UNAUTHENTICATED"))
   )
+  /** Resolved copy of this dialog in the locale the opening panel applies. */
+  t(key: CrmCustomerRelationsMessageKey, params?: MessageParams): string {
+    return crmCustomerRelationsMessage(this.locale(), key, params)
+  }
+  /** Validation copy of `field` for `kind`, resolved at render time in the applied locale. */
+  validationCopy(field: ValidationField, kind: string): string {
+    return kind === "maxLength"
+      ? this.t("contactDialog.error.maxLength", { max: this.maxLength[field] })
+      : this.t(
+          kind === "required"
+            ? "contactDialog.error.required"
+            : kind === "email"
+              ? "contactDialog.error.email"
+              : "common.required"
+        )
+  }
   private current(): boolean {
     return (
       !this.context.owner.destroyed &&
@@ -97,7 +139,7 @@ export class ContactEditor {
   save(): Promise<boolean> {
     if (!this.current() || this.profile().submitting() || this.relations.pendingContactWrites() > 0)
       return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     return submit(this.profile, async () => {
       const v = this.model()
       const params: CreateCustomerContactParams = {
@@ -126,24 +168,13 @@ export class ContactEditor {
         )
         if (!this.current() || !result) return
         if (!result.success)
-          this.error.set(
-            result.error.code === "NOT_FOUND"
-              ? "El contacto ya no está disponible. Cierra y vuelve a consultar."
-              : result.error.code === "INVALID_INPUT"
-                ? "Revisa los datos del contacto."
-                : result.error.code === "CONFLICT"
-                  ? "Los datos entran en conflicto. Revisa el contacto antes de reintentar."
-                  : customerWriteError(result.error.code)
-          )
+          this.errorKey.set(crmCustomerRelationsContactWriteKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el guardado. Consulta los contactos antes de reintentar."
-          )
+        if (this.current()) this.errorKey.set("contactDialog.unconfirmed")
       }
     })
   }

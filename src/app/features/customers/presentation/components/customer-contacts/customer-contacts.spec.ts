@@ -4,7 +4,10 @@ import { TestBed } from "@angular/core/testing"
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router"
 import { BehaviorSubject, Observable, Subject, of } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { signal } from "@angular/core"
 import { HotToastService } from "@ngxpert/hot-toast"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -42,7 +45,7 @@ const blank = {
   isActive: true
 }
 type ContactResult = Result<readonly CustomerContact[], CustomerError>
-async function setup(server = false) {
+async function setup(server = false, locale?: () => AppLocale) {
   const response = new Subject<Result<CustomerContact, CustomerError>>()
   const profile = new Subject<Result<Customer, CustomerError>>()
   const create = vi.fn(() => response),
@@ -94,7 +97,8 @@ async function setup(server = false) {
         provide,
         useValue: { execute: preferences }
       })),
-      ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
+      ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : []),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : [])
     ]
   })
   const fixture = TestBed.createComponent(CustomerDetailPage),
@@ -538,5 +542,76 @@ describe("WP5 contacts public detail consumer", () => {
     const s = await setup(true)
     expect(s.read).not.toHaveBeenCalled()
     expect(s.get).not.toHaveBeenCalled()
+  })
+})
+
+// T5/S1: only the app-owned copy of this panel and its editor travel through the owned catalog; the
+// supplied contact fields, ids and statuses are printed literally in both locales.
+describe("WP5 contacts copy in the session locale", () => {
+  const panel = (root: HTMLElement) => root.querySelector<HTMLElement>("app-customer-contacts")!
+
+  it("renders the panel and its editor in English when the session applies English", async () => {
+    const s = await setup(false, () => "en")
+    await s.loaded()
+    const local = panel(s.root)
+    expect(local.textContent).toContain("Contacts")
+    expect(local.textContent).toContain("Customer contacts, including inactive ones")
+    expect(local.textContent).toContain("New contact")
+    expect(local.textContent).toContain("Primary")
+    expect(local.textContent).toContain("Inactive")
+    expect(local.textContent).toContain("Not registered")
+    expect(local.textContent).toContain("1 contacts for this customer")
+    expect(local.textContent).not.toContain("Nuevo contacto")
+    // Supplied content is literal in both locales.
+    expect(local.textContent).toContain(contact.name)
+    await s.click(`Edit contact ${contact.name}`)
+    expect(s.dialog().textContent).toContain("Edit contact")
+    expect(s.dialog().textContent).toContain("Contact details")
+    expect(s.dialog().textContent).toContain("Name (required, at most 120)")
+    expect(s.dialog().textContent).toContain("Active contact")
+    expect(s.dialog().textContent).toContain("Save contact")
+    expect(s.dialog().textContent).toContain("Cancel")
+    expect(s.dialog().textContent).not.toContain("Guardar contacto")
+  })
+
+  it("speaks English in validation, pending state and the mapped write failure", async () => {
+    const s = await setup(false, () => "en")
+    await s.loaded()
+    await s.click("New contact")
+    await s.fill("name", "a".repeat(121))
+    await s.submit()
+    expect(s.create).not.toHaveBeenCalled()
+    expect(s.dialog().textContent).toContain("Use at most 120 characters.")
+    await s.fill("name", "Valid")
+    await s.fill("email", "invalid")
+    await s.submit()
+    expect(s.dialog().textContent).toContain("Enter a valid email.")
+    await s.fill("email", "valid@example.test")
+    await s.submit()
+    expect(s.create).toHaveBeenCalledTimes(1)
+    expect(s.dialog().textContent).toContain("Saving…")
+    expect(s.dialog().querySelector('[aria-label="Saving"]')).not.toBeNull()
+    expect(s.dialog().textContent).not.toContain("Guardando…")
+    s.response.next(Result.failure(new CustomerError("CONFLICT")))
+    await s.settle()
+    expect(s.dialog().textContent).toContain("The save was not completed")
+    expect(s.dialog().textContent).toContain(
+      "The data conflicts. Review the contact before retrying."
+    )
+    expect(s.dialog().textContent).not.toContain(new CustomerError("CONFLICT").message)
+    expect(s.dialog().querySelector<HTMLInputElement>("#contact-name")!.value).toBe("Valid")
+  })
+
+  it("re-renders panel and open dialog copy when the applied language changes", async () => {
+    const active = signal<AppLocale>("es")
+    const s = await setup(false, () => active())
+    await s.loaded()
+    await s.click("Nuevo contacto")
+    expect(s.dialog().textContent).toContain("Guardar contacto")
+    active.set("en")
+    await s.settle()
+    expect(panel(s.root).textContent).toContain("New contact")
+    expect(s.dialog().textContent).toContain("Save contact")
+    expect(s.dialog().textContent).not.toContain("Guardar contacto")
   })
 })
