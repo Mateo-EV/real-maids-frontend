@@ -4,14 +4,14 @@
     class="flex flex-col gap-4 border-b xl:flex-row xl:items-end xl:justify-between"
   >
     <div class="xl:self-start">
-      <h1 id="rbac-title" class="text-lg font-bold">Roles y Permisos (RBAC)</h1>
+      <h1 id="rbac-title" class="text-lg font-bold">{{ t("matrix.title") }}</h1>
       <p class="text-sm text-muted-foreground">
-        Permisos del catálogo real. El backend autoriza cada cambio.
+        {{ t("matrix.description") }}
       </p>
     </div>
     <div class="catalog-filter-row flex min-w-0 flex-wrap items-end gap-2">
       <div class="flex flex-col gap-1">
-        <label for="rbac-role" class="text-xs">Editar permisos para</label>
+        <label for="rbac-role" class="text-xs">{{ t("matrix.roleLabel") }}</label>
         <hlm-native-select
           selectId="rbac-role"
           [value]="selectedRoleId() === undefined ? '' : '' + selectedRoleId()"
@@ -20,54 +20,57 @@
         >
           @for (role of roles.roles(); track role.id) {
             <option [value]="role.id">
-              {{ role.name }}{{ role.isActive ? "" : " (inactivo)" }}
+              {{ role.name }}{{ role.isActive ? "" : " (" + t("matrix.roleInactive") + ")" }}
             </option>
           }
         </hlm-native-select>
       </div>
       <button hlmBtn type="button" [disabled]="!canSave()" (click)="confirmSave()">
-        Guardar permisos
+        {{ t("common.savePermissions") }}
       </button>
     </div>
   </header>
   <div hlmCardContent class="flex flex-col gap-4">
-    <p class="text-sm text-muted-foreground">
-      Guardar reemplaza todos los permisos; una selección vacía deja el rol sin permisos. Se aplica
-      desde la siguiente petición. Cambiar de rol descarta el borrador solo cuando termina la carga.
-    </p>
+    <p class="text-sm text-muted-foreground">{{ t("matrix.replaceHelp") }}</p>
     @if (loading()) {
-      <div role="status" class="flex items-center gap-2"><hlm-spinner />Cargando permisos…</div>
+      <div role="status" class="flex items-center gap-2">
+        <hlm-spinner />{{ t("matrix.loading") }}
+      </div>
     }
     @if (error()) {
       <div hlmAlert variant="destructive" role="alert">
-        <p hlmAlertTitle>No se cargaron los permisos</p>
+        <p hlmAlertTitle>{{ t("matrix.loadErrorTitle") }}</p>
         <p hlmAlertDescription>{{ error() }}</p>
       </div>
       <button hlmBtn variant="outline" type="button" [disabled]="loading()" (click)="retry()">
-        Reintentar
+        {{ t("common.retry") }}
       </button>
     }
     @if (selectedRoleId() === undefined) {
       <div hlmEmpty>
         <div hlmEmptyHeader>
-          <h2 hlmEmptyTitle>No hay roles disponibles</h2>
-          <p hlmEmptyDescription>El catálogo de roles está vacío.</p>
+          <h2 hlmEmptyTitle>{{ t("matrix.noRolesTitle") }}</h2>
+          <p hlmEmptyDescription>{{ t("matrix.noRolesDescription") }}</p>
         </div>
       </div>
     }
     @if (loaded()) {
       <p class="font-semibold" aria-live="polite">
-        Permisos de {{ displayedRole()?.name ?? "Rol no disponible" }} · #{{ loadedRoleId()
-        }}{{ dirty() ? " · Cambios sin guardar" : "" }}
+        {{
+          t("matrix.roleHeading", {
+            name: displayedRole()?.name ?? t("matrix.roleUnavailable"),
+            id: loadedRoleId() ?? ""
+          })
+        }}{{ dirty() ? " · " + t("matrix.unsaved") : "" }}
       </p>
       @if (!loaded()?.permissions?.length) {
-        <p>Este rol no tiene permisos asignados.</p>
+        <p>{{ t("matrix.noAssigned") }}</p>
       }
       @if (!permissions().length) {
         <div hlmEmpty>
           <div hlmEmptyHeader>
-            <h2 hlmEmptyTitle>Sin permisos disponibles</h2>
-            <p hlmEmptyDescription>El backend devolvió un catálogo vacío.</p>
+            <h2 hlmEmptyTitle>{{ t("matrix.emptyTitle") }}</h2>
+            <p hlmEmptyDescription>{{ t("matrix.emptyDescription") }}</p>
           </div>
         </div>
       }
@@ -93,10 +96,7 @@
                       {{ permission.code }} · #{{ permission.id }}
                     </p>
                     @if (!inCatalog(permission.id)) {
-                      <p class="text-sm">
-                        Asignado, pero ausente del catálogo actual; se conserva hasta que lo
-                        retires.
-                      </p>
+                      <p class="text-sm">{{ t("matrix.absent") }}</p>
                     }
                   </div>
                 </div>

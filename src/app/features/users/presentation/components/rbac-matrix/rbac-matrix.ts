@@ -22,6 +22,9 @@ import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { iamRbacMessage, IamRbacMessageKey } from "../../i18n/iam-rbac.messages"
 import {
   Permission,
   PermissionAssignment,
@@ -52,6 +55,10 @@ export class RbacMatrix implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** T6c/S1: the locale `/admin` installs; this matrix inherits it and re-renders on change. */
+  private readonly localeScope = inject(LocaleScope)
+  /** Reactive locale handed to the root confirmation dialog, which cannot reach the shell scope. */
+  readonly locale = this.localeScope.language
   readonly active = input(true)
   // Snapshot of the editable draft baseline, not a read cache.
   readonly selectedRoleId = signal<number | undefined>(undefined)
@@ -99,7 +106,7 @@ export class RbacMatrix implements OnInit {
   readonly confirmationOpen = signal(false)
   readonly error = computed(() =>
     this.store.catalogEntry().error || this.store.assignmentEntries()[this.selectedRoleId()!]?.error
-      ? "No pudimos cargar los permisos. Los cambios visibles se conservan; reintenta para continuar."
+      ? this.t("matrix.loadError")
       : ""
   )
   readonly dirty = computed(() => {
@@ -146,6 +153,10 @@ export class RbacMatrix implements OnInit {
         })
     })
     this.destroyRef.onDestroy(() => this.releaseRole?.())
+  }
+  /** Copy of this matrix in the locale the `/admin` shell applies, placeholders resolved. */
+  t(key: IamRbacMessageKey, params?: MessageParams): string {
+    return iamRbacMessage(this.locale(), key, params)
   }
   key(id: number): string {
     return `permission${id}`
@@ -229,10 +240,11 @@ export class RbacMatrix implements OnInit {
         role: { id: role.id, name: role.name },
         ids,
         changes,
+        locale: this.locale,
         onSaved: assignment => {
           if (this.destroyRef.destroyed || this.loadedRoleId() !== assignment.roleId) return
           this.apply(assignment)
-          this.toast.success("Permisos guardados")
+          this.toast.success(this.t("matrix.savedToast"))
         }
       },
       showCloseButton: false,
