@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { catchError, EMPTY, firstValueFrom, Subject, switchMap, takeUntil } from "rxjs"
@@ -15,11 +15,18 @@ import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
 import { FieldStaffStore } from "@/app/features/field-operations/presentation/state/field-staff.store"
 import { FieldStaffQuery } from "@/app/features/field-operations/domain/params/field-operations.params"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import {
+  OperationsOrderDialogsMessageKey,
+  operationsOrderDialogsMessage,
+  operationsOrderWriteErrorKey
+} from "../../i18n/operations-order-dialogs.messages"
 import { ServiceOrdersStore } from "../../state/service-orders.store"
 import {
   ServiceOrderWriteDialogContext,
-  orderPositiveId,
-  orderWriteError
+  orderPositiveId
 } from "../service-order-write-dialog-context"
 
 @Component({
@@ -45,13 +52,18 @@ export class ServiceOrderTeamDialog {
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(ServiceOrdersStore)
   private readonly staff = inject(FieldStaffStore)
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   private readonly originalIds = new Set(this.context.order.assignedStaff.map(item => item.staffId))
   private readonly choiceQueries = new Map<number, FieldStaffQuery>()
   private readonly reads = new Subject<{ query: FieldStaffQuery; force: boolean }>()
   readonly query = signal<FieldStaffQuery>({ offset: 0, limit: 20, isActive: true })
   readonly choices = computed(() => this.staff.selectStaff(this.query()))
-  readonly readError = signal("")
-  readonly error = signal("")
+  /** Staff-read failure as a copy key; the message is resolved in the template. */
+  readonly readErrorKey = signal<OperationsOrderDialogsMessageKey | null>(null)
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<OperationsOrderDialogsMessageKey | null>(null)
   readonly staffComboboxOpen = signal<"open" | "closed">("closed")
   readonly model = signal({
     search: "",
@@ -70,6 +82,8 @@ export class ServiceOrderTeamDialog {
     }))
   })
   readonly profile = form(this.model, path => {
+    // Validators return only their kind: the copy is resolved in the template, so a confirmed
+    // locale change re-renders a message already on screen instead of freezing it.
     validate(path.assignments, ({ value }) => {
       const items = value()
       return items.length <= 20 &&
@@ -80,22 +94,14 @@ export class ServiceOrderTeamDialog {
         ) &&
         (!items.length || items.filter(item => item.role === "RESPONSABLE").length === 1)
         ? undefined
-        : {
-            kind: "team",
-            message:
-              "Máximo 20 personas únicas; elige exactamente un RESPONSABLE y APOYO para los demás."
-          }
+        : { kind: "team" }
     })
-    validate(path.confirmed, ({ value }) =>
-      value()
-        ? undefined
-        : { kind: "confirmation", message: "Confirma el reemplazo completo del equipo." }
-    )
+    validate(path.confirmed, ({ value }) => (value() ? undefined : { kind: "confirmation" }))
   })
   readonly pending = computed(() => this.profile().submitting() || this.store.writing())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(orderWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set(operationsOrderWriteErrorKey("UNAUTHENTICATED"))
   )
   constructor() {
     this.reads
@@ -103,10 +109,10 @@ export class ServiceOrderTeamDialog {
         switchMap(({ query, force }) => {
           if (!this.current()) return EMPTY
           this.query.set(query)
-          this.readError.set("")
+          this.readErrorKey.set(null)
           return this.staff.readStaff(query, force).pipe(
             catchError(() => {
-              if (this.current()) this.readError.set("No se pudo consultar el personal.")
+              if (this.current()) this.readErrorKey.set("team.staffReadFailed")
               return EMPTY
             })
           )
@@ -117,12 +123,21 @@ export class ServiceOrderTeamDialog {
         takeUntilDestroyed(this.context.owner)
       )
       .subscribe(result => {
-        if (this.current() && !result.success)
-          this.readError.set("No se pudo consultar el personal.")
+        if (this.current() && !result.success) this.readErrorKey.set("team.staffReadFailed")
       })
     queueMicrotask(() => {
       if (this.current()) this.reads.next({ query: this.query(), force: false })
     })
+  }
+  /** Copy of this dialog in the locale the opening page applies, placeholders resolved. */
+  t(key: OperationsOrderDialogsMessageKey, params?: MessageParams): string {
+    return operationsOrderDialogsMessage(this.locale(), key, params)
+  }
+  /** Validation copy for `kind`, resolved at render time in the applied locale. */
+  validationCopy(kind: string): string {
+    return kind === "confirmation"
+      ? this.t("team.validationConfirm")
+      : this.t("team.validationTeam")
   }
   private current(): boolean {
     return (
@@ -167,7 +182,7 @@ export class ServiceOrderTeamDialog {
   }
   readonly staffOptionLabel = (value: string): string => {
     const selected = this.choices().result?.items.find(person => String(person.id) === value)
-    return selected?.name ?? "Buscar personal activo"
+    return selected?.name ?? this.t("team.searchFallback")
   }
   readonly showStaffOption = () => true
   staffPage(direction: -1 | 1): void {
@@ -232,7 +247,7 @@ export class ServiceOrderTeamDialog {
   }
   save(): Promise<boolean> {
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     return submit(this.profile, async () => {
       const value = this.model()
       if (!value.confirmed || !this.current() || this.store.writing()) return
@@ -242,9 +257,7 @@ export class ServiceOrderTeamDialog {
           !this.originalIds.has(item.staffId) &&
           (!query || !this.verifiedChoice(item.staffId, query))
         ) {
-          this.error.set(
-            "Revalida el personal agregado antes de confirmar. Se conservó el borrador."
-          )
+          this.errorKey.set("team.revalidate")
           return
         }
       }
@@ -270,13 +283,13 @@ export class ServiceOrderTeamDialog {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(orderWriteError(result.error.code))
+        if (!result.success) this.errorKey.set(operationsOrderWriteErrorKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current()) this.error.set(orderWriteError("UNKNOWN"))
+        if (this.current()) this.errorKey.set(operationsOrderWriteErrorKey("UNKNOWN"))
       }
     })
   }

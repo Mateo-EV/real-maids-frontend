@@ -338,7 +338,10 @@ export class ServiceOrderDetailPage {
           this.toast?.success(
             this.t(kind === "schedule" ? "detail.toastScheduled" : "detail.toastTeam")
           )
-      }
+      },
+      // The dialog is created from the root dialog service's injector, so the shell's scope is not
+      // reachable from it: hand over the reactive language this page renders.
+      locale: this.i18n.language
     }
     const options = {
       context,

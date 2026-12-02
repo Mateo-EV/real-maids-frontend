@@ -89,6 +89,7 @@ afterEach(() => {
     TestBed.inject(HttpTestingController).verify()
   } finally {
     vi.restoreAllMocks()
+    document.querySelectorAll(".cdk-overlay-container").forEach(element => element.remove())
   }
 })
 
@@ -196,5 +197,32 @@ describe("ServiceOrderDetailPage locale copy", () => {
     )
     expect(page.text()).toContain("Retry")
     expect(page.text()).not.toContain("Private backend message")
+  })
+
+  it("hands its reactive locale to the write dialogs it opens", async () => {
+    const page = await setup()
+    page.pending().flush(orderDetailDto())
+    await page.settle()
+    const launcher = [...page.element().querySelectorAll<HTMLButtonElement>("button")].find(
+      button => button.textContent?.trim() === "Schedule order"
+    )
+    expect(launcher, "Schedule order launcher").toBeDefined()
+    launcher!.click()
+    await page.settle()
+    const dialog = () => document.querySelector<HTMLElement>("app-service-order-schedule-dialog")!
+    expect(dialog()).not.toBeNull()
+    expect(dialog().textContent).toContain("Manual scheduling")
+    expect(dialog().textContent).toContain("Confirm schedule")
+    // The reason list is the same documented read; the copy does not depend on its outcome.
+    page.http
+      .expectOne(request => request.url.endsWith("/api/catalogos/motivos-reprogramacion"))
+      .flush([])
+    await page.settle()
+    expect(dialog().textContent).toContain("No active reasons were returned.")
+    page.locale.set("es")
+    await page.settle()
+    expect(dialog().textContent).toContain("Programación manual")
+    expect(dialog().textContent).toContain("Confirmar programación")
+    expect(dialog().textContent).not.toContain("Confirm schedule")
   })
 })
