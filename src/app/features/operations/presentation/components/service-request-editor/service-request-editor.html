@@ -1,30 +1,33 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>{{ editing ? "Editar solicitud" : "Crear solicitud" }}</h2>
+  <h2 hlmDialogTitle>{{ t(editing ? "editor.titleEdit" : "editor.titleCreate") }}</h2>
   <p hlmDialogDescription>
     @if (editing) {
-      Solicitud ID {{ editing.id }} · Cliente: {{ editing.customerName }} · ID
-      {{ editing.customerId }}. El cliente no cambia. Puedes conservar las referencias originales;
-      para cambiarlas selecciona opciones activas verificadas.
+      {{
+        t("editor.descriptionEdit", {
+          id: editing.id,
+          customer: editing.customerName,
+          customerId: editing.customerId
+        })
+      }}
     } @else if (prefill) {
-      Solicitud guiada desde el prospecto: el cliente verificado no cambia. Ajusta la propiedad
-      activa, el tipo de servicio y la fecha si hace falta.
+      {{ t("editor.descriptionGuided") }}
     } @else {
-      Selecciona un cliente, su propiedad activa y un tipo de servicio del catálogo.
+      {{ t("editor.descriptionCreate") }}
     }
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-4" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey(); as failure) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó el guardado</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("editor.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(failure) }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-4" [disabled]="pending()">
-    <legend hlmFieldLegend class="sr-only">Datos de la solicitud</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("editor.legend") }}</legend>
     @if (prefill; as guided) {
       <div hlmField class="min-w-0 gap-1.5">
-        <label hlmFieldLabel for="request-guided-customer">Cliente del prospecto</label>
+        <label hlmFieldLabel for="request-guided-customer">{{ t("editor.guidedLabel") }}</label>
         <input
           hlmInput
           id="request-guided-customer"
@@ -34,38 +37,30 @@
           [attr.aria-describedby]="'request-guided-customer-help request-customerId-errors'"
         />
         <p hlmFieldDescription id="request-guided-customer-help">
-          El cliente viene del prospecto y se verifica con su ficha antes de guardar. No se puede
-          elegir otro cliente en esta solicitud.
+          {{ t("editor.guidedHelp") }}
         </p>
         @if (guidedCustomerBusy()) {
-          <p role="status">Verificando el cliente del prospecto…</p>
+          <p role="status">{{ t("editor.guidedVerifying") }}</p>
         }
         @if (guidedCustomerName()) {
           <p hlmFieldDescription>
-            Cliente del prospecto: {{ guidedCustomerName() }} · ID {{ guided.customerId }}
+            {{ t("editor.guidedSelected", { name: guidedCustomerName(), id: guided.customerId }) }}
           </p>
         }
         @if (guidedIdentityInvalid()) {
           <div hlmAlert variant="destructive" role="alert">
-            <p hlmAlertTitle>El cliente del prospecto no es válido</p>
-            <p hlmAlertDescription>
-              Cierra esta solicitud y vuelve al prospecto para reintentar el enlace.
-            </p>
+            <p hlmAlertTitle>{{ t("editor.guidedInvalidTitle") }}</p>
+            <p hlmAlertDescription>{{ t("editor.guidedInvalidDescription") }}</p>
           </div>
         } @else if (guidedCustomerInactive()) {
           <div hlmAlert variant="destructive" role="alert">
-            <p hlmAlertTitle>El cliente del prospecto no está activo</p>
-            <p hlmAlertDescription>
-              No se puede crear una solicitud para un cliente inactivo. Actívalo en CRM y vuelve a
-              verificar el cliente.
-            </p>
+            <p hlmAlertTitle>{{ t("editor.guidedInactiveTitle") }}</p>
+            <p hlmAlertDescription>{{ t("editor.guidedInactiveDescription") }}</p>
           </div>
         } @else if (guidedCustomerFailed()) {
           <div hlmAlert variant="destructive" role="alert">
-            <p hlmAlertTitle>No se pudo verificar el cliente del prospecto</p>
-            <p hlmAlertDescription>
-              Vuelve a verificar el cliente antes de guardar. Tu selección se conserva.
-            </p>
+            <p hlmAlertTitle>{{ t("editor.guidedFailedTitle") }}</p>
+            <p hlmAlertDescription>{{ t("editor.guidedFailedDescription") }}</p>
           </div>
         }
         @if (!guidedIdentityInvalid()) {
@@ -77,7 +72,7 @@
               size="sm"
               (click)="loadGuidedCustomer(true)"
             >
-              Verificar cliente
+              {{ t("editor.verifyCustomer") }}
             </button>
           </div>
         }
@@ -86,7 +81,7 @@
             @for (error of profile.customerId().errors(); track error.kind) {
               <!-- The guided customer is not a picker either: show its message on demand. -->
               <hlm-field-error [validator]="error.kind" forceShow>{{
-                error.message
+                validationCopy("customerId", error.kind)
               }}</hlm-field-error>
             }
           }
@@ -95,9 +90,9 @@
     }
     @for (catalog of catalogs(); track catalog.key) {
       <div hlmField class="min-w-0 gap-1.5">
-        <label hlmFieldLabel [for]="'request-' + catalog.key"
-          >{{ catalog.label }} (obligatorio)</label
-        >
+        <label hlmFieldLabel [for]="'request-' + catalog.key">{{
+          t("editor.required", { label: catalog.label })
+        }}</label>
         <app-catalog-combobox
           [id]="'request-' + catalog.key"
           [label]="catalog.label"
@@ -118,28 +113,17 @@
         />
         <div [id]="'request-' + catalog.key + '-status'" class="flex flex-col gap-2">
           @if (catalog.busy) {
-            <p role="status">Cargando {{ catalog.name }}…</p>
+            <p role="status">{{ catalog.loading }}</p>
           }
           @if (catalog.failed) {
             <div hlmAlert variant="destructive" role="alert">
-              <p hlmAlertTitle>
-                No se pudieron cargar {{ catalog.key === "propertyId" ? "las" : "los" }}
-                {{ catalog.name }}.
-              </p>
-              <p hlmAlertDescription>
-                Abre el selector y usa el botón de recarga para verificar las opciones. Tu borrador
-                se conserva.
-              </p>
+              <p hlmAlertTitle>{{ catalog.failedTitle }}</p>
+              <p hlmAlertDescription>{{ t("editor.loadFailedDescription") }}</p>
             </div>
           } @else if (catalog.loaded && catalog.empty) {
-            <p role="status">
-              No hay {{ catalog.name }}{{ catalog.key === "propertyId" ? " activas" : "" }} en el
-              catálogo recibido.
-            </p>
+            <p role="status">{{ catalog.emptyStatus }}</p>
           } @else if (catalog.key === "propertyId" && guidedCustomerInactive()) {
-            <p role="status">
-              El cliente del prospecto está inactivo; no hay propiedades para elegir.
-            </p>
+            <p role="status">{{ t("editor.guidedPropertyInactive") }}</p>
           } @else if (
             catalog.key === "propertyId" &&
             !editing &&
@@ -147,9 +131,7 @@
           ) {
             <p hlmFieldDescription>
               {{
-                prefill
-                  ? "Verifica el cliente del prospecto para cargar sus propiedades."
-                  : "Selecciona primero un cliente activo verificado."
+                t(prefill ? "editor.propertyNeedsGuidedCustomer" : "editor.propertyNeedsCustomer")
               }}
             </p>
           }
@@ -159,7 +141,7 @@
             @for (error of profile[catalog.key]().errors(); track error.kind) {
               <!-- A picker is not a native control, so the field has no control invalid state. -->
               <hlm-field-error [validator]="error.kind" forceShow>{{
-                error.message
+                validationCopy(catalog.key, error.kind)
               }}</hlm-field-error>
             }
           }
@@ -167,14 +149,14 @@
         @if (catalog.key === "customerId") {
           @if (selectedCustomer(); as selected) {
             <p hlmFieldDescription>
-              Cliente seleccionado: {{ selected.name }} · ID {{ selected.id }}
+              {{ t("editor.selectedCustomer", { name: selected.name, id: selected.id }) }}
             </p>
           }
         }
         @if (prefill && catalog.key === "propertyId" && model().propertyId) {
           <div>
             <button hlmBtn type="button" variant="ghost" size="sm" (click)="clearProperty()">
-              Quitar propiedad preseleccionada
+              {{ t("editor.removePrefilledProperty") }}
             </button>
           </div>
         }
@@ -182,7 +164,7 @@
     }
     @for (field of textFields; track field.key) {
       <div hlmField class="min-w-0 gap-1.5">
-        <label hlmFieldLabel [for]="'request-' + field.key">{{ field.label }}</label>
+        <label hlmFieldLabel [for]="'request-' + field.key">{{ t(field.labelKey) }}</label>
         @if (field.key === "description") {
           <textarea
             hlmTextarea
@@ -203,11 +185,13 @@
             "
           />
         }
-        <p hlmFieldDescription [id]="'request-' + field.key + '-help'">{{ field.help }}</p>
+        <p hlmFieldDescription [id]="'request-' + field.key + '-help'">{{ t(field.helpKey) }}</p>
         <div [id]="'request-' + field.key + '-errors'">
           @if (profile[field.key]().touched()) {
             @for (error of profile[field.key]().errors(); track error.kind) {
-              <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              <hlm-field-error [validator]="error.kind">{{
+                validationCopy(field.key, error.kind)
+              }}</hlm-field-error>
             }
           }
         </div>
@@ -216,13 +200,13 @@
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
     <button hlmBtn type="button" variant="outline" [disabled]="pending()" (click)="cancel()">
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button hlmBtn type="submit" [disabled]="pending()" [attr.aria-busy]="pending()">
       @if (pending()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [attr.aria-label]="t('editor.spinner')" />
       }
-      {{ pending() ? "Guardando…" : editing ? "Guardar cambios" : "Crear solicitud" }}
+      {{ pending() ? t("editor.pending") : t(editing ? "editor.saveEdit" : "editor.saveCreate") }}
     </button>
   </hlm-dialog-footer>
 </form>

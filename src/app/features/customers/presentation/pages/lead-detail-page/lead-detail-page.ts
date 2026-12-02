@@ -475,7 +475,10 @@ export class LeadDetailPage {
         onSaved: () => {
           if (current()) this.toast.success(this.t("detail.toastRequestCreated"))
         },
-        prefill
+        prefill,
+        // The overlay is attached from the root injector, so the guided capture receives the same
+        // reactive locale this page renders instead of a frozen copy.
+        locale: this.i18n.language
       },
       disableClose: true,
       showCloseButton: false,

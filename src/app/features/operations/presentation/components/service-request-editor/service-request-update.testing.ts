@@ -9,6 +9,7 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { BehaviorSubject } from "rxjs"
 import { expect, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -77,7 +78,14 @@ class Away {}
 // Shared public-DOM test harness only. No component internals, copied store
 // results, inferred customer identity or production composition modifications.
 export async function setupUpdate(
-  options: { server?: boolean; guest?: boolean; url?: string; browserHistory?: boolean } = {}
+  options: {
+    server?: boolean
+    guest?: boolean
+    url?: string
+    browserHistory?: boolean
+    /** Page-owned locale of the `/admin` shell; absent installs no scope (authored Spanish). */
+    locale?: () => "es" | "en"
+  } = {}
 ) {
   const session = new BehaviorSubject<AuthSession | null>(options.guest ? null : caller())
   const success = vi.fn()
@@ -102,7 +110,10 @@ export async function setupUpdate(
         {
           path: "admin/operations/requests/:id",
           component: ServiceRequestDetailPage,
-          providers: [{ provide: HotToastService, useValue: { success } }]
+          providers: [
+            { provide: HotToastService, useValue: { success } },
+            ...(options.locale ? [...provideLocaleScope(() => () => options.locale!())] : [])
+          ]
         },
         { path: "away", component: Away }
       ])

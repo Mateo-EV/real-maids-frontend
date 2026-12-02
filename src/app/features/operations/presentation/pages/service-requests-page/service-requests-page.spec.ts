@@ -99,7 +99,7 @@ async function setup(
   customerEntries.splice(0)
   const session = new BehaviorSubject<AuthSession | null>(options.guest ? null : caller())
   const toast = { success: vi.fn() }
-  const opened: { context: { onSaved: () => void } }[] = []
+  const opened: { context: { onSaved: () => void; locale?: () => "es" | "en" } }[] = []
   const scope = options.locale ? [...provideLocaleScope(() => () => options.locale!())] : []
   TestBed.configureTestingModule({
     providers: [
@@ -112,10 +112,15 @@ async function setup(
             {
               provide: HlmDialogService,
               useValue: {
-                open: vi.fn((_component: unknown, config: { context: { onSaved: () => void } }) => {
-                  opened.push(config)
-                  return { open: true, close: vi.fn() }
-                })
+                open: vi.fn(
+                  (
+                    _component: unknown,
+                    config: { context: { onSaved: () => void; locale?: () => "es" | "en" } }
+                  ) => {
+                    opened.push(config)
+                    return { open: true, close: vi.fn() }
+                  }
+                )
               }
             }
           ]
@@ -886,11 +891,15 @@ describe("ServiceRequestsPage localized inbox copy", () => {
   })
 
   it("emits the confirmed creation feedback in the session locale", async () => {
-    const s = await setup({ locale: () => "en", dialogs: true })
+    const language = signal<"es" | "en">("en")
+    const s = await setup({ locale: () => language(), dialogs: true })
     s.request().flush(page(0, 20, 45))
     await s.settle()
     await s.click("Create request")
     expect(s.opened).toHaveLength(1)
+    // The editor is attached from the root injector: the page hands it the reactive locale it
+    // renders, so the dialog follows a confirmed change instead of freezing one language.
+    expect(s.opened[0].context.locale?.()).toBe("en")
     s.opened[0].context.onSaved()
     expect(s.toast.success).toHaveBeenCalledExactlyOnceWith("Request created")
   })

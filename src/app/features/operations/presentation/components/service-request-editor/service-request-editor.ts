@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, OnInit, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import {
@@ -13,6 +13,9 @@ import {
   timer
 } from "rxjs"
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { HlmDialogImports } from "@spartan-ng/helm/dialog"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmFieldImports } from "@spartan-ng/helm/field"
@@ -30,7 +33,11 @@ import {
 } from "@/app/shared/components/catalog-combobox/catalog-combobox"
 import { NormalizedPagination } from "@/app/shared/pagination/pagination.params"
 import { ServiceRequestsStore } from "../../state/service-requests.store"
-import { OperationsErrorCode } from "../../../domain/errors/operations.error"
+import {
+  OperationsRequestDialogsMessageKey,
+  operationsRequestDialogsMessage,
+  operationsRequestEditorErrorKey
+} from "../../i18n/operations-request-dialogs.messages"
 import { ServiceRequestSummary } from "../../../domain/models/operations-read.models"
 
 /**
@@ -57,6 +64,14 @@ export interface ServiceRequestEditorContext {
   ownerChanged$?: Observable<void>
   /** Guided CREATE-only seed set; ignored when `request` is present (an edit never changes owner). */
   prefill?: ServiceRequestPrefill
+  /**
+   * T7/S1: reactive locale of the page that opens this editor. It is created by the root
+   * `HlmDialogService`, so its component injector is the root one and the `/admin` scope the shell
+   * installs is not reachable from here; the consumer hands over the language it renders. Optional
+   * on purpose: a consumer that passes no locale keeps the authored Spanish, because the root scope
+   * reports no verified session. The prefill/handoff consumer propagates the same signal.
+   */
+  locale?: Signal<AppLocale>
 }
 /**
  * Customer page the editor observes. The owner-properties list and the active service-type
@@ -69,7 +84,9 @@ const searchDebounceMs = 250
 interface CatalogField {
   readonly key: "customerId" | "propertyId" | "serviceTypeId"
   readonly label: string
-  readonly name: string
+  readonly loading: string
+  readonly failedTitle: string
+  readonly emptyStatus: string
   readonly placeholder: string
   readonly searchPlaceholder: string
   readonly emptyLabel: string
@@ -85,9 +102,11 @@ interface CatalogField {
   readonly page?: number
   readonly pageCount?: number
 }
+/** Validation kinds of this form, resolved to copy when the template renders. */
+type ServiceRequestField =
+  "customerId" | "propertyId" | "serviceTypeId" | "description" | "desiredDate"
 const positiveId = (value: string) => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
 /** A selection whose option left the verified page stays visible without inventing a record. */
-const missingChoice = (label: string) => `${label} no disponible en el catálogo actual`
 const calendar = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const [year, month, day] = value.split("-").map(Number)
@@ -145,6 +164,9 @@ export class ServiceRequestEditor implements OnInit {
   private readonly properties = inject(CustomerPropertiesStore)
   private readonly catalog = inject(ServiceCatalogStore)
   private readonly store = inject(ServiceRequestsStore)
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   private readonly requested = signal<CustomerPageQuery>({ offset: 0, limit: 20 })
   // Only the explicitly selected safe identity/context is retained locally, never
   // a catalog result. Its originating root entry remains the authority at dispatch.
@@ -164,7 +186,8 @@ export class ServiceRequestEditor implements OnInit {
   private readonly propertyAdmissionError = signal(false)
   private readonly typeAdmissionError = signal(false)
   private readonly guidedCustomerAdmissionError = signal(false)
-  readonly error = signal("")
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<OperationsRequestDialogsMessageKey | null>(null)
   readonly model = signal({
     customerId: this.editing
       ? String(this.editing.customerId)
@@ -210,7 +233,9 @@ export class ServiceRequestEditor implements OnInit {
     return [
       {
         value,
-        label: name ? `${name} · no disponible en esta página` : missingChoice("Cliente")
+        label: name
+          ? `${name} · ${this.t("editor.customerUnavailable")}`
+          : this.missingChoice(this.t("editor.catalogCustomer"))
       },
       ...loaded
     ]
@@ -266,7 +291,10 @@ export class ServiceRequestEditor implements OnInit {
     () =>
       this.propertyEntry()
         .data?.filter(p => p.isActive && p.customerId === this.ownerId())
-        .map(p => ({ id: p.id, label: `${p.alias ?? "Sin alias"} · ${p.address}` })) ?? []
+        .map(p => ({
+          id: p.id,
+          label: `${p.alias ?? this.t("editor.noAlias")} · ${p.address}`
+        })) ?? []
   )
   readonly typeEntry = computed(() => this.catalog.selectActiveServiceTypes())
   readonly typeBusy = computed(
@@ -300,10 +328,18 @@ export class ServiceRequestEditor implements OnInit {
       : this.typeOptions()
   )
   private readonly propertyChoices = computed<readonly CatalogComboboxOption[]>(() =>
-    this.withMissing(this.editPropertyOptions(), this.model().propertyId, "Propiedad")
+    this.withMissing(
+      this.editPropertyOptions(),
+      this.model().propertyId,
+      this.t("editor.catalogProperty")
+    )
   )
   private readonly typeChoices = computed<readonly CatalogComboboxOption[]>(() =>
-    this.withMissing(this.editTypeOptions(), this.model().serviceTypeId, "Tipo de servicio")
+    this.withMissing(
+      this.editTypeOptions(),
+      this.model().serviceTypeId,
+      this.t("editor.catalogServiceType")
+    )
   )
 
   readonly catalogs = computed<readonly CatalogField[]>(() => [
@@ -312,12 +348,14 @@ export class ServiceRequestEditor implements OnInit {
       : [
           {
             key: "customerId" as const,
-            label: "Cliente",
-            name: "clientes",
-            placeholder: "Selecciona cliente",
-            searchPlaceholder: "Buscar cliente…",
-            emptyLabel: "Sin clientes para esta búsqueda.",
-            errorLabel: "No se pudieron cargar los clientes.",
+            label: this.t("editor.catalogCustomer"),
+            loading: this.t("editor.loadingCustomer"),
+            failedTitle: this.t("editor.errorCustomer"),
+            emptyStatus: this.t("editor.emptyStatusCustomer"),
+            placeholder: this.t("editor.placeholderCustomer"),
+            searchPlaceholder: this.t("editor.searchCustomer"),
+            emptyLabel: this.t("editor.emptyCustomer"),
+            errorLabel: this.t("editor.errorCustomer"),
             options: this.customerOptions(),
             selected: this.choiceLabel(this.customerOptions(), this.model().customerId),
             searchable: true,
@@ -331,12 +369,14 @@ export class ServiceRequestEditor implements OnInit {
         ]),
     {
       key: "propertyId" as const,
-      label: "Propiedad",
-      name: "propiedades",
-      placeholder: "Selecciona propiedad",
-      searchPlaceholder: "Buscar propiedad…",
-      emptyLabel: "Sin propiedades activas del cliente.",
-      errorLabel: "No se pudieron cargar las propiedades.",
+      label: this.t("editor.catalogProperty"),
+      loading: this.t("editor.loadingProperty"),
+      failedTitle: this.t("editor.errorProperty"),
+      emptyStatus: this.t("editor.emptyStatusProperty"),
+      placeholder: this.t("editor.placeholderProperty"),
+      searchPlaceholder: this.t("editor.searchProperty"),
+      emptyLabel: this.t("editor.emptyProperty"),
+      errorLabel: this.t("editor.errorProperty"),
       options: this.propertyChoices(),
       selected: this.choiceLabel(this.propertyChoices(), this.model().propertyId),
       searchable: false,
@@ -347,12 +387,14 @@ export class ServiceRequestEditor implements OnInit {
     },
     {
       key: "serviceTypeId" as const,
-      label: "Tipo de servicio",
-      name: "tipos de servicio",
-      placeholder: "Selecciona tipo de servicio",
-      searchPlaceholder: "Buscar tipo de servicio…",
-      emptyLabel: "Sin tipos de servicio en el catálogo recibido.",
-      errorLabel: "No se pudieron cargar los tipos de servicio.",
+      label: this.t("editor.catalogServiceType"),
+      loading: this.t("editor.loadingServiceType"),
+      failedTitle: this.t("editor.errorServiceType"),
+      emptyStatus: this.t("editor.emptyStatusServiceType"),
+      placeholder: this.t("editor.placeholderServiceType"),
+      searchPlaceholder: this.t("editor.searchServiceType"),
+      emptyLabel: this.t("editor.emptyServiceType"),
+      errorLabel: this.t("editor.errorServiceType"),
       options: this.typeChoices(),
       selected: this.choiceLabel(this.typeChoices(), this.model().serviceTypeId),
       searchable: false,
@@ -365,13 +407,13 @@ export class ServiceRequestEditor implements OnInit {
   readonly textFields = [
     {
       key: "description" as const,
-      label: "Descripción (opcional)",
-      help: "Hasta 2000 caracteres. Se omiten espacios al inicio y al final."
+      labelKey: "editor.descriptionLabel" as const,
+      helpKey: "editor.descriptionHelp" as const
     },
     {
       key: "desiredDate" as const,
-      label: "Fecha deseada (opcional)",
-      help: "Fecha de calendario. El servidor valida la política de fechas del servicio."
+      labelKey: "editor.dateLabel" as const,
+      helpKey: "editor.dateHelp" as const
     }
   ]
   loadCatalog(key: "customerId" | "propertyId" | "serviceTypeId"): void {
@@ -471,41 +513,28 @@ export class ServiceRequestEditor implements OnInit {
   }
   readonly profile = form(this.model, path => {
     disabled(path, () => this.store.writing())
+    // Validators return the documented kind only: the copy is resolved when the dialog renders, so a
+    // language change with the dialog open re-renders the message instead of freezing the old one.
     validate(path.customerId, ({ value }) =>
-      this.validCustomer(value())
-        ? undefined
-        : {
-            kind: "choice",
-            message: this.prefill
-              ? "Vuelve a verificar el cliente del prospecto antes de guardar."
-              : "Selecciona un cliente activo verificado."
-          }
+      this.validCustomer(value()) ? undefined : { kind: "customer" }
     )
     validate(path.propertyId, ({ value }) =>
-      this.validProperty(value())
-        ? undefined
-        : { kind: "choice", message: "Selecciona una propiedad activa verificada del cliente." }
+      this.validProperty(value()) ? undefined : { kind: "property" }
     )
     validate(path.serviceTypeId, ({ value }) =>
-      this.validType(value())
-        ? undefined
-        : { kind: "choice", message: "Selecciona un tipo de servicio verificado." }
+      this.validType(value()) ? undefined : { kind: "serviceType" }
     )
     validate(path.description, ({ value }) =>
-      value().trim().length <= 2000
-        ? undefined
-        : { kind: "maxLength", message: "Usa como máximo 2000 caracteres." }
+      value().trim().length <= 2000 ? undefined : { kind: "description" }
     )
     validate(path.desiredDate, ({ value }) =>
-      !value().trim() || calendar(value().trim())
-        ? undefined
-        : { kind: "calendar", message: "Ingresa una fecha de calendario válida." }
+      !value().trim() || calendar(value().trim()) ? undefined : { kind: "desiredDate" }
     )
   })
   readonly pending = computed(() => this.profile().submitting() || this.store.writing())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set("La sesión no está disponible. Vuelve a iniciar sesión.")
+    () => this.errorKey.set("common.session")
   )
   private current(): boolean {
     return (
@@ -777,7 +806,34 @@ export class ServiceRequestEditor implements OnInit {
   ): readonly CatalogComboboxOption[] {
     const loaded = options.map(option => ({ value: String(option.id), label: option.label }))
     if (!value || loaded.some(option => option.value === value)) return loaded
-    return [{ value, label: missingChoice(label) }, ...loaded]
+    return [{ value, label: this.missingChoice(label) }, ...loaded]
+  }
+  /** A selection whose option left the verified page stays visible without inventing a record. */
+  private missingChoice(label: string): string {
+    return this.t("common.missing", { label })
+  }
+  /** Copy of this dialog in the locale the opening page applies, placeholders resolved. */
+  t(key: OperationsRequestDialogsMessageKey, params?: MessageParams): string {
+    return operationsRequestDialogsMessage(this.locale(), key, params)
+  }
+  /** Validation copy of `field` for `kind`, resolved at render time in the applied locale. */
+  validationCopy(field: ServiceRequestField, kind: string): string {
+    switch (kind) {
+      case "customer":
+        return this.t(this.prefill ? "validation.customerGuided" : "validation.customerCreate")
+      case "property":
+        return this.t("validation.property")
+      case "serviceType":
+        return this.t("validation.serviceType")
+      case "description":
+        return this.t("validation.description")
+      case "desiredDate":
+        return this.t("validation.date")
+      default:
+        return field === "desiredDate"
+          ? this.t("validation.date")
+          : this.t("validation.description")
+    }
   }
   /**
    * Native selects were replaced by pickers, so nothing blurs a choice field. A submission
@@ -791,7 +847,7 @@ export class ServiceRequestEditor implements OnInit {
   save(): Promise<boolean> {
     if (this.editing) return this.saveEdit()
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.touchChoices()
     return submit(this.profile, async () => {
       const v = this.model()
@@ -801,10 +857,10 @@ export class ServiceRequestEditor implements OnInit {
         !this.validProperty(v.propertyId) ||
         !this.validType(v.serviceTypeId)
       ) {
-        this.error.set(
+        this.errorKey.set(
           this.prefill && !this.validCustomer(v.customerId)
-            ? "Verifica el cliente del prospecto antes de guardar."
-            : "Actualiza los catálogos de las opciones seleccionadas antes de guardar."
+            ? "editor.verifyGuided"
+            : "editor.refreshChoices"
         )
         return
       }
@@ -832,23 +888,20 @@ export class ServiceRequestEditor implements OnInit {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(this.writeError(result.error.code))
+        if (!result.success) this.errorKey.set(operationsRequestEditorErrorKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el guardado. Consulta las solicitudes antes de reintentar."
-          )
+        if (this.current()) this.errorKey.set("editor.errorUnconfirmed")
       }
     })
   }
   private saveEdit(): Promise<boolean> {
     const request = this.editing
     if (!request || !this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.touchChoices()
     return submit(this.profile, async () => {
       const v = this.model()
@@ -860,7 +913,7 @@ export class ServiceRequestEditor implements OnInit {
         !this.validProperty(v.propertyId) ||
         !this.validType(v.serviceTypeId)
       ) {
-        this.error.set("Actualiza los catálogos de las opciones seleccionadas antes de guardar.")
+        this.errorKey.set("editor.refreshChoices")
         return
       }
       if (
@@ -890,36 +943,15 @@ export class ServiceRequestEditor implements OnInit {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(this.writeError(result.error.code))
+        if (!result.success) this.errorKey.set(operationsRequestEditorErrorKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el guardado. Consulta las solicitudes antes de reintentar."
-          )
+        if (this.current()) this.errorKey.set("editor.errorUnconfirmed")
       }
     })
-  }
-  private writeError(code: OperationsErrorCode): string {
-    switch (code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para realizar esta operación."
-      case "INVALID_DATA":
-        return "Revisa los datos y las opciones seleccionadas."
-      case "CONFLICT":
-        return "Los datos entran en conflicto. Revisa la solicitud antes de reintentar."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "NOT_FOUND":
-        return "Una opción ya no está disponible. Revisa los catálogos."
-      case "UNCONFIGURED":
-        return "El servicio no está disponible en este entorno."
-      default:
-        return "No se pudo confirmar el guardado. Consulta las solicitudes antes de reintentar."
-    }
   }
   cancel(): void {
     if (!this.destroyRef.destroyed && !this.pending() && this.dialog.open) this.dialog.close()

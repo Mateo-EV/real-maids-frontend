@@ -240,7 +240,9 @@ export class ServiceRequestDetailPage {
       current,
       onSaved: () => {
         if (current()) this.toast.success(this.t("toast.updated"))
-      }
+      },
+      // The overlay is attached from the root injector, so the page hands its reactive locale over.
+      locale: this.i18n.language
     }
     this.dialog = this.dialogs.open(ServiceRequestEditor, {
       context,
@@ -284,7 +286,9 @@ export class ServiceRequestDetailPage {
       current,
       onCancelled: () => {
         if (current()) this.toast.success(this.t("toast.cancelled"))
-      }
+      },
+      // The overlay is attached from the root injector, so the page hands its reactive locale over.
+      locale: this.i18n.language
     }
     this.dialog = this.dialogs.open(ServiceRequestCancelDialog, {
       context,
@@ -334,7 +338,9 @@ export class ServiceRequestDetailPage {
         this.toast.success(this.t("toast.orderCreated"))
         // Toast callbacks may synchronously replace the owner/session.
         if (current()) this.createdOrderId.set(orderId)
-      }
+      },
+      // The overlay is attached from the root injector, so the page hands its reactive locale over.
+      locale: this.i18n.language
     }
     this.dialog = this.dialogs.open(ServiceOrderCreateDialog, {
       context,

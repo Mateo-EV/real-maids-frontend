@@ -333,7 +333,9 @@ export class ServiceRequestsPage implements OnInit {
         current,
         onSaved: () => {
           if (current()) this.toast.success(this.t("toast.created"))
-        }
+        },
+        // The overlay is attached from the root injector, so the page hands its reactive locale over.
+        locale: this.i18n.language
       },
       disableClose: true,
       showCloseButton: false,

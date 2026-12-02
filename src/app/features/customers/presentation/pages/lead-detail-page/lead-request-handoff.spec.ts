@@ -570,4 +570,29 @@ describe("T4c guided prospect → request handoff", () => {
     s.http.expectNone(r => r.method === "POST")
     expect(s.read).toHaveBeenCalledTimes(1)
   })
+
+  it("hands the reactive session language to the guided request editor it opens", async () => {
+    const language = signal<"es" | "en">("en")
+    const s = await setup(false, () => language())
+    await s.respond(Result.success(lead({ converted: true, linked: 9 })))
+    await s.click("Create request")
+    s.readCustomer(9).flush(customerDto(9))
+    await s.settle()
+    await s.click("Continue to request", s.handoff())
+    expect(s.requestEditor(), "existing request editor").not.toBeNull()
+    s.readTypes().flush([typeDto()])
+    s.readProperties().flush([propertyDto()])
+    await s.settle()
+    const text = s.requestEditor()!.textContent ?? ""
+    // Guided capture copy is owned by the request editor, which is attached from the root injector.
+    expect(text).toContain("Create request")
+    expect(text).toContain("Prospect customer")
+    expect(text).toContain("Verify customer")
+    expect(text).not.toContain("Cliente del prospecto")
+    // A confirmed language change re-renders the open editor without a remount or another read.
+    language.set("es")
+    await s.settle()
+    expect(s.requestEditor()!.textContent).toContain("Cliente del prospecto")
+    s.http.expectNone(r => r.method === "POST")
+  })
 })
