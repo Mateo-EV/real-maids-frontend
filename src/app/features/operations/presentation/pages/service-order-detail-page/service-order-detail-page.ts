@@ -42,8 +42,15 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { OperationsError } from "../../../domain/errors/operations.error"
+import {
+  OperationsOrdersMessageKey,
+  operationsOrderDetailErrorKey,
+  operationsOrdersMessage
+} from "../../i18n/operations-orders.messages"
 import type { ScheduleSummary } from "../../../domain/models/operations-read.models"
 import {
   serviceOrderPageContext,
@@ -89,6 +96,8 @@ export class ServiceOrderDetailPage {
   private readonly router = inject(Router)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService, { optional: true })
+  /** Runtime translations of this page; `/admin` owns the scope this page reads. */
+  private readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private dialogIdentity: object | undefined
   private departing = false
@@ -120,41 +129,31 @@ export class ServiceOrderDetailPage {
     return result?.order.id === this.id() ? result : undefined
   })
   readonly error = computed(() => this.detail()?.error ?? this.observationError())
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "NOT_FOUND":
-        return "No se encontró la orden."
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar esta orden."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-      case "UNAVAILABLE":
-        return "El servicio de órdenes no está disponible en este momento."
-      default:
-        return "No se pudo cargar la orden. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() =>
+    this.t(operationsOrderDetailErrorKey(this.error()?.code ?? "UNKNOWN"))
+  )
+  /** Copy of this page in the locale `/admin` applies, with its placeholders resolved. */
+  t(key: OperationsOrdersMessageKey, params?: MessageParams): string {
+    return operationsOrdersMessage(this.i18n.language(), key, params)
+  }
   readonly orderFields = computed<readonly DetailField[]>(() => {
     const order = this.selected()?.order
     return order
       ? [
-          ["Orden (ID)", order.id],
-          ["Código", order.code],
-          ["Estado (código)", order.status],
-          ["Solicitud de origen (ID)", order.requestId],
-          ["Cliente", order.customerName],
-          ["Cliente (ID)", order.customerId],
-          ["Propiedad", order.propertyName],
-          ["Propiedad (ID)", order.propertyId],
-          ["Tipo de servicio", order.serviceTypeName],
-          ["Tipo de servicio (ID)", order.serviceTypeId],
-          ["Duración estimada (minutos)", order.estimatedDurationMinutes],
-          ["Monto estimado", order.estimatedAmount],
-          ["Creación (UTC)", order.createdAt.toISOString()],
-          ["Última actualización (UTC)", order.updatedAt?.toISOString() ?? null]
+          [this.t("order.id"), order.id],
+          [this.t("order.code"), order.code],
+          [this.t("order.statusCode"), order.status],
+          [this.t("order.requestId"), order.requestId],
+          [this.t("order.customer"), order.customerName],
+          [this.t("order.customerId"), order.customerId],
+          [this.t("order.property"), order.propertyName],
+          [this.t("order.propertyId"), order.propertyId],
+          [this.t("order.serviceType"), order.serviceTypeName],
+          [this.t("order.serviceTypeId"), order.serviceTypeId],
+          [this.t("order.duration"), order.estimatedDurationMinutes],
+          [this.t("order.amount"), order.estimatedAmount],
+          [this.t("order.createdAt"), order.createdAt.toISOString()],
+          [this.t("order.updatedAt"), order.updatedAt?.toISOString() ?? null]
         ]
       : []
   })
@@ -163,17 +162,20 @@ export class ServiceOrderDetailPage {
     // Access fields are intentionally absent from every summary projection.
     return property
       ? [
-          ["Alias", property.alias],
-          ["Dirección", property.address],
-          ["Ciudad", property.city],
-          ["Región", property.region],
-          ["Código postal", property.postalCode],
-          ["Área (m²)", property.areaSquareMeters],
-          ["Ambientes", property.roomCount],
-          ["Baños", property.bathroomCount],
-          ["Mascotas", property.hasPets ? "Sí" : "No"],
-          ["Propiedad activa", property.isActive ? "Activa" : "Inactiva"],
-          ["Creación de propiedad (UTC)", property.createdAt.toISOString()]
+          [this.t("property.alias"), property.alias],
+          [this.t("property.address"), property.address],
+          [this.t("property.city"), property.city],
+          [this.t("property.region"), property.region],
+          [this.t("property.postalCode"), property.postalCode],
+          [this.t("property.area"), property.areaSquareMeters],
+          [this.t("property.rooms"), property.roomCount],
+          [this.t("property.bathrooms"), property.bathroomCount],
+          [this.t("property.pets"), property.hasPets ? this.t("common.yes") : this.t("common.no")],
+          [
+            this.t("property.active"),
+            property.isActive ? this.t("property.activeValue") : this.t("property.inactiveValue")
+          ],
+          [this.t("property.createdAt"), property.createdAt.toISOString()]
         ]
       : []
   })
@@ -249,14 +251,14 @@ export class ServiceOrderDetailPage {
 
   scheduleFields(schedule: ScheduleSummary): readonly DetailField[] {
     return [
-      ["ID de programación", schedule.id],
-      ["Fecha", schedule.date],
-      ["Hora de inicio", schedule.startTime],
-      ["Hora de fin", schedule.endTime],
-      ["Vigente", schedule.isCurrent ? "Sí" : "No"],
-      ["Motivo", schedule.reasonName],
-      ["Registrado por", schedule.registeredByName],
-      ["Registro (UTC)", schedule.registeredAt.toISOString()]
+      [this.t("schedule.id"), schedule.id],
+      [this.t("schedule.date"), schedule.date],
+      [this.t("schedule.start"), schedule.startTime],
+      [this.t("schedule.end"), schedule.endTime],
+      [this.t("schedule.current"), schedule.isCurrent ? this.t("common.yes") : this.t("common.no")],
+      [this.t("schedule.reason"), schedule.reasonName],
+      [this.t("schedule.registeredBy"), schedule.registeredByName],
+      [this.t("schedule.registeredAt"), schedule.registeredAt.toISOString()]
     ]
   }
 
@@ -334,7 +336,7 @@ export class ServiceOrderDetailPage {
       onSaved: () => {
         if (current())
           this.toast?.success(
-            kind === "schedule" ? "Programación confirmada." : "Reemplazo de equipo confirmado."
+            this.t(kind === "schedule" ? "detail.toastScheduled" : "detail.toastTeam")
           )
       }
     }

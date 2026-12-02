@@ -3,8 +3,8 @@
 >
   <app-catalog-frame
     titleId="service-order-detail-title"
-    title="Detalle de orden"
-    description="Información registrada de la orden de servicio"
+    [title]="t('detail.title')"
+    [description]="t('detail.description')"
     [busy]="!!detail()?.loading || !!detail()?.refreshing"
   >
     <div catalogControls class="flex flex-wrap gap-2">
@@ -13,11 +13,11 @@
         variant="outline"
         routerLink="/admin/operations/orders"
         [queryParams]="backContext()"
-        >Volver a órdenes</a
+        >{{ t("detail.back") }}</a
       >
       @if (selected(); as selected) {
         <button hlmBtn type="button" [disabled]="writing()" (click)="scheduleOrder()">
-          Programar orden
+          {{ t("detail.schedule") }}
         </button>
         <button
           hlmBtn
@@ -26,14 +26,14 @@
           [disabled]="writing()"
           (click)="replaceTeam()"
         >
-          Reemplazar equipo
+          {{ t("detail.replaceTeam") }}
         </button>
         @if (selected.order.requestId !== null) {
           <a
             hlmBtn
             variant="outline"
             [routerLink]="['/admin/operations/requests', selected.order.requestId]"
-            >Ver solicitud de origen</a
+            >{{ t("detail.viewRequest") }}</a
           >
         }
       }
@@ -41,22 +41,24 @@
     @for (view of views(); track view.revision) {
       @if (view.id === null) {
         <div class="p-5" hlmAlert variant="destructive">
-          <h2 hlmAlertTitle>Identificador de orden inválido</h2>
-          <p hlmAlertDescription>Vuelve a la bandeja y selecciona una orden.</p>
+          <h2 hlmAlertTitle>{{ t("detail.invalidId") }}</h2>
+          <p hlmAlertDescription>{{ t("detail.invalidIdDescription") }}</p>
         </div>
       } @else {
         @if (!ownerActive()) {
           <p role="status" class="p-5 text-sm text-muted-foreground">
-            La consulta no está disponible. Vuelve a la bandeja o inicia sesión de nuevo.
+            {{ t("detail.unavailable") }}
           </p>
         }
         @if (detail()?.loading) {
           <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-            <hlm-spinner aria-label="Cargando orden" />Cargando orden…
+            <hlm-spinner [aria-label]="t('detail.loadingLabel')" />{{ t("detail.loading") }}
           </div>
         }
         @if (detail()?.refreshing) {
-          <p role="status" class="px-5 py-2 text-sm text-muted-foreground">Actualizando orden…</p>
+          <p role="status" class="px-5 py-2 text-sm text-muted-foreground">
+            {{ t("detail.refreshing") }}
+          </p>
         }
         @if (error()) {
           <div class="p-5">
@@ -64,7 +66,7 @@
               <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
               <div hlmAlertDescription>
                 @if (selected()) {
-                  <p>Los datos pueden estar desactualizados.</p>
+                  <p>{{ t("detail.stale") }}</p>
                 }
               </div>
             </div>
@@ -76,7 +78,7 @@
               [disabled]="detail()?.loading || detail()?.refreshing"
               (click)="retry(view.id, view.revision)"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           </div>
         }
@@ -94,23 +96,31 @@
               @for (field of orderFields(); track field[0]) {
                 <div class="min-w-0">
                   <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                  <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                  <dd class="mt-1 text-sm break-words">
+                    {{ field[1] ?? t("common.notRegistered") }}
+                  </dd>
                 </div>
               }
             </dl>
             <section aria-labelledby="order-observation-title" class="min-w-0">
-              <h2 id="order-observation-title" class="text-sm font-semibold">Observación</h2>
+              <h2 id="order-observation-title" class="text-sm font-semibold">
+                {{ t("detail.observation") }}
+              </h2>
               <p class="mt-2 max-w-prose text-sm leading-relaxed break-words whitespace-pre-wrap">
-                {{ selected.order.observation ?? "No registrado" }}
+                {{ selected.order.observation ?? t("common.notRegistered") }}
               </p>
             </section>
             <section aria-labelledby="order-property-title" class="min-w-0 border-t pt-5">
-              <h2 id="order-property-title" class="text-sm font-semibold">Propiedad</h2>
+              <h2 id="order-property-title" class="text-sm font-semibold">
+                {{ t("detail.propertySection") }}
+              </h2>
               <dl class="mt-4 grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
                 @for (field of propertyFields(); track field[0]) {
                   <div class="min-w-0">
                     <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                    <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                    <dd class="mt-1 text-sm break-words">
+                      {{ field[1] ?? t("common.notRegistered") }}
+                    </dd>
                   </div>
                 }
               </dl>
@@ -122,20 +132,22 @@
                 <summary
                   class="cursor-pointer rounded-sm p-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  Instrucciones y código de acceso
+                  {{ t("detail.accessSummary") }}
                 </summary>
                 @if (accessVisible() && propertyAccess.open) {
                   <dl class="grid min-w-0 gap-5 border-t p-4 sm:grid-cols-2">
                     <div class="min-w-0">
-                      <dt class="text-xs text-muted-foreground">Instrucciones de acceso</dt>
+                      <dt class="text-xs text-muted-foreground">
+                        {{ t("detail.accessInstructions") }}
+                      </dt>
                       <dd class="mt-1 text-sm break-words whitespace-pre-wrap">
-                        {{ selected.property.accessInstructions ?? "No registrado" }}
+                        {{ selected.property.accessInstructions ?? t("common.notRegistered") }}
                       </dd>
                     </div>
                     <div class="min-w-0">
-                      <dt class="text-xs text-muted-foreground">Código de puerta</dt>
+                      <dt class="text-xs text-muted-foreground">{{ t("detail.doorCode") }}</dt>
                       <dd class="mt-1 text-sm break-words whitespace-pre-wrap">
-                        {{ selected.property.doorCode ?? "No registrado" }}
+                        {{ selected.property.doorCode ?? t("common.notRegistered") }}
                       </dd>
                     </div>
                   </dl>
@@ -144,45 +156,47 @@
             </section>
             <section aria-labelledby="order-current-schedule-title" class="min-w-0 border-t pt-5">
               <h2 id="order-current-schedule-title" class="text-sm font-semibold">
-                Programación actual
+                {{ t("detail.currentSchedule") }}
               </h2>
               @if (selected.order.schedule; as schedule) {
                 <dl class="mt-4 grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
                   @for (field of scheduleFields(schedule); track field[0]) {
                     <div class="min-w-0">
                       <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
-                      <dd class="mt-1 text-sm break-words">{{ field[1] ?? "No registrado" }}</dd>
+                      <dd class="mt-1 text-sm break-words">
+                        {{ field[1] ?? t("common.notRegistered") }}
+                      </dd>
                     </div>
                   }
                 </dl>
               } @else {
                 <div hlmEmpty>
                   <div hlmEmptyHeader>
-                    <h3 hlmEmptyTitle>No se devolvió una programación actual.</h3>
-                    <p hlmEmptyDescription>Consulta los datos suministrados de la orden.</p>
+                    <h3 hlmEmptyTitle>{{ t("detail.currentScheduleEmptyTitle") }}</h3>
+                    <p hlmEmptyDescription>{{ t("detail.currentScheduleEmptyDescription") }}</p>
                   </div>
                 </div>
               }
             </section>
             <section aria-labelledby="order-staff-title" class="min-w-0 border-t pt-5">
-              <h2 id="order-staff-title" class="text-sm font-semibold">Personal asignado</h2>
+              <h2 id="order-staff-title" class="text-sm font-semibold">{{ t("detail.staff") }}</h2>
               <div class="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
                 @for (member of selected.order.assignedStaff; track member.staffId) {
                   <article class="min-w-0 rounded-lg border p-4">
                     <h3 class="text-sm font-semibold break-words">{{ member.name }}</h3>
                     <dl class="mt-3 grid min-w-0 gap-3">
                       <div>
-                        <dt class="text-xs text-muted-foreground">Personal (ID)</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("detail.staffId") }}</dt>
                         <dd class="mt-1 text-sm">{{ member.staffId }}</dd>
                       </div>
                       <div>
-                        <dt class="text-xs text-muted-foreground">Teléfono</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("detail.staffPhone") }}</dt>
                         <dd class="mt-1 text-sm break-words">
-                          {{ member.phone ?? "No registrado" }}
+                          {{ member.phone ?? t("common.notRegistered") }}
                         </dd>
                       </div>
                       <div>
-                        <dt class="text-xs text-muted-foreground">Rol suministrado</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("detail.staffRole") }}</dt>
                         <dd class="mt-1 text-sm break-words">{{ member.role }}</dd>
                       </div>
                     </dl>
@@ -190,8 +204,8 @@
                 } @empty {
                   <div hlmEmpty>
                     <div hlmEmptyHeader>
-                      <h3 hlmEmptyTitle>No se devolvió personal asignado.</h3>
-                      <p hlmEmptyDescription>Esta respuesta no incluye integrantes del equipo.</p>
+                      <h3 hlmEmptyTitle>{{ t("detail.staffEmptyTitle") }}</h3>
+                      <p hlmEmptyDescription>{{ t("detail.staffEmptyDescription") }}</p>
                     </div>
                   </div>
                 }
@@ -202,32 +216,38 @@
               <app-order-evidence [orderId]="ownerId" />
             }
             <section aria-labelledby="order-history-title" class="min-w-0 border-t pt-5">
-              <h2 id="order-history-title" class="text-sm font-semibold">Historial de estados</h2>
+              <h2 id="order-history-title" class="text-sm font-semibold">
+                {{ t("detail.history") }}
+              </h2>
               <div class="mt-4 flex min-w-0 flex-col gap-4">
                 @for (entry of selected.statusHistory; track $index) {
                   <article class="min-w-0 rounded-lg border p-4">
                     <h3 class="text-sm font-semibold break-words">{{ entry.statusName }}</h3>
                     <dl class="mt-3 grid min-w-0 gap-4 sm:grid-cols-2">
                       <div>
-                        <dt class="text-xs text-muted-foreground">Estado (código)</dt>
+                        <dt class="text-xs text-muted-foreground">
+                          {{ t("detail.historyStatus") }}
+                        </dt>
                         <dd class="mt-1 text-sm break-words">{{ entry.status }}</dd>
                       </div>
                       <div>
-                        <dt class="text-xs text-muted-foreground">Usuario suministrado</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("detail.historyUser") }}</dt>
                         <dd class="mt-1 text-sm break-words">
-                          {{ entry.userName ?? "No registrado" }}
+                          {{ entry.userName ?? t("common.notRegistered") }}
                         </dd>
                       </div>
                       <div>
-                        <dt class="text-xs text-muted-foreground">Fecha (UTC)</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("detail.historyDate") }}</dt>
                         <dd class="mt-1 text-sm break-words">
                           {{ entry.occurredAt.toISOString() }}
                         </dd>
                       </div>
                       <div>
-                        <dt class="text-xs text-muted-foreground">Observación registrada</dt>
+                        <dt class="text-xs text-muted-foreground">
+                          {{ t("detail.historyObservation") }}
+                        </dt>
                         <dd class="mt-1 text-sm break-words whitespace-pre-wrap">
-                          {{ entry.observation ?? "No registrado" }}
+                          {{ entry.observation ?? t("common.notRegistered") }}
                         </dd>
                       </div>
                     </dl>
@@ -235,15 +255,17 @@
                 } @empty {
                   <div hlmEmpty>
                     <div hlmEmptyHeader>
-                      <h3 hlmEmptyTitle>No se devolvieron estados.</h3>
-                      <p hlmEmptyDescription>Esta respuesta no incluye entradas del historial.</p>
+                      <h3 hlmEmptyTitle>{{ t("detail.historyEmptyTitle") }}</h3>
+                      <p hlmEmptyDescription>{{ t("detail.historyEmptyDescription") }}</p>
                     </div>
                   </div>
                 }
               </div>
             </section>
             <section aria-labelledby="order-schedules-title" class="min-w-0 border-t pt-5">
-              <h2 id="order-schedules-title" class="text-sm font-semibold">Programaciones</h2>
+              <h2 id="order-schedules-title" class="text-sm font-semibold">
+                {{ t("detail.schedules") }}
+              </h2>
               <div class="mt-4 flex min-w-0 flex-col gap-4">
                 @for (schedule of selected.schedules; track schedule.id) {
                   <article class="min-w-0 rounded-lg border p-4">
@@ -252,7 +274,7 @@
                         <div class="min-w-0">
                           <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
                           <dd class="mt-1 text-sm break-words">
-                            {{ field[1] ?? "No registrado" }}
+                            {{ field[1] ?? t("common.notRegistered") }}
                           </dd>
                         </div>
                       }
@@ -261,8 +283,8 @@
                 } @empty {
                   <div hlmEmpty>
                     <div hlmEmptyHeader>
-                      <h3 hlmEmptyTitle>No se devolvieron programaciones.</h3>
-                      <p hlmEmptyDescription>Esta respuesta no incluye entradas de programación.</p>
+                      <h3 hlmEmptyTitle>{{ t("detail.schedulesEmptyTitle") }}</h3>
+                      <p hlmEmptyDescription>{{ t("detail.schedulesEmptyDescription") }}</p>
                     </div>
                   </div>
                 }
