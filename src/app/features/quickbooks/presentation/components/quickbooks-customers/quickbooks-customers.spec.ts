@@ -1,6 +1,9 @@
+import { signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { of, Subject } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { SESSION_LANGUAGE_SOURCE, SessionLanguageReader } from "@/app/core/i18n/locale-scope"
 import { Result } from "@/app/shared/utils/result"
 import { QuickbooksCustomerRow } from "../../../application/ports/quickbooks-customers.port"
 import {
@@ -46,6 +49,8 @@ const text = (element: HTMLElement, selector: string): string | undefined =>
 const compose = (options: {
   read?: () => QuickbooksCustomerRow[]
   synchronize?: () => unknown
+  /** Verified session language; without it the panel renders the Spanish source, as authored. */
+  locale?: SessionLanguageReader
 }) => {
   TestBed.configureTestingModule({
     imports: [QuickbooksCustomersPanel],
@@ -60,7 +65,8 @@ const compose = (options: {
           execute:
             options.synchronize ?? (() => of(Result.failure(new QuickbooksError("UNEXPECTED"))))
         }
-      }
+      },
+      ...(options.locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: options.locale }] : [])
     ]
   })
   const fixture = TestBed.createComponent(QuickbooksCustomersPanel)
@@ -202,6 +208,79 @@ describe("QuickBooks customer synchronization panel", () => {
     expect(record).toContain("QB-CUS-2401")
     expect(record).toContain("Intento 1")
     expect(row(root, 24).querySelector("[data-quickbooks-customer-success]")).not.toBeNull()
+  })
+
+  // S1/T8: the panel inherits the locale of the `/admin` scope it is rendered in.
+  it("renders the customer list copy of an English session and re-renders on a locale change", async () => {
+    const language = signal<AppLocale | null>("en")
+    const read = vi.fn(customerRows)
+    const fixture = compose({ read, locale: () => language() })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    expect(root.textContent).toContain("Customers")
+    expect(root.textContent).toContain(
+      "Company customers and their QuickBooks synchronization state."
+    )
+    expect(text(row(root, 12), "[data-quickbooks-customer-state]")).toBe("Synchronized")
+    expect(text(row(root, 18), "[data-quickbooks-customer-state]")).toBe("With error")
+    expect(text(row(root, 24), "[data-quickbooks-customer-state]")).toBe("Not synchronized")
+    expect(text(row(root, 24), "[data-quickbooks-customer-email]")).toBe("No registered email")
+    // Supplied values stay literal; only the authored labels travel through the catalog.
+    expect(text(row(root, 12), "[data-quickbooks-customer-name]")).toBe("Amelia Foster")
+    expect(text(row(root, 12), "[data-quickbooks-customer-synchronized]")).toContain("Attempt 1")
+    expect(text(row(root, 12), "[data-quickbooks-customer-synchronized]")).toContain(
+      "Reference QB-CUS-1201"
+    )
+    const syncButton = text(row(root, 24), "[data-quickbooks-customer-sync]")
+    expect(syncButton).toContain("Synchronize")
+    expect(syncButton).toContain("with QuickBooks")
+    expect(read).toHaveBeenCalledTimes(1)
+
+    language.set("es")
+    fixture.detectChanges()
+    expect(text(row(root, 12), "[data-quickbooks-customer-state]")).toBe("Sincronizado")
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it("resolves the per-record pending, success and failure copy in English", async () => {
+    const writes = new Subject<Result<SynchronizationSummary, QuickbooksError>>()
+    const synchronize = vi
+      .fn()
+      .mockReturnValueOnce(writes)
+      .mockReturnValueOnce(of(Result.failure(new QuickbooksError("FORBIDDEN"))))
+    const fixture = compose({ synchronize, locale: () => "en" })
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+
+    const button = () =>
+      row(root, 24).querySelector<HTMLButtonElement>("[data-quickbooks-customer-sync]")!
+    button().click()
+    fixture.detectChanges()
+    expect(
+      row(root, 24).querySelector("[data-quickbooks-customer-pending]")!.textContent
+    ).toContain("Synchronizing customer…")
+
+    writes.next(Result.success({ ...synchronized, id: "7704", externalId: "QB-CUS-2401" }))
+    writes.complete()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(
+      row(root, 24).querySelector("[data-quickbooks-customer-success]")!.textContent
+    ).toContain("Customer synchronized with QuickBooks.")
+
+    // A refused synchronization keeps the record and prints its own mapped copy.
+    button().click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(synchronize).toHaveBeenCalledTimes(2)
+    expect(
+      row(root, 24).querySelector("[data-quickbooks-customer-failure]")!.textContent
+    ).toContain("You do not have permission to synchronize customers with QuickBooks.")
   })
 
   it("stays an ordinary screen: named actions, no external destination, no simulation wording", async () => {

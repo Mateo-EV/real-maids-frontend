@@ -15,33 +15,28 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmCardImports } from "@spartan-ng/helm/card"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { map, mergeMap, Subject, take } from "rxjs"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { QuickbooksCustomerRow } from "../../../application/ports/quickbooks-customers.port"
 import {
   ListQuickbooksCustomersUseCase,
   SynchronizeQuickbooksCustomerUseCase
 } from "../../../application/use-cases/quickbooks-synchronization.use-cases"
-import { QuickbooksErrorCode } from "../../../domain/errors/quickbooks.error"
 import { SynchronizationSummary } from "../../../domain/models/quickbooks.models"
-
-/** One message per closed error code: a failed record stays visible instead of disappearing. */
-const failureMessages: Record<QuickbooksErrorCode, string> = {
-  UNAUTHENTICATED: "Tu sesión no está disponible. Iniciá sesión de nuevo para sincronizar.",
-  FORBIDDEN: "No tenés permiso para sincronizar clientes con QuickBooks.",
-  NETWORK: "No se pudo contactar al servicio de QuickBooks. Volvé a intentar.",
-  UNCONFIGURED: "La sincronización no está disponible en este momento. Volvé a intentar.",
-  NOT_FOUND: "El cliente ya no está disponible para sincronizar.",
-  VALIDATION: "La solicitud de sincronización no es válida.",
-  INTEGRATION_REJECTED: "QuickBooks rechazó la sincronización de este cliente.",
-  INVALID_RESPONSE: "El servicio devolvió una respuesta inesperada para la sincronización.",
-  UNEXPECTED: "Ocurrió un error inesperado al sincronizar el cliente."
-}
+import {
+  QuickbooksPanelsMessageKey,
+  quickbooksCustomerSyncErrorKey,
+  quickbooksPanelsMessage
+} from "../../i18n/quickbooks-panels.messages"
 
 /**
  * T3 customer synchronization (S3 «sincronizar clientes»). The panel lists the synthetic
  * customers of the feature's own document with the synchronization record each one holds and
  * dispatches one explicit action per record: nothing synchronizes on entry, retries by itself
  * or replays a pending write. The row state and its metadata are always the supplied projection,
- * never an inferred status or a fabricated backend field.
+ * never an inferred status or a fabricated backend field. The app-owned copy comes from this
+ * feature's own es/en catalog, inherited from the `LocaleScope` of the `/admin` shell, and the
+ * failure is stored as a key so a confirmed language change re-renders it.
  */
 @Component({
   selector: "app-quickbooks-customers",
@@ -54,13 +49,18 @@ export class QuickbooksCustomersPanel implements OnInit {
   private readonly listCustomers = inject(ListQuickbooksCustomersUseCase)
   private readonly synchronizeCustomer = inject(SynchronizeQuickbooksCustomerUseCase)
   private readonly destroyRef = inject(DestroyRef)
+  /** Copy of this panel in the locale `/admin` applies; inherited from the shell's scope. */
+  private readonly i18n = inject(LocaleScope)
   /** The only subscription owner: every synchronization flows through this stream. */
   private readonly actions = new Subject<QuickbooksCustomerRow>()
 
   readonly rows = signal<readonly QuickbooksCustomerRow[]>([])
   readonly pendingId = signal<number | null>(null)
   readonly confirmed = signal<{ id: number; summary: SynchronizationSummary } | null>(null)
-  readonly failure = signal<{ id: number; message: string } | null>(null)
+  private readonly failureKey = signal<{
+    id: number
+    key: QuickbooksPanelsMessageKey
+  } | null>(null)
 
   /** One synchronization at a time, so a duplicate activation can never dispatch. */
   readonly busy = computed(() => this.pendingId() !== null)
@@ -84,11 +84,11 @@ export class QuickbooksCustomersPanel implements OnInit {
             // The source owns the stored record, so the list is read again instead of patched.
             this.rows.set(this.listCustomers.execute())
             this.confirmed.set({ id: row.id, summary })
-            this.failure.set(null)
+            this.failureKey.set(null)
           },
           error => {
             this.confirmed.set(null)
-            this.failure.set({ id: row.id, message: failureMessages[error.code] })
+            this.failureKey.set({ id: row.id, key: quickbooksCustomerSyncErrorKey(error.code) })
           }
         )
       })
@@ -108,20 +108,25 @@ export class QuickbooksCustomersPanel implements OnInit {
     this.rows.set(this.listCustomers.execute())
   }
 
+  /** Copy of this panel in the active locale; the template reads it, so a change re-renders. */
+  t(key: QuickbooksPanelsMessageKey, params?: MessageParams): string {
+    return quickbooksPanelsMessage(this.i18n.language(), key, params)
+  }
+
   /** Explicit user action; a pending synchronization or a destroyed view dispatches nothing. */
   synchronize(row: QuickbooksCustomerRow): void {
     if (this.destroyRef.destroyed || this.busy()) return
     this.confirmed.set(null)
-    this.failure.set(null)
+    this.failureKey.set(null)
     this.pendingId.set(row.id)
     this.actions.next(row)
   }
 
   stateLabel(row: QuickbooksCustomerRow): string {
     const status = row.synchronization?.status
-    if (!status) return "Sin sincronizar"
-    if (status === "SINCRONIZADO") return "Sincronizado"
-    if (status === "ERROR") return "Con error"
+    if (!status) return this.t("customers.stateNotSynchronized")
+    if (status === "SINCRONIZADO") return this.t("customers.stateSynchronized")
+    if (status === "ERROR") return this.t("customers.stateError")
     // Any other supplied state is printed as it arrives instead of being guessed.
     return status
   }
@@ -143,7 +148,7 @@ export class QuickbooksCustomersPanel implements OnInit {
   }
 
   failureFor(row: QuickbooksCustomerRow): string {
-    const failure = this.failure()
-    return failure?.id === row.id ? failure.message : ""
+    const failure = this.failureKey()
+    return failure?.id === row.id ? this.t(failure.key) : ""
   }
 }
