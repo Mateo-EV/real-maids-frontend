@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   inject,
+  Signal,
   signal
 } from "@angular/core"
 import { form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
@@ -17,6 +18,9 @@ import { HlmInputImports } from "@spartan-ng/helm/input"
 import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { FieldStaffSummary } from "../../../domain/models/field-staff-summary"
 import { StaffAccountFailure } from "../../../domain/repositories/field-operations.repository"
 import { FieldOperationsError } from "../../../domain/errors/field-operations.error"
@@ -24,7 +28,14 @@ import {
   CreateFieldStaffUseCase,
   UpdateFieldStaffUseCase
 } from "../../../application/use-cases/field-staff.use-cases"
-import { staffDialogLifecycle, staffFieldError, staffWriteError } from "./staff-dialog-lifecycle"
+import {
+  HrDirectoryMessageKey,
+  HrStaffFieldError,
+  hrDirectoryMessage,
+  hrStaffFieldErrorKey,
+  hrStaffWriteErrorKey
+} from "../../i18n/hr-directory.messages"
+import { staffDialogLifecycle } from "./staff-dialog-lifecycle"
 
 export interface StaffEditorContext {
   /** The captured record, or `null` to register a new employee. */
@@ -33,6 +44,14 @@ export interface StaffEditorContext {
   onSaved: () => void
   /** Emitted by the record page when its route owner changes; the captured record is gone then. */
   ownerChanged$?: Observable<unknown>
+  /**
+   * T8/S1: the reactive locale of the page that opens this dialog. The dialog is created by the root
+   * `HlmDialogService`, so its injector is the root one and the `/admin` scope the shell installs is
+   * not reachable from here; the consumer hands over the language it renders. Optional on purpose: a
+   * consumer that passes no locale keeps the previous behaviour, because the root scope reports no
+   * verified session and therefore resolves the Spanish source.
+   */
+  locale?: Signal<AppLocale>
 }
 
 /**
@@ -41,6 +60,28 @@ export interface StaffEditorContext {
  * `idUsuario` still points at the retained (deactivated) row.
  */
 type AccountState = "none" | "inactive" | "active"
+
+/** Inputs of this form that can own a validation message. */
+type StaffField = "name" | "document" | "email" | "phone" | "language" | "password"
+
+/**
+ * Validation copy per `field:kind`, resolved while rendering so a locale change rewrites it. A kind
+ * this dialog does not emit falls back to the field-independent requirement message.
+ */
+const VALIDATION_KEYS: Readonly<Record<string, HrDirectoryMessageKey>> = {
+  "name:required": "validation.nameRequired",
+  "name:maxLength": "validation.nameMax",
+  "name:name": "validation.namePattern",
+  "document:required": "validation.documentRequired",
+  "document:document": "validation.documentPattern",
+  "email:maxLength": "validation.emailMax",
+  "email:accountEmail": "validation.accountEmailRequired",
+  "email:email": "validation.emailInvalid",
+  "phone:maxLength": "validation.phoneMax",
+  "phone:phone": "validation.phonePattern",
+  "language:language": "validation.languageRequired",
+  "password:required": "validation.accountPasswordRequired"
+}
 
 @Component({
   selector: "app-staff-editor",
@@ -64,9 +105,13 @@ export class StaffEditor {
   private readonly destroyRef = inject(DestroyRef)
   private readonly createStaff = inject(CreateFieldStaffUseCase)
   private readonly updateStaff = inject(UpdateFieldStaffUseCase)
-  readonly error = signal("")
-  /** Field-specific server failures already carry a documented marker; `null` means general alert. */
-  readonly fieldError = signal<{ field: "email" | "password"; message: string } | null>(null)
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<HrDirectoryMessageKey | null>(null)
+  /** Field-specific server failures keep their documented marker; `null` means general alert. */
+  readonly fieldError = signal<HrStaffFieldError | null>(null)
   /** The captured record stopped matching the route; late results must not reach the UI. */
   private detached = false
   readonly account = computed<AccountState>(() => {
@@ -98,86 +143,85 @@ export class StaffEditor {
   readonly retireConfirmed = signal(false)
   readonly retireBlocked = computed(() => this.retireRequested() && !this.retireConfirmed())
   // A retained identifier with no active account is logically "sin cuenta": it never reads "activa".
-  readonly accountStateLabel = computed(() =>
-    this.account() === "active" ? "activa" : "sin cuenta de acceso"
+  readonly accountStateKey = computed<HrDirectoryMessageKey>(() =>
+    this.account() === "active" ? "editor.accountStateActive" : "editor.accountStateNone"
   )
-  readonly accountDescription = computed(() =>
+  readonly accountDescriptionKey = computed<HrDirectoryMessageKey>(() =>
     // The identifier of a retired row is never shown: only the logical absence matters here.
     this.account() === "active"
-      ? "La ficha tiene acceso activo con este correo."
-      : "Esta ficha no tiene cuenta de acceso activa: no puede consultar sus servicios."
+      ? "editor.accountActiveDescription"
+      : "editor.accountNoneDescription"
   )
-  readonly accountToggleLabel = computed(() => {
+  readonly accountToggleKey = computed<HrDirectoryMessageKey>(() => {
     switch (this.account()) {
       case "active":
-        return "Mantener la cuenta de acceso activa"
+        return "editor.accountToggleActive"
       case "inactive":
-        return "Recrear la cuenta de acceso"
+        return "editor.accountToggleRecreate"
       default:
-        return "Crear cuenta de acceso"
+        return "editor.accountToggleCreate"
     }
   })
   readonly profile = form(this.model, path => {
+    // Validators return the documented kind only: the copy is resolved when the dialog renders, so a
+    // language change with the dialog open re-renders the message instead of freezing the old one.
     validate(path.name, ({ value }) => {
       const name = value().trim()
       return !name
-        ? { kind: "required", message: "Ingresa el nombre." }
+        ? { kind: "required" }
         : name.length > 150
-          ? { kind: "maxLength", message: "Usa como máximo 150 caracteres." }
+          ? { kind: "maxLength" }
           : /^\p{L}[\p{L} .'-]*$/u.test(name)
             ? undefined
-            : {
-                kind: "name",
-                message: "El nombre solo admite letras, espacios, punto, apóstrofo y guion."
-              }
+            : { kind: "name" }
     })
     validate(path.document, ({ value }) => {
       const document = value().trim()
       return !document
-        ? { kind: "required", message: "Ingresa el documento." }
+        ? { kind: "required" }
         : !/^[A-Za-z0-9-]{4,30}$/.test(document)
-          ? {
-              kind: "document",
-              message: "El documento admite letras, dígitos y guiones (4 a 30)."
-            }
+          ? { kind: "document" }
           : undefined
     })
     validate(path.email, ({ value }) => {
       const email = value().trim()
       return email.length > 120
-        ? { kind: "maxLength", message: "Usa como máximo 120 caracteres." }
+        ? { kind: "maxLength" }
         : !email && this.accountRequested()
-          ? {
-              kind: "accountEmail",
-              message: "La cuenta de acceso necesita el correo de la ficha."
-            }
+          ? { kind: "accountEmail" }
           : email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-            ? { kind: "email", message: "Ingresa un correo válido." }
+            ? { kind: "email" }
             : undefined
     })
     validate(path.phone, ({ value }) => {
       const phone = value().trim()
       return phone.length > 30
-        ? { kind: "maxLength", message: "Usa como máximo 30 caracteres." }
+        ? { kind: "maxLength" }
         : phone && !/^\+?[0-9 ()-]{7,30}$/.test(phone)
-          ? { kind: "phone", message: "Ingresa un teléfono válido de 7 a 30 caracteres." }
+          ? { kind: "phone" }
           : undefined
     })
     validate(path.language, ({ value }) =>
-      value() === "es" || value() === "en"
-        ? undefined
-        : { kind: "language", message: "Selecciona el idioma." }
+      value() === "es" || value() === "en" ? undefined : { kind: "language" }
     )
     validate(path.password, ({ value }) =>
-      this.accountRequested() && value().length === 0
-        ? { kind: "required", message: "La cuenta de acceso necesita una contraseña inicial." }
-        : undefined
+      this.accountRequested() && value().length === 0 ? { kind: "required" } : undefined
     )
   })
   private readonly lifecycle = staffDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(staffWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set(hrStaffWriteErrorKey("UNAUTHENTICATED"))
   )
+
+  /** Copy of this dialog in the locale the opening page applies, placeholders resolved. */
+  t(key: HrDirectoryMessageKey, params?: MessageParams): string {
+    return hrDirectoryMessage(this.locale(), key, params)
+  }
+
+  /** Validation copy of `field` for `kind`, resolved at render time in the applied locale. */
+  validationMessage(field: StaffField, kind: string): string {
+    return this.t(VALIDATION_KEYS[`${field}:${kind}`] ?? "validation.nameRequired")
+  }
 
   constructor() {
     this.context.ownerChanged$?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -203,19 +247,19 @@ export class StaffEditor {
   }
   private reportFailure(error: FieldOperationsError): void {
     if (error instanceof StaffAccountFailure) {
-      const field = staffFieldError(error.reason)
+      const bound = hrStaffFieldErrorKey(error.reason)
       // A password marker can only be fixed where the password input is visible.
-      if (field.field === "email" || this.accountRequested()) {
-        this.error.set("")
-        this.fieldError.set(field)
+      if (bound.field === "email" || this.accountRequested()) {
+        this.errorKey.set(null)
+        this.fieldError.set(bound)
         return
       }
       this.fieldError.set(null)
-      this.error.set(field.message)
+      this.errorKey.set(bound.key)
       return
     }
     this.fieldError.set(null)
-    this.error.set(staffWriteError(error.code))
+    this.errorKey.set(hrStaffWriteErrorKey(error.code))
   }
   clearFieldError(): void {
     this.fieldError.set(null)
@@ -243,7 +287,7 @@ export class StaffEditor {
       this.retireBlocked()
     )
       return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.fieldError.set(null)
     return submit(this.profile, async () => {
       if (this.retireBlocked()) return
@@ -277,7 +321,8 @@ export class StaffEditor {
           if (this.lifecycle.current() && !this.detached) this.dialog.close()
         }
       } catch {
-        if (this.lifecycle.current() && !this.detached) this.error.set(staffWriteError("UNKNOWN"))
+        if (this.lifecycle.current() && !this.detached)
+          this.errorKey.set(hrStaffWriteErrorKey("UNKNOWN"))
       }
     })
   }
