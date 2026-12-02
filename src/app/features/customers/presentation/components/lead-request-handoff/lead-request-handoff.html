@@ -1,38 +1,30 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Crear solicitud desde el prospecto</h2>
+  <h2 hlmDialogTitle>{{ t("handoff.title") }}</h2>
   <p hlmDialogDescription>{{ context.leadName }} · ID {{ context.leadId }}</p>
 </hlm-dialog-header>
 <div class="mt-4 flex flex-col gap-4">
-  <p class="text-sm leading-relaxed" id="handoff-help">
-    La solicitud se crea con el editor existente. Verifica el cliente vinculado y elige una de sus
-    propiedades activas, o créala ahora para este mismo cliente. Los datos de la cotización web solo
-    proponen el tipo de servicio y el día: se pueden cambiar en la solicitud y nada se envía sin tu
-    confirmación.
-  </p>
+  <p class="text-sm leading-relaxed" id="handoff-help">{{ t("handoff.help") }}</p>
   <section aria-labelledby="handoff-customer-title" class="min-w-0" data-handoff-customer>
-    <h3 id="handoff-customer-title" class="text-sm font-semibold">Cliente vinculado</h3>
+    <h3 id="handoff-customer-title" class="text-sm font-semibold">
+      {{ t("handoff.customer.title") }}
+    </h3>
     @if (customerName()) {
       <p class="mt-2 text-sm break-words">
-        Cliente {{ customerName() }} · ID {{ context.customerId }}
+        {{ t("handoff.customer.identity", { name: customerName(), id: context.customerId }) }}
       </p>
     } @else if (inactive()) {
       <div hlmAlert variant="destructive" role="alert" class="mt-2">
-        <p hlmAlertTitle>El cliente vinculado está inactivo</p>
-        <p hlmAlertDescription>
-          Una solicitud necesita un cliente activo verificado. Actívalo en el CRM y vuelve a
-          consultar este prospecto.
-        </p>
+        <p hlmAlertTitle>{{ t("handoff.inactive.title") }}</p>
+        <p hlmAlertDescription>{{ t("handoff.inactive.description") }}</p>
       </div>
     } @else if (failed()) {
       <div hlmAlert variant="destructive" role="alert" class="mt-2">
-        <p hlmAlertTitle>No se pudo verificar el cliente del prospecto</p>
-        <p hlmAlertDescription>
-          Sin esa verificación no se ofrece crear ni usar propiedades del cliente.
-        </p>
+        <p hlmAlertTitle>{{ t("handoff.failed.title") }}</p>
+        <p hlmAlertDescription>{{ t("handoff.failed.description") }}</p>
       </div>
     } @else {
       <p role="status" class="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-        <hlm-spinner aria-label="Verificando" />Verificando el cliente…
+        <hlm-spinner [aria-label]="t('handoff.verifying')" />{{ t("handoff.verifying.text") }}
       </p>
     }
     @if (failed() || inactive()) {
@@ -44,13 +36,13 @@
         [disabled]="busy()"
         (click)="retry()"
       >
-        Reintentar
+        {{ t("handoff.retry") }}
       </button>
     }
   </section>
   @if (seeds().length) {
     <section aria-labelledby="handoff-seeds-title" class="min-w-0">
-      <h3 id="handoff-seeds-title" class="text-sm font-semibold">Datos de la cotización web</h3>
+      <h3 id="handoff-seeds-title" class="text-sm font-semibold">{{ t("handoff.seeds.title") }}</h3>
       <dl class="mt-2 grid min-w-0 gap-x-6 gap-y-2 sm:grid-cols-2" data-handoff-seeds>
         @for (seed of seeds(); track seed[0]) {
           <div class="min-w-0">
@@ -59,18 +51,18 @@
           </div>
         }
       </dl>
-      <p class="mt-2 text-xs text-muted-foreground">
-        Se proponen en la solicitud y se pueden cambiar antes de guardarla.
-      </p>
+      <p class="mt-2 text-xs text-muted-foreground">{{ t("handoff.seeds.hint") }}</p>
     </section>
   }
   <hlm-dialog-footer class="border-t pt-3">
-    <button hlmBtn type="button" variant="outline" (click)="cancel()">Cancelar</button>
+    <button hlmBtn type="button" variant="outline" (click)="cancel()">
+      {{ t("handoff.cancel") }}
+    </button>
     <button hlmBtn type="button" variant="outline" [disabled]="!verified()" (click)="addProperty()">
-      Agregar propiedad
+      {{ t("handoff.addProperty") }}
     </button>
     <button hlmBtn type="button" [disabled]="!verified()" (click)="continueToRequest()">
-      Continuar a la solicitud
+      {{ t("handoff.continue") }}
     </button>
   </hlm-dialog-footer>
 </div>

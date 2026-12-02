@@ -393,6 +393,7 @@ export class LeadDetailPage {
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged$,
         current,
+        language: () => this.i18n.language(),
         onContinue: (prefill: ServiceRequestPrefill) => {
           if (!current() || prefill.customerId !== customerId) return
           ref?.close()

@@ -14,7 +14,14 @@ import { HlmDialogImports } from "@spartan-ng/helm/dialog"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { ServiceRequestPrefill } from "@/app/features/operations/presentation/components/service-request-editor/service-request-editor"
+import {
+  CrmLeadRequestHandoffMessageKey,
+  crmLeadRequestHandoffLocale,
+  crmLeadRequestHandoffMessage
+} from "../../i18n/crm-lead-request-handoff.messages"
 import { CustomersStore } from "../../state/customers.store"
 import { customerDialogLifecycle } from "../customer-editor/customer-dialog-lifecycle"
 
@@ -40,6 +47,11 @@ export interface LeadRequestHandoffContext {
   readonly owner: DestroyRef
   readonly ownerChanged$: Observable<void>
   readonly current: () => boolean
+  /**
+   * Reactive language of the opening page. The overlay attaches this dialog from the root injector,
+   * outside the `/admin` shell scope, so the opener hands its own reader over.
+   */
+  readonly language?: () => AppLocale | undefined
   /** Continue into the existing create-only request editor, which owns the property choice. */
   readonly onContinue: (prefill: ServiceRequestPrefill) => void
   /** Create a property for this same verified customer before continuing. */
@@ -57,6 +69,11 @@ export class LeadRequestHandoff implements OnInit {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly customers = inject(CustomersStore)
+  /** Copy locale: the handed-over language, otherwise the authored Spanish source. */
+  readonly language = computed(() => crmLeadRequestHandoffLocale(this.context.language))
+  t(key: CrmLeadRequestHandoffMessageKey, params?: MessageParams): string {
+    return crmLeadRequestHandoffMessage(this.language(), key, params)
+  }
   /** Admission faults of the shared read are surfaced without replacing the verified projection. */
   private readonly admissionError = signal(false)
   private readonly entry = computed(() => this.customers.selectCustomer(this.context.customerId))
@@ -95,8 +112,12 @@ export class LeadRequestHandoff implements OnInit {
   readonly seeds = computed(() => {
     const capture = this.context.capture
     return [
-      ...(capture.serviceTypeName ? [["Tipo de servicio", capture.serviceTypeName] as const] : []),
-      ...(capture.preferredDay ? [["Día preferido", capture.preferredDay] as const] : [])
+      ...(capture.serviceTypeName
+        ? [[this.t("handoff.seeds.serviceType"), capture.serviceTypeName] as const]
+        : []),
+      ...(capture.preferredDay
+        ? [[this.t("handoff.seeds.preferredDay"), capture.preferredDay] as const]
+        : [])
     ]
   })
 

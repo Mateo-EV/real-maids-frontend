@@ -1,12 +1,13 @@
 import { provideHttpClient } from "@angular/common/http"
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing"
-import { getDebugNode, PLATFORM_ID } from "@angular/core"
+import { getDebugNode, PLATFORM_ID, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { BehaviorSubject, of, Subject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { SESSION_LANGUAGE_SOURCE } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
@@ -120,7 +121,7 @@ const requestDto = (id = 18) => ({
   fechaActualizacion: null
 })
 
-async function setup(server = false) {
+async function setup(server = false, locale?: () => "es" | "en") {
   const requests: Subject<Result<Lead, CustomerError>>[] = []
   const read = vi.fn(() => {
     const response = new Subject<Result<Lead, CustomerError>>()
@@ -173,6 +174,7 @@ async function setup(server = false) {
         Actions.ListLeadFollowUpsUseCase,
         Actions.AddLeadFollowUpUseCase
       ].map(provide => ({ provide, useValue: { execute: forbidden } })),
+      ...(locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: locale }] : []),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -527,5 +529,45 @@ describe("T4c guided prospect → request handoff", () => {
     expect(s.handoff()).toBeNull()
     expect(onReplacement.cancelled).toBe(true)
     s.http.expectNone(r => r.method === "POST")
+  })
+
+  it("renders the handoff copy in the session language and follows a confirmed change while open", async () => {
+    // The dialog is attached from the root injector, so the opening page hands its reactive language
+    // reader over through the context; the prospect and the supplied capture stay literal.
+    const language = signal<"es" | "en">("en")
+    const s = await setup(false, () => language())
+    await s.respond(Result.success(lead({ converted: true, linked: 9 })))
+    await s.click("Create request")
+    expect(s.handoff(), "guided handoff dialog").not.toBeNull()
+    expect(s.handoff()!.textContent).toContain("Create a request from the prospect")
+    expect(s.handoff()!.textContent).toContain("Linked customer")
+    expect(s.handoff()!.textContent).toContain("Verifying the customer…")
+    expect(s.handoff()!.textContent).not.toContain("Verificando el cliente")
+    expect(s.handoff()!.querySelector("hlm-spinner")!.getAttribute("aria-label")).toBe("Verifying")
+    s.readCustomer(9).flush(customerDto(9))
+    await s.settle()
+    expect(s.handoff()!.textContent).toContain("Customer Cliente 9 · ID 9")
+    expect(s.handoff()!.textContent).toContain("Web quote details")
+    expect(s.handoff()!.textContent).toContain("Service type")
+    expect(s.handoff()!.textContent).toContain("Preferred day")
+    // Backend- and capture-supplied values stay literal in both locales.
+    expect(s.handoff()!.textContent).toContain("Limpieza profunda")
+    expect(s.handoff()!.textContent).toContain(preferredDay)
+    expect(s.handoff()!.textContent).toContain("Prospecto 7")
+    expect(s.handoff()!.textContent).not.toContain("Crear solicitud desde el prospecto")
+    expect(s.handoff()!.textContent).not.toContain("Tipo de servicio")
+    const actions = [...s.handoff()!.querySelectorAll<HTMLButtonElement>("button")].map(b =>
+      b.textContent?.trim()
+    )
+    expect(actions).toEqual(["Cancel", "Add property", "Continue to request"])
+    // A confirmed session change re-renders the open dialog without a remount or a new read.
+    language.set("es")
+    await s.settle()
+    expect(s.handoff()!.textContent).toContain("Crear solicitud desde el prospecto")
+    expect(s.handoff()!.textContent).toContain("Cliente vinculado")
+    expect(s.handoff()!.textContent).toContain("Tipo de servicio")
+    expect(s.handoff()!.textContent).not.toContain("Create a request from the prospect")
+    s.http.expectNone(r => r.method === "POST")
+    expect(s.read).toHaveBeenCalledTimes(1)
   })
 })
