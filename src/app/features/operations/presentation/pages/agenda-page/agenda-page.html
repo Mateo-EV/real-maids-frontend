@@ -3,8 +3,8 @@
 >
   <app-catalog-frame
     titleId="agenda-title"
-    title="Agenda"
-    description="Se abre en la semana actual. La fecha de referencia mueve día, semana o mes; los filtros se aplican solos y el calendario no cambia la programación."
+    [title]="t('page.title')"
+    [description]="t('page.description')"
     [busy]="busy()"
   >
     <app-catalog-filters
@@ -13,25 +13,25 @@
       (dateChange)="setDate($event.value)"
     >
       <div class="flex flex-col gap-1">
-        <label for="agenda-view" class="text-xs font-medium">Vista</label>
+        <label for="agenda-view" class="text-xs font-medium">{{ t("view.label") }}</label>
         <hlm-native-select
           selectId="agenda-view"
           [value]="model().view"
           (valueChange)="setView($event)"
         >
-          @for (view of views; track view.value) {
+          @for (view of views(); track view.value) {
             <option [value]="view.value">{{ view.label }}</option>
           }
         </hlm-native-select>
       </div>
       <div class="flex flex-col gap-1">
-        <label for="agenda-staff" class="text-xs font-medium">Personal asignado</label>
+        <label for="agenda-staff" class="text-xs font-medium">{{ t("staff.label") }}</label>
         <app-catalog-combobox
           [id]="'agenda-staff'"
-          label="Personal asignado"
-          placeholder="Todo el personal"
-          emptyLabel="Sin personal para esta búsqueda."
-          searchPlaceholder="Buscar personal…"
+          [label]="t('staff.label')"
+          [placeholder]="t('staff.all')"
+          [emptyLabel]="t('staff.empty')"
+          [searchPlaceholder]="t('staff.searchPlaceholder')"
           [selectedLabel]="staffLabel()"
           [options]="staffOptions()"
           [loading]="staffEntry().loading || staffEntry().refreshing"
@@ -44,25 +44,26 @@
     </app-catalog-filters>
     @if (!range()) {
       <p class="p-5 text-sm text-muted-foreground">
-        Elige una fecha de referencia para consultar la agenda. El alcance real del personal lo
-        determina el servidor.
+        {{ t("range.required") }}
       </p>
     }
     @if (store.loading()) {
-      <div role="status" class="flex items-center gap-3 p-5"><hlm-spinner />Cargando agenda…</div>
+      <div role="status" class="flex items-center gap-3 p-5">
+        <hlm-spinner />{{ t("agenda.loading") }}
+      </div>
     }
     @if (store.refreshing()) {
-      <p role="status" class="p-4 text-sm text-muted-foreground">Actualizando agenda…</p>
+      <p role="status" class="p-4 text-sm text-muted-foreground">{{ t("agenda.refreshing") }}</p>
     }
     @if (store.error()) {
       <div class="p-4">
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>No se pudo consultar la agenda.</h2>
+          <h2 hlmAlertTitle>{{ t("agenda.errorTitle") }}</h2>
           <p hlmAlertDescription>
             @if (store.result() !== undefined) {
-              Los datos pueden estar desactualizados.
+              {{ t("agenda.stale") }}
             }
-            Reintenta la lectura.
+            {{ t("agenda.retryHint") }}
           </p>
         </div>
         <button
@@ -73,14 +74,14 @@
           (click)="retry()"
           [disabled]="busy()"
         >
-          Reintentar
+          {{ t("agenda.retry") }}
         </button>
       </div>
     }
     @if (store.result() !== undefined && range(); as calendar) {
-      <section class="min-w-0 p-4" aria-label="Programación consultada">
+      <section class="min-w-0 p-4" [attr.aria-label]="t('agenda.section')">
         <h2 class="mb-4 text-sm font-semibold">
-          {{ viewHeadings[model().view] }} · {{ calendar.from }} → {{ calendar.until }}
+          {{ viewHeadings()[model().view] }} · {{ calendar.from }} → {{ calendar.until }}
         </h2>
         @if (outOfRangeNote(); as note) {
           <p role="status" class="mb-4 text-sm text-muted-foreground">{{ note }}</p>

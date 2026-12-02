@@ -1,6 +1,8 @@
 import { PLATFORM_ID, Component, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { describe, expect, it } from "vitest"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { AgendaEntry } from "../../../domain/models/operations-read.models"
 import { AgendaView } from "../../navigation/agenda-calendar"
 import { agendaEntry } from "../../state/agenda.testing"
@@ -25,10 +27,13 @@ class Host {
   readonly selected: number[] = []
 }
 
-async function setup(platform: "browser" | "server" = "browser") {
+async function setup(platform: "browser" | "server" = "browser", locale?: () => AppLocale | null) {
   TestBed.configureTestingModule({
     imports: [Host],
-    providers: [{ provide: PLATFORM_ID, useValue: platform }]
+    providers: [
+      { provide: PLATFORM_ID, useValue: platform },
+      ...(locale ? provideLocaleScope(() => locale) : [])
+    ]
   })
   const fixture = TestBed.createComponent(Host)
   const settle = async () => {
@@ -222,6 +227,40 @@ describe("AgendaBoard", () => {
     expect(s.element.textContent?.trim()).toBe("")
   })
 
+  // T7d/S1: the authored board copy follows the locale scope of the session, while supplied
+  // dates, clocks, codes, names and statuses stay literal in both locales.
+  it("renders its authored copy and weekdays in the scoped English locale", async () => {
+    const s = await setup("browser", () => "en")
+    s.host.view.set("month")
+    s.host.entries.set([agendaEntry(17)])
+    await s.settle()
+    const chip = s.element.querySelector('[data-agenda-order-id="17"]')!
+    const label = chip.getAttribute("aria-label") ?? ""
+    // Accessible projection: authored field names in English, supplied values untouched.
+    expect(label).toContain("2024-02-29 · OS-17 · Order ID 17")
+    expect(label).toContain("Status: PROGRAMADA")
+    expect(label).toContain("Customer: Cliente suministrado")
+    expect(label).toContain("Property: Oficina suministrada")
+    expect(label).toContain("Staff: Personal suministrado · ID 9 · responsable · Not recorded")
+    expect(chip.getAttribute("title")).toBe(label)
+    // The month strip and the cell weekday are app-authored labels, still Monday-first.
+    expect(
+      Array.from(s.element.querySelectorAll(".agenda-month__headcell")).map(cell =>
+        cell.textContent?.trim()
+      )
+    ).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+    expect(s.element.querySelector(".agenda-month__dayname")?.textContent?.trim()).toBe("Thu")
+    // The documented absence of an assignment is authored copy, as is the unplaced notice.
+    s.host.view.set("day")
+    s.host.entries.set([{ ...agendaEntry(17), assignedStaff: [], startTime: "sin hora" }])
+    await s.settle()
+    expect(s.element.textContent).toContain("No staff assigned")
+    expect(s.element.textContent).toContain("Shifts returned without a usable time in this view.")
+    expect(
+      s.element.querySelector('[data-agenda-order-id="17"]')?.getAttribute("aria-label")
+    ).toContain("Not recorded")
+    expect(s.element.textContent).not.toContain("Sin personal asignado")
+  })
   it("draws the empty agenda of the queried window instead of a no-results sentence", async () => {
     const s = await setup()
     await s.settle()

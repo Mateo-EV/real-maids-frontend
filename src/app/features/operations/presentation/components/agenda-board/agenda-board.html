@@ -9,7 +9,7 @@
     @if (monthCells().length) {
       <div class="agenda-month">
         <div class="agenda-month__head" aria-hidden="true">
-          @for (name of weekdays; track name) {
+          @for (name of weekdays(); track name) {
             <span class="agenda-month__headcell">{{ name }}</span>
           }
         </div>
@@ -105,7 +105,8 @@
                       <span class="agenda-entry__status">{{ slot.entry.status }}</span>
                     </span>
                     <span class="agenda-entry__clock">
-                      {{ slot.entry.startTime }} → {{ slot.entry.endTime ?? "No registrado" }}
+                      {{ slot.entry.startTime }} →
+                      {{ slot.entry.endTime ?? t("entry.notRecorded") }}
                     </span>
                     <span class="agenda-entry__customer">{{ slot.entry.customerName }}</span>
                     @if (slot.entry.propertyName) {
@@ -130,7 +131,7 @@
     @if (unplaced().length) {
       <div class="agenda-board__unplaced">
         <p class="agenda-board__unplacednote" role="status">
-          Turnos devueltos sin horario utilizable en esta vista.
+          {{ t("board.unplacedNote") }}
         </p>
         <ul class="agenda-board__unplacedlist">
           @for (chip of unplaced(); track chip.entry.orderId) {

@@ -6,6 +6,8 @@ import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, EMPTY } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
+import { AppLocale } from "@/app/core/i18n/locale"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -42,7 +44,12 @@ const staffStub = {
   }
 }
 
-async function setup(server = false, guest = false, keepWeek = false) {
+async function setup(
+  server = false,
+  guest = false,
+  keepWeek = false,
+  locale?: () => AppLocale | null
+) {
   const session = new BehaviorSubject<AuthSession | null>(guest ? null : caller())
   const authFactory = vi.fn(() => ({ session: () => session.value }))
   staffItems.set([
@@ -67,7 +74,8 @@ async function setup(server = false, guest = false, keepWeek = false) {
       { provide: PLATFORM_ID, useValue: server ? "server" : "browser" },
       { provide: FieldStaffStore, useValue: staffStub },
       { provide: AuthStore, useFactory: authFactory },
-      { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session.asObservable() } }
+      { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session.asObservable() } },
+      ...(locale ? provideLocaleScope(() => locale) : [])
     ]
   })
   const harness = await RouterTestingHarness.create("/admin/operations/agenda")
@@ -219,6 +227,70 @@ describe("AgendaPage current-week/day/month consumer", () => {
     expect(s.element.querySelector('a[href="/admin/operations/requests"]')).toBeNull()
     expect(s.element.querySelector('a[href="/admin/operations/orders"]')).toBeNull()
     expect(s.element.querySelector("app-catalog-frame header nav")).toBeNull()
+  })
+  // T7d/S1: the authored copy of the page travels through the locale scope of the session.
+  it("renders its authored copy in English and follows a confirmed locale change", async () => {
+    const locale = signal<AppLocale | null>("en")
+    const s = await setup(false, false, true, () => locale())
+    const title = () => s.element.querySelector("#agenda-title")?.textContent?.trim()
+    const section = () => s.element.querySelector("app-agenda-board")?.closest("section")
+    const heading = () => section()?.querySelector("h2")?.textContent?.trim() ?? ""
+    const statuses = () =>
+      [...s.element.querySelectorAll<HTMLElement>('[role="status"]')].map(
+        node => node.textContent?.trim() ?? ""
+      )
+    // Frame copy, control labels, picker copy and the window heading are authored text.
+    expect(title()).toBe("Schedule")
+    expect(s.element.querySelector('label[for="agenda-date"]')?.textContent?.trim()).toBe(
+      "Reference date"
+    )
+    expect(s.element.querySelector('label[for="agenda-view"]')?.textContent?.trim()).toBe("View")
+    expect(s.trigger().textContent?.trim()).toBe("All staff")
+    expect(section()?.getAttribute("aria-label")).toBe("Queried schedule")
+    expect(heading()).toContain("Week")
+    const week = agendaWeekWindow(civilToday())!
+    // The loading and out-of-range reports are authored copy too; supplied dates stay literal.
+    await s.field("agenda-date", civilToday())
+    expect(s.element.textContent).toContain("Refreshing schedule")
+    s.request(week.from, week.until).flush([
+      agendaDto(17, civilToday()),
+      agendaDto(22, "1999-01-01")
+    ])
+    await s.settle()
+    expect(statuses()).toContain(
+      "1 returned shift is outside the requested range and is not drawn."
+    )
+    // A read failure keeps the documented English alert and its explicit retry.
+    await s.field("agenda-date", civilToday())
+    s.request(week.from, week.until).flush(
+      { mensaje: "Private backend detail" },
+      { status: 403, statusText: "Forbidden" }
+    )
+    await s.settle()
+    expect(s.element.textContent).toContain("The schedule could not be queried.")
+    expect(s.element.textContent).toContain("The data may be out of date.")
+    expect(s.element.textContent).toContain("Retry the read.")
+    expect(s.element.textContent).not.toContain("Private backend detail")
+    await s.click("Retry")
+    s.request(week.from, week.until).flush([agendaDto(17, civilToday())])
+    await s.settle()
+    expect(s.element.querySelector('[role="alert"]')).toBeNull()
+    // A blank reference date derives no window: the authored hint is the only instruction.
+    await s.field("agenda-date", "")
+    expect(s.element.textContent).toContain("Choose a reference date")
+    await s.field("agenda-date", civilToday())
+    expect(s.element.textContent).toContain("Refreshing schedule")
+    s.request(week.from, week.until).flush([agendaDto(17, civilToday())])
+    await s.settle()
+    // A confirmed locale change re-renders the same consumer without a remount or a new read.
+    locale.set("es")
+    await s.settle()
+    expect(title()).toBe("Agenda")
+    expect(s.trigger().textContent?.trim()).toBe("Todo el personal")
+    expect(section()?.getAttribute("aria-label")).toBe("Programación consultada")
+    expect(heading()).toContain("Semana")
+    expect(s.element.textContent).toContain("No registrado")
+    s.http.expectNone(r => r.method !== "GET")
   })
   // S3/S5: the controls sit in the frame header; there is no band and no submit action.
   it("renders every filter inside the frame header row with no separate band or submit button", async () => {

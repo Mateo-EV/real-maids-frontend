@@ -261,3 +261,38 @@ describe("agendaStatusTone", () => {
     expect(agendaStatusTone("OTRO")).toBe("muted")
   })
 })
+
+// T7d/S1: the authored segments of every label resolve through the caller's translator, so the
+// board renders them in the locale of the session while supplied values stay untouched.
+describe("localized agenda labels", () => {
+  const tag = (key: string) => `[${key}]`
+
+  it("resolves every authored segment of the accessible entry label", () => {
+    const label = agendaEntryLabel(entry(17), tag)
+    expect(label).toContain("[entry.orderId] 17")
+    expect(label).toContain("08:15:49.123456789 → [entry.notRecorded]")
+    expect(label).toContain("[label.status]: PROGRAMADA")
+    expect(label).toContain("[label.customer]: Cliente suministrado")
+    expect(label).toContain("[label.property]: Oficina suministrada")
+    expect(label).toContain("[label.service]: [entry.notRecorded]")
+    expect(label).toContain(
+      "[label.staff]: Personal suministrado · [label.staffId] 9 · responsable · [entry.notRecorded]"
+    )
+    expect(agendaEntryLabel({ ...entry(17), assignedStaff: [] }, tag)).toContain(
+      "[entry.unassigned]"
+    )
+    // Supplied identity, clock, status and names never travel through the translator.
+    expect(label).not.toContain("[Cliente suministrado]")
+    expect(label).not.toContain("[PROGRAMADA]")
+  })
+
+  it("resolves the staff absence and the weekday label, keeping the invalid date blank", () => {
+    expect(agendaStaffNames(entry(17, { assignedStaff: [] }), tag)).toBe("[entry.unassigned]")
+    expect(weekdayShort("2024-02-29", tag)).toBe("[weekday.thu]")
+    expect(weekdayShort("2024-03-03", tag)).toBe("[weekday.sun]")
+    expect(weekdayShort("no-date", tag)).toBe("")
+    // The default translator keeps the Spanish source for callers that pass none.
+    expect(weekdayShort("2024-02-29")).toBe("jue")
+    expect(agendaStaffNames(entry(17, { assignedStaff: [] }))).toBe("Sin personal asignado")
+  })
+})

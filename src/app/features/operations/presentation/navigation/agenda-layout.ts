@@ -1,10 +1,19 @@
 import { AgendaEntry } from "../../domain/models/operations-read.models"
+import {
+  AgendaText,
+  AGENDA_WEEKDAY_KEYS,
+  spanishAgendaText
+} from "../i18n/operations-agenda.messages"
 
 /**
  * Pure geometry of the agenda board. Nothing here reads the clock, the browser time zone or the
  * server: the backend supplies a literal civil date (`fecha`) and literal clock texts
  * (`horaInicio`/`horaFin`), and this module only maps those texts onto minutes of the same civil
  * day so the board can place a card without ever shifting it.
+ *
+ * The authored words of the two label helpers below resolve through the `AgendaText` the caller
+ * passes, which is the session locale of the page: supplying none keeps the Spanish source, so a
+ * caller outside a locale scope (or an existing test) renders exactly what it rendered before.
  */
 
 const MINUTES_PER_HOUR = 60
@@ -169,8 +178,6 @@ function packLanes(items: readonly Placed[]): (Placed & { lane: number; lanes: n
   return packed
 }
 
-const weekdayFormat = new Intl.DateTimeFormat("es", { weekday: "short", timeZone: "UTC" })
-
 const civilDate = (text: string): Date | undefined => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
   if (!match) return undefined
@@ -186,9 +193,10 @@ export function civilWeekday(text: string): number {
   return date ? (date.getUTCDay() + 6) % 7 : 0
 }
 
-export function weekdayShort(text: string): string {
-  const date = civilDate(text)
-  return date ? weekdayFormat.format(date).replace(/\./g, "") : ""
+/** Short weekday of the supplied civil date, Monday-first, in the caller's locale. */
+export function weekdayShort(text: string, t: AgendaText = spanishAgendaText()): string {
+  if (!civilDate(text)) return ""
+  return t(AGENDA_WEEKDAY_KEYS[civilWeekday(text)])
 }
 
 const compareEntries = (left: AgendaEntry, right: AgendaEntry): number => {
@@ -268,41 +276,42 @@ export function agendaMonthCells(
   return cells
 }
 
-const clockRange = (entry: AgendaEntry): string =>
-  `${entry.startTime} → ${entry.endTime ?? "No registrado"}`
+const clockRange = (entry: AgendaEntry, t: AgendaText): string =>
+  `${entry.startTime} → ${entry.endTime ?? t("entry.notRecorded")}`
 
 /**
  * Names of the staff the API assigned to a shift. The backend decides who is assigned, so this only
  * joins the supplied names; nobody is inferred from the order, the customer or the session.
  */
-export function agendaStaffNames(entry: AgendaEntry): string {
+export function agendaStaffNames(entry: AgendaEntry, t: AgendaText = spanishAgendaText()): string {
   const names = entry.assignedStaff
     .map(member => member.name.trim())
     .filter(name => name.length > 0)
-  return names.length ? names.join(", ") : "Sin personal asignado"
+  return names.length ? names.join(", ") : t("entry.unassigned")
 }
 
 /**
  * The whole projection the query returned travels in the accessible label, so the compact card
- * never hides a supplied field and never invents one.
+ * never hides a supplied field and never invents one. Only the authored field names and the two
+ * documented absences resolve through `t`; every supplied value is printed literally.
  */
-export function agendaEntryLabel(entry: AgendaEntry): string {
+export function agendaEntryLabel(entry: AgendaEntry, t: AgendaText = spanishAgendaText()): string {
   const staff = entry.assignedStaff.length
     ? entry.assignedStaff
         .map(
           member =>
-            `${member.name} · ID ${member.staffId} · ${member.role} · ${member.phone ?? "No registrado"}`
+            `${member.name} · ${t("label.staffId")} ${member.staffId} · ${member.role} · ${member.phone ?? t("entry.notRecorded")}`
         )
         .join(" | ")
-    : "Sin personal asignado"
+    : t("entry.unassigned")
   return [
-    `${entry.date} · ${entry.code} · Orden ID ${entry.orderId}`,
-    clockRange(entry),
-    `Estado: ${entry.status}`,
-    `Cliente: ${entry.customerName}`,
-    `Propiedad: ${entry.propertyName}`,
-    `Servicio: ${entry.serviceTypeName ?? "No registrado"}`,
-    `Personal: ${staff}`
+    `${entry.date} · ${entry.code} · ${t("entry.orderId")} ${entry.orderId}`,
+    clockRange(entry, t),
+    `${t("label.status")}: ${entry.status}`,
+    `${t("label.customer")}: ${entry.customerName}`,
+    `${t("label.property")}: ${entry.propertyName}`,
+    `${t("label.service")}: ${entry.serviceTypeName ?? t("entry.notRecorded")}`,
+    `${t("label.staff")}: ${staff}`
   ].join("\n")
 }
 

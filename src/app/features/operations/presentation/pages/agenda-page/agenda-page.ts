@@ -8,6 +8,7 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import { FieldStaffQuery } from "@/app/features/field-operations/domain/params/field-operations.params"
 import { FieldStaffStore } from "@/app/features/field-operations/presentation/state/field-staff.store"
 import {
@@ -20,6 +21,7 @@ import {
 } from "@/app/shared/components/catalog-filters/catalog-filters"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { AgendaBoard } from "../../components/agenda-board/agenda-board"
+import { AgendaText, operationsAgendaMessage } from "../../i18n/operations-agenda.messages"
 import {
   agendaQuery,
   agendaRange,
@@ -44,14 +46,8 @@ interface PickerRequest {
 /** One searched page of active staff: a real server slice, never a downloaded catalog (S9). */
 const staffPage = { offset: 0, limit: 20, isActive: true } as const
 const searchDebounceMs = 250
-const anyStaff: CatalogComboboxOption = { value: "", label: "Todo el personal" }
 /** Plain view names: the wording that explained the window lives in the hint under the controls. */
-const views: readonly { value: AgendaView; label: string }[] = [
-  { value: "day", label: "Día" },
-  { value: "week", label: "Semana" },
-  { value: "month", label: "Mes" }
-]
-const viewHeadings: Record<AgendaView, string> = { day: "Día", week: "Semana", month: "Mes" }
+const viewValues: readonly AgendaView[] = ["day", "week", "month"]
 /** The agenda opens on the current week: the day the user is living in anchors it. */
 const defaultView: AgendaView = "week"
 const blank: AgendaModel = { date: "", view: defaultView, staff: "" }
@@ -76,12 +72,22 @@ export class AgendaPage {
   private readonly staff = inject(FieldStaffStore)
   private readonly router = inject(Router)
   private readonly destroyRef = inject(DestroyRef)
+  private readonly i18n = inject(LocaleScope)
+  /** Authored copy of the active locale; supplied backend values never resolve through it. */
+  readonly t: AgendaText = (key, params) =>
+    operationsAgendaMessage(this.i18n.language(), key, params)
   /** SSR and prerender never read a clock the browser would render differently. */
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID))
   /** Draft and applied filter are the same thing: every change applies at once (S5). */
   readonly model = signal<AgendaModel>(this.initialModel())
-  readonly views = views
-  readonly viewHeadings = viewHeadings
+  readonly views = computed(() =>
+    viewValues.map(value => ({ value, label: this.t(`view.${value}`) }))
+  )
+  readonly viewHeadings = computed<Record<AgendaView, string>>(() => ({
+    day: this.t("view.day"),
+    week: this.t("view.week"),
+    month: this.t("view.month")
+  }))
   private readonly selectedStaff = signal<{ id: number; label: string } | null>(null)
   private readonly staffQuery = signal<FieldStaffQuery>({ ...staffPage })
   private readonly staffReads = new Subject<PickerRequest | null>()
@@ -120,17 +126,13 @@ export class AgendaPage {
   readonly outOfRangeNote = computed(() => {
     const count = this.outOfRange()
     if (!count) return ""
-    return count === 1
-      ? "1 turno devuelto está fuera del rango solicitado y no se dibuja."
-      : `${count} turnos devueltos están fuera del rango solicitado y no se dibujan.`
+    return count === 1 ? this.t("agenda.outOfRangeOne") : this.t("agenda.outOfRangeMany", { count })
   })
   readonly filterDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "agenda-date", label: "Fecha de referencia", value: this.model().date }
+    { id: "agenda-date", label: this.t("date.label"), value: this.model().date }
   ])
   readonly staffEntry = computed(() => this.staff.selectStaff(this.staffQuery()))
-  readonly staffError = computed(() =>
-    this.staffEntry().error ? "No se pudo cargar el personal." : ""
-  )
+  readonly staffError = computed(() => (this.staffEntry().error ? this.t("staff.loadError") : ""))
   private readonly loadedStaff = computed<readonly CatalogComboboxOption[]>(() =>
     (this.staffEntry().result?.items ?? [])
       .filter(item => item.isActive)
@@ -138,13 +140,14 @@ export class AgendaPage {
   )
   /** Verified page options plus the retained identity; the clear entry exists only when set. */
   readonly staffOptions = computed<readonly CatalogComboboxOption[]>(() => {
+    const anyStaff: CatalogComboboxOption = { value: "", label: this.t("staff.all") }
     const selected = this.selectedStaff()
     const loaded = this.loadedStaff()
     if (!selected) return loaded
     const value = String(selected.id)
     const retained = loaded.some(option => option.value === value)
       ? []
-      : [{ value, label: `${selected.label} · no disponible en esta página` }]
+      : [{ value, label: this.t("staff.retained", { label: selected.label }) }]
     return [anyStaff, ...retained, ...loaded]
   })
   readonly staffLabel = computed(() => {
@@ -199,7 +202,7 @@ export class AgendaPage {
   }
 
   setView(value: string | null | undefined): void {
-    const view = views.find(option => option.value === value)?.value
+    const view = viewValues.find(option => option === value)
     if (view) this.apply({ view })
   }
 

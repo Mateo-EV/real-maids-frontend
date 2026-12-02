@@ -8,7 +8,13 @@ import {
   output,
   PLATFORM_ID
 } from "@angular/core"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import { AgendaEntry } from "../../../domain/models/operations-read.models"
+import {
+  AgendaText,
+  AGENDA_WEEKDAY_KEYS,
+  operationsAgendaMessage
+} from "../../i18n/operations-agenda.messages"
 import { AgendaView, agendaRange } from "../../navigation/agenda-calendar"
 import {
   AgendaMonthCell,
@@ -23,7 +29,6 @@ import {
 } from "../../navigation/agenda-layout"
 
 /** Monday-first weekday strip of the month board; the queried week is always Monday→Sunday. */
-const WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"] as const
 
 interface AgendaSlotView {
   readonly entry: AgendaEntry
@@ -70,7 +75,8 @@ interface AgendaMonthCellView {
  * The renderer only owns geometry and markup: the page keeps the query, the explicit reference
  * date and the navigation that follows a selected order. The backend supplies literal civil dates
  * and clock texts, so every value shown here is the supplied text — no time zone, no `today` and no
- * server-rendered schedule.
+ * server-rendered schedule. Only the authored words (weekday names, accessible field names and the
+ * documented absences) resolve through the locale scope of the private experience.
  */
 @Component({
   selector: "app-agenda-board",
@@ -90,7 +96,12 @@ export class AgendaBoard {
   /** The page owns navigation: this component never imports Router. */
   readonly orderSelected = output<number>()
 
-  readonly weekdays = WEEKDAYS
+  private readonly i18n = inject(LocaleScope)
+  /** Authored copy of the active locale; supplied values never resolve through it. */
+  readonly t: AgendaText = (key, params) =>
+    operationsAgendaMessage(this.i18n.language(), key, params)
+
+  readonly weekdays = computed(() => AGENDA_WEEKDAY_KEYS.map(key => this.t(key)))
   readonly hourLabel = hourLabel
 
   readonly range = computed(() => agendaRange(this.selectedDate(), this.view()))
@@ -156,9 +167,9 @@ export class AgendaBoard {
   private chip(entry: AgendaEntry): AgendaChipView {
     return {
       entry,
-      label: agendaEntryLabel(entry),
+      label: agendaEntryLabel(entry, this.t),
       tone: agendaStatusTone(entry.status),
-      meta: `${entry.customerName} · ${agendaStaffNames(entry)}`
+      meta: `${entry.customerName} · ${agendaStaffNames(entry, this.t)}`
     }
   }
 
@@ -167,7 +178,7 @@ export class AgendaBoard {
     const assigned = entry.assignedStaff.some(member => member.name.trim().length > 0)
     return {
       entry,
-      label: agendaEntryLabel(entry),
+      label: agendaEntryLabel(entry, this.t),
       tone: agendaStatusTone(entry.status),
       top: slot.top,
       height: slot.height,
@@ -176,7 +187,7 @@ export class AgendaBoard {
       // Two simultaneous orders share the lane area instead of hiding each other.
       left: `calc(${(slot.lane / slot.lanes) * 100}% + 2px)`,
       width: `calc(${100 / slot.lanes}% - 4px)`,
-      staff: agendaStaffNames(entry),
+      staff: agendaStaffNames(entry, this.t),
       unassigned: !assigned,
       // A service type the API did not supply prints nothing: the accessible label keeps the absence.
       service: entry.serviceTypeName?.trim() ?? ""
@@ -188,7 +199,7 @@ export class AgendaBoard {
       date: cell.date,
       dayNumber: cell.dayNumber,
       inMonth: cell.inMonth,
-      weekday: cell.date === null ? "" : weekdayShort(cell.date),
+      weekday: cell.date === null ? "" : weekdayShort(cell.date, this.t),
       chips: cell.entries.map(entry => this.chip(entry))
     }
   }
