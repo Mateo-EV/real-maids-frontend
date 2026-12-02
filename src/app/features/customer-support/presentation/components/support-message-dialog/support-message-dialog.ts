@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
@@ -9,9 +9,16 @@ import { HlmDialogImports } from "@spartan-ng/helm/dialog"
 import { HlmFieldImports } from "@spartan-ng/helm/field"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTextareaImports } from "@spartan-ng/helm/textarea"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
-import { CustomerSupportErrorCode } from "../../../domain/errors/customer-support.error"
 import { SupportRequestView } from "../../../domain/models/support-views"
+import {
+  SupportDialogsMessageKey,
+  supportDialogsMessage,
+  supportMessageErrorKey
+} from "../../i18n/support-admin-dialogs.messages"
 import { SupportRequestsStore } from "../../state/support-requests.store"
 
 export interface SupportMessageContext {
@@ -20,6 +27,12 @@ export interface SupportMessageContext {
   ownerChanged$: Observable<void>
   current: () => boolean
   onSaved: () => void
+  /**
+   * T8/S1: reactive locale of the page that opens this overlay. The dialog is created by the root
+   * `HlmDialogService`, so it cannot reach the `/admin` scope; a consumer that passes nothing keeps
+   * the previous behaviour (the root scope, which reports no verified session, therefore Spanish).
+   */
+  locale?: Signal<AppLocale>
 }
 
 /** Documented wire limit for one follow-up message (S8). */
@@ -49,24 +62,43 @@ export class SupportMessageDialog {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(SupportRequestsStore)
-  readonly error = signal("")
+  private readonly inheritedScope = inject(LocaleScope)
+  /**
+   * T8/S1: copy locale. The page that opens this overlay hands its reactive read over because the
+   * root `HlmDialogService` injector cannot reach the `/admin` scope; handing nothing keeps this
+   * dialog's own (root) scope, which reports no verified session and is therefore Spanish.
+   */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  /** A refusal is kept as a copy key, so the painted alert changes with a confirmed locale. */
+  readonly errorKey = signal<SupportDialogsMessageKey | null>(null)
   readonly model = signal({ message: "" })
 
   readonly profile = form(this.model, path => {
     disabled(path, () => this.store.writing())
+    // Validators return the documented kind only; the copy is resolved when the template renders.
     validate(path.message, ({ value }) => {
       const message = value().trim()
-      if (!message) return { kind: "required", message: "El mensaje es obligatorio." }
-      return message.length > messageLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${messageLimit} caracteres.` }
-        : undefined
+      if (!message) return { kind: "required" }
+      return message.length > messageLimit ? { kind: "maxLength" } : undefined
     })
   })
   readonly pending = computed(() => this.profile().submitting() || this.store.writing())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set("La sesión no está disponible. Vuelve a iniciar sesión.")
+    () => this.errorKey.set("common.session")
   )
+
+  /** Copy of this overlay in the locale the opening page applies, placeholders resolved. */
+  t(key: SupportDialogsMessageKey, params?: MessageParams): string {
+    return supportDialogsMessage(this.locale(), key, params)
+  }
+
+  /** Validation copy of `kind`, resolved at render time in the applied locale. */
+  validationCopy(kind: string): string {
+    return kind === "required"
+      ? this.t("message.required")
+      : this.t("message.maxLength", { max: messageLimit })
+  }
 
   private current(): boolean {
     return (
@@ -80,7 +112,7 @@ export class SupportMessageDialog {
 
   save(): Promise<boolean> {
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     return submit(this.profile, async () => {
       const message = this.model().message.trim()
       if (!this.current() || this.store.writing()) return
@@ -98,37 +130,15 @@ export class SupportMessageDialog {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(this.writeError(result.error.code))
+        if (!result.success) this.errorKey.set(supportMessageErrorKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el mensaje. Consulta el seguimiento antes de reintentar."
-          )
+        if (this.current()) this.errorKey.set("message.unconfirmed")
       }
     })
-  }
-
-  private writeError(code: CustomerSupportErrorCode): string {
-    switch (code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para responder esta atención."
-      case "NOT_FOUND":
-        return "La atención ya no está disponible. Cierra y vuelve a consultarla."
-      case "VALIDATION":
-        return "Revisa el mensaje: el servidor no lo aceptó."
-      case "CONFLICT":
-        return "Hay otra operación en curso. Espera un momento y reintenta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNAVAILABLE":
-        return "El servicio de soporte no está disponible en este momento."
-      default:
-        return "No se pudo confirmar el mensaje. Consulta el seguimiento antes de reintentar."
-    }
   }
 
   cancel(): void {

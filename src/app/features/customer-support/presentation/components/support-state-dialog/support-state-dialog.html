@@ -1,29 +1,34 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Cambiar estado</h2>
+  <h2 hlmDialogTitle>{{ t("state.title") }}</h2>
   <p hlmDialogDescription>
-    Atención #{{ context.request.id }} · {{ context.request.subject }}. Estado actual:
-    {{ context.request.state }} · {{ context.request.stateName }}. El servidor decide si el cambio
-    es válido para este estado; su respuesta manda.
+    {{
+      t("state.description", {
+        id: context.request.id,
+        subject: context.request.subject,
+        state: context.request.state,
+        stateName: context.request.stateName
+      })
+    }}
   </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey(); as key) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se cambió el estado</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("state.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(key) }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="grid min-w-0 gap-3.5" [disabled]="pending()">
-    <legend hlmFieldLegend class="sr-only">Cambio de estado</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("state.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="support-state-target">Estado destino (obligatorio)</label>
+      <label hlmFieldLabel for="support-state-target">{{ t("state.targetLabel") }}</label>
       <hlm-native-select
         selectId="support-state-target"
         [formField]="profile.state"
         aria-describedby="support-state-target-errors"
         class="w-full"
       >
-        <option value="">Selecciona estado destino</option>
+        <option value="">{{ t("state.targetPlaceholder") }}</option>
         @for (target of targets(); track target.value) {
           <option [value]="target.value">{{ target.label }}</option>
         }
@@ -31,13 +36,15 @@
       <div id="support-state-target-errors">
         @if (profile.state().touched()) {
           @for (error of profile.state().errors(); track error.kind) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            <hlm-field-error [validator]="error.kind">{{
+              validationCopy("state", error.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="support-state-message">Mensaje (opcional)</label>
+      <label hlmFieldLabel for="support-state-message">{{ t("state.messageLabel") }}</label>
       <textarea
         hlmTextarea
         id="support-state-message"
@@ -46,12 +53,14 @@
         aria-describedby="support-state-message-help support-state-message-errors"
       ></textarea>
       <p hlmFieldDescription id="support-state-message-help">
-        Hasta 4000 caracteres. Algunos cambios exigen responder al cliente; el servidor lo valida.
+        {{ t("state.messageHelp", { max: 4000 }) }}
       </p>
       <div id="support-state-message-errors">
         @if (profile.message().touched()) {
           @for (error of profile.message().errors(); track error.kind) {
-            <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+            <hlm-field-error [validator]="error.kind">{{
+              validationCopy("message", error.kind)
+            }}</hlm-field-error>
           }
         }
       </div>
@@ -66,13 +75,13 @@
       [disabled]="pending()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button hlmBtn type="submit" [disabled]="pending()" [attr.aria-busy]="pending()">
       @if (pending()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [aria-label]="t('common.busy')" />
       }
-      {{ pending() ? "Cambiando…" : "Cambiar estado" }}
+      {{ pending() ? t("state.submitting") : t("state.submit") }}
     </button>
   </hlm-dialog-footer>
 </form>

@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, OnInit, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { catchError, EMPTY, firstValueFrom, of, Subject, switchMap, takeUntil, timer } from "rxjs"
@@ -12,19 +12,32 @@ import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTextareaImports } from "@spartan-ng/helm/textarea"
 import { NormalizedPagination } from "@/app/shared/pagination/pagination.params"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
 import { CustomersStore } from "@/app/features/customers/presentation/state/customers.store"
 import {
   CatalogCombobox,
   CatalogComboboxOption
 } from "@/app/shared/components/catalog-combobox/catalog-combobox"
-import { CustomerSupportErrorCode } from "../../../domain/errors/customer-support.error"
+import {
+  SupportDialogsMessageKey,
+  supportCreateErrorKey,
+  supportDialogsMessage
+} from "../../i18n/support-admin-dialogs.messages"
 import { SupportRequestsStore } from "../../state/support-requests.store"
 
 export interface SupportRequestCreateContext {
   owner: DestroyRef
   current: () => boolean
   onCreated: () => void
+  /**
+   * T8/S1: reactive locale of the page that opens this overlay. The dialog is created by the root
+   * `HlmDialogService`, so it cannot reach the `/admin` scope; a consumer that passes nothing keeps
+   * the previous behaviour (the root scope, which reports no verified session, therefore Spanish).
+   */
+  locale?: Signal<AppLocale>
 }
 
 /** One observed customer page: only this contract has a server-side search parameter. */
@@ -35,6 +48,9 @@ const descriptionLimit = 4000
 /** The only customer contract with a server-side search is debounced. */
 const searchDebounceMs = 250
 const positiveId = (value: string) => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
+
+/** The four validated fields of the create form, used to resolve validation copy. */
+type CreateField = "customer" | "type" | "subject" | "description"
 
 /**
  * T8 create consumer (S5, S6, S8, S11): one customer page at a time through the real
@@ -65,6 +81,13 @@ export class SupportRequestCreateDialog implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(SupportRequestsStore)
   private readonly customers = inject(CustomersStore)
+  private readonly inheritedScope = inject(LocaleScope)
+  /**
+   * T8/S1: copy locale. The page that opens this overlay hands its reactive read over because the
+   * root `HlmDialogService` injector cannot reach the `/admin` scope; handing nothing keeps this
+   * dialog's own (root) scope, which reports no verified session and is therefore Spanish.
+   */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   /** The one observed customer key; typing supersedes it instead of adding keys. */
   private readonly requested = signal<CustomerPageQuery>({ offset: 0, limit: 20 })
   private readonly customerQueries = new Subject<{
@@ -74,7 +97,8 @@ export class SupportRequestCreateDialog implements OnInit {
   }>()
   private readonly customerAdmissionError = signal(false)
   private readonly typeAdmissionError = signal(false)
-  readonly error = signal("")
+  /** A refusal is kept as a copy key, so the painted alert changes with a confirmed locale. */
+  readonly errorKey = signal<SupportDialogsMessageKey | null>(null)
   readonly model = signal({
     customerId: "",
     requestTypeId: "",
@@ -107,7 +131,7 @@ export class SupportRequestCreateDialog implements OnInit {
     const loaded = this.loadedCustomers()
     const value = this.model().customerId
     if (!value || loaded.some(option => option.value === value)) return loaded
-    return [...loaded, { value, label: "Cliente no disponible en esta página" }]
+    return [...loaded, { value, label: this.t("create.customerUnavailable") }]
   })
   readonly customerLabel = computed(
     () =>
@@ -130,41 +154,57 @@ export class SupportRequestCreateDialog implements OnInit {
     }))
     const value = this.model().requestTypeId
     if (!value || loaded.some(option => option.value === value)) return loaded
-    return [...loaded, { value, label: "Tipo no disponible en el catálogo actual" }]
+    return [...loaded, { value, label: this.t("create.typeUnavailable") }]
   })
 
   readonly profile = form(this.model, path => {
     disabled(path, () => this.store.writing())
+    // Validators return the documented kind only; the copy is resolved when the template renders.
     validate(path.customerId, ({ value }) =>
-      this.validCustomer(value())
-        ? undefined
-        : { kind: "choice", message: "Selecciona un cliente activo verificado." }
+      this.validCustomer(value()) ? undefined : { kind: "customer" }
     )
     validate(path.requestTypeId, ({ value }) =>
-      this.validType(value())
-        ? undefined
-        : { kind: "choice", message: "Selecciona un tipo de atención verificado." }
+      this.validType(value()) ? undefined : { kind: "type" }
     )
     validate(path.subject, ({ value }) => {
       const subject = value().trim()
-      if (!subject) return { kind: "required", message: "El asunto es obligatorio." }
-      return subject.length > subjectLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${subjectLimit} caracteres.` }
-        : undefined
+      if (!subject) return { kind: "required" }
+      return subject.length > subjectLimit ? { kind: "maxLength" } : undefined
     })
     validate(path.description, ({ value }) => {
       const description = value().trim()
-      if (!description) return { kind: "required", message: "La descripción es obligatoria." }
-      return description.length > descriptionLimit
-        ? { kind: "maxLength", message: `Usa como máximo ${descriptionLimit} caracteres.` }
-        : undefined
+      if (!description) return { kind: "required" }
+      return description.length > descriptionLimit ? { kind: "maxLength" } : undefined
     })
   })
   readonly pending = computed(() => this.profile().submitting() || this.store.writing())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set("La sesión no está disponible. Vuelve a iniciar sesión.")
+    () => this.errorKey.set("common.session")
   )
+
+  /** Copy of this overlay in the locale the opening page applies, placeholders resolved. */
+  t(key: SupportDialogsMessageKey, params?: MessageParams): string {
+    return supportDialogsMessage(this.locale(), key, params)
+  }
+
+  /** Validation copy of `field`/`kind`, resolved at render time in the applied locale. */
+  validationCopy(field: CreateField, kind: string): string {
+    switch (field) {
+      case "customer":
+        return this.t("create.customerRequired")
+      case "type":
+        return this.t("create.typeRequired")
+      case "subject":
+        return kind === "required"
+          ? this.t("create.subjectRequired")
+          : this.t("create.maxLength", { max: subjectLimit })
+      case "description":
+        return kind === "required"
+          ? this.t("create.descriptionRequired")
+          : this.t("create.maxLength", { max: descriptionLimit })
+    }
+  }
 
   private current(): boolean {
     return (
@@ -326,13 +366,13 @@ export class SupportRequestCreateDialog implements OnInit {
 
   save(): Promise<boolean> {
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.touchChoices()
     return submit(this.profile, async () => {
       const value = this.model()
       if (!this.current() || this.store.writing()) return
       if (!this.validCustomer(value.customerId) || !this.validType(value.requestTypeId)) {
-        this.error.set("Actualiza los catálogos de las opciones seleccionadas antes de guardar.")
+        this.errorKey.set("create.catalogsStale")
         return
       }
       const subject = value.subject.trim()
@@ -363,35 +403,15 @@ export class SupportRequestCreateDialog implements OnInit {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(this.writeError(result.error.code))
+        if (!result.success) this.errorKey.set(supportCreateErrorKey(result.error.code))
         else {
           this.context.onCreated()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set("No se pudo confirmar el alta. Consulta la bandeja antes de reintentar.")
+        if (this.current()) this.errorKey.set("create.unconfirmed")
       }
     })
-  }
-
-  private writeError(code: CustomerSupportErrorCode): string {
-    switch (code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para crear esta atención."
-      case "VALIDATION":
-        return "Revisa el asunto, la descripción y las opciones seleccionadas."
-      case "NOT_FOUND":
-        return "El cliente o el tipo ya no están disponibles. Revisa las opciones."
-      case "CONFLICT":
-        return "Hay otra operación en curso. Espera un momento y reintenta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNAVAILABLE":
-        return "El servicio de soporte no está disponible en este momento."
-      default:
-        return "No se pudo confirmar el alta. Consulta la bandeja antes de reintentar."
-    }
   }
 
   cancel(): void {

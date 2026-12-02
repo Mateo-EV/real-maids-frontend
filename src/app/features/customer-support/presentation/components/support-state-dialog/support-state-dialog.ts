@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core"
+import { Component, computed, DestroyRef, inject, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { disabled, form, FormField, FormRoot, submit, validate } from "@angular/forms/signals"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
@@ -10,9 +10,16 @@ import { HlmFieldImports } from "@spartan-ng/helm/field"
 import { HlmNativeSelectImports } from "@spartan-ng/helm/native-select"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTextareaImports } from "@spartan-ng/helm/textarea"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { customerDialogLifecycle } from "@/app/features/customers/presentation/components/customer-editor/customer-dialog-lifecycle"
-import { CustomerSupportErrorCode } from "../../../domain/errors/customer-support.error"
 import { SupportRequestView } from "../../../domain/models/support-views"
+import {
+  SupportDialogsMessageKey,
+  supportDialogsMessage,
+  supportStateErrorKey
+} from "../../i18n/support-admin-dialogs.messages"
 import { SupportRequestsStore } from "../../state/support-requests.store"
 
 export interface SupportStateContext {
@@ -21,6 +28,12 @@ export interface SupportStateContext {
   ownerChanged$: Observable<void>
   current: () => boolean
   onSaved: () => void
+  /**
+   * T8/S1: reactive locale of the page that opens this overlay. The dialog is created by the root
+   * `HlmDialogService`, so it cannot reach the `/admin` scope; a consumer that passes nothing keeps
+   * the previous behaviour (the root scope, which reports no verified session, therefore Spanish).
+   */
+  locale?: Signal<AppLocale>
 }
 
 /**
@@ -56,7 +69,15 @@ export class SupportStateDialog {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly store = inject(SupportRequestsStore)
-  readonly error = signal("")
+  private readonly inheritedScope = inject(LocaleScope)
+  /**
+   * T8/S1: copy locale. The page that opens this overlay hands its reactive read over because the
+   * root `HlmDialogService` injector cannot reach the `/admin` scope; handing nothing keeps this
+   * dialog's own (root) scope, which reports no verified session and is therefore Spanish.
+   */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  /** A refusal is kept as a copy key, so the painted alert changes with a confirmed locale. */
+  readonly errorKey = signal<SupportDialogsMessageKey | null>(null)
   readonly model = signal({ state: "", message: "" })
   /** The current state is not a target; no other move is predicted or hidden. */
   readonly targets = computed(() =>
@@ -68,23 +89,33 @@ export class SupportStateDialog {
 
   readonly profile = form(this.model, path => {
     disabled(path, () => this.store.writing())
+    // Validators return the documented kind only; the copy is resolved when the template renders.
     validate(path.state, ({ value }) =>
-      this.targets().some(target => target.value === value())
-        ? undefined
-        : { kind: "choice", message: "Selecciona un estado destino." }
+      this.targets().some(target => target.value === value()) ? undefined : { kind: "choice" }
     )
     // The note is optional; the backend decides when a transition needs one.
     validate(path.message, ({ value }) =>
-      value().trim().length <= messageLimit
-        ? undefined
-        : { kind: "maxLength", message: `Usa como máximo ${messageLimit} caracteres.` }
+      value().trim().length <= messageLimit ? undefined : { kind: "maxLength" }
     )
   })
   readonly pending = computed(() => this.profile().submitting() || this.store.writing())
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set("La sesión no está disponible. Vuelve a iniciar sesión.")
+    () => this.errorKey.set("common.session")
   )
+
+  /** Copy of this overlay in the locale the opening page applies, placeholders resolved. */
+  t(key: SupportDialogsMessageKey, params?: MessageParams): string {
+    return supportDialogsMessage(this.locale(), key, params)
+  }
+
+  /** Validation copy of `field`/`kind`, resolved at render time in the applied locale. */
+  validationCopy(field: "state" | "message", kind: string): string {
+    if (field === "state") return this.t("state.targetRequired")
+    return kind === "maxLength"
+      ? this.t("state.maxLength", { max: messageLimit })
+      : this.t("state.targetRequired")
+  }
 
   private current(): boolean {
     return (
@@ -98,7 +129,7 @@ export class SupportStateDialog {
 
   save(): Promise<boolean> {
     if (!this.current() || this.pending()) return Promise.resolve(false)
-    this.error.set("")
+    this.errorKey.set(null)
     this.profile.state().markAsTouched()
     return submit(this.profile, async () => {
       const value = this.model()
@@ -120,37 +151,15 @@ export class SupportStateDialog {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.error.set(this.writeError(result.error.code))
+        if (!result.success) this.errorKey.set(supportStateErrorKey(result.error.code))
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()
         }
       } catch {
-        if (this.current())
-          this.error.set(
-            "No se pudo confirmar el cambio de estado. Consulta la atención antes de reintentar."
-          )
+        if (this.current()) this.errorKey.set("state.unconfirmed")
       }
     })
-  }
-
-  private writeError(code: CustomerSupportErrorCode): string {
-    switch (code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para cambiar el estado de esta atención."
-      case "VALIDATION":
-        return "El servidor rechazó el cambio de estado. Revisa el estado destino y el mensaje; puede requerir una respuesta o no estar permitido desde el estado actual."
-      case "NOT_FOUND":
-        return "La atención ya no está disponible. Cierra y vuelve a consultarla."
-      case "CONFLICT":
-        return "Hay otra operación en curso. Espera un momento y reintenta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNAVAILABLE":
-        return "El servicio de soporte no está disponible en este momento."
-      default:
-        return "No se pudo confirmar el cambio de estado. Consulta la atención antes de reintentar."
-    }
   }
 
   cancel(): void {
