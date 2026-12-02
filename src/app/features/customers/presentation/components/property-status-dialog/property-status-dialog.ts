@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core"
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  Signal,
+  signal
+} from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { firstValueFrom, Observable, takeUntil } from "rxjs"
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog"
@@ -6,12 +13,17 @@ import { HlmDialogImports } from "@spartan-ng/helm/dialog"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { Property } from "../../../domain/entities/property.entity"
 import { CustomerPropertiesStore } from "../../state/customer-properties.store"
 import {
-  customerDialogLifecycle,
-  customerWriteError
-} from "../customer-editor/customer-dialog-lifecycle"
+  CrmCustomerDetailMessageKey,
+  crmCustomerDetailMessage,
+  crmCustomerDetailWriteErrorKey
+} from "../../i18n/crm-customer-detail.messages"
+import { customerDialogLifecycle } from "../customer-editor/customer-dialog-lifecycle"
 
 export interface PropertyStatusContext {
   customerId: number
@@ -22,6 +34,14 @@ export interface PropertyStatusContext {
   ownerChanged$: Observable<void>
   current: () => boolean
   onChanged: () => void
+  /**
+   * T5/S1: the reactive locale of the page that opens this dialog. The dialog is created by the root
+   * `HlmDialogService`, so its component injector is the root one and the `/admin` scope the shell
+   * installs is not reachable from here; the consumer hands over the language it renders. Optional
+   * on purpose: a consumer that passes no locale keeps the previous behaviour, because the root
+   * scope reports no verified session and therefore resolves the Spanish source.
+   */
+  locale?: Signal<AppLocale>
 }
 
 @Component({
@@ -29,36 +49,40 @@ export interface PropertyStatusContext {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [HlmDialogImports, HlmButtonImports, HlmAlertImports, HlmSpinnerImports],
   template: `
+    <!-- T5/S1: copy resolved from the locale the opening page hands over; supplied values raw. -->
     <hlm-dialog-header>
-      <h2 hlmDialogTitle>{{ context.isActive ? "Activar" : "Desactivar" }} propiedad</h2>
-      <p hlmDialogDescription>Confirma el estado deseado de la propiedad seleccionada.</p>
+      <h2 hlmDialogTitle>
+        {{
+          t(context.isActive ? "propertyStatus.activateTitle" : "propertyStatus.deactivateTitle")
+        }}
+      </h2>
+      <p hlmDialogDescription>{{ t("propertyStatus.description") }}</p>
     </hlm-dialog-header>
     <div class="my-3 rounded-lg border bg-muted p-3">
       <p class="break-words font-semibold">
         {{ context.customerName }} · #{{ context.customerId }}
       </p>
       <p class="break-words">
-        {{ context.property.alias ?? "Sin alias" }} · #{{ context.property.id }}
+        {{ context.property.alias ?? t("properties.noAlias") }} · #{{ context.property.id }}
       </p>
       <p class="break-words text-sm">{{ context.property.address }}</p>
       <p class="mt-2 text-sm">
-        {{ context.property.isActive ? "Activa" : "Inactiva" }} →
-        {{ context.isActive ? "Activa" : "Inactiva" }}
+        {{ t(context.property.isActive ? "properties.active" : "properties.inactive") }} →
+        {{ t(context.isActive ? "properties.active" : "properties.inactive") }}
       </p>
     </div>
     <p class="text-sm">
-      Se solicitará el estado indicado. La propiedad seguirá en la lista del cliente, que incluye
-      inactivas.
+      {{ t("propertyStatus.effect") }}
     </p>
-    @if (error()) {
+    @if (errorKey()) {
       <div hlmAlert variant="destructive" role="alert" class="my-4">
-        <p hlmAlertTitle>No se confirmó el cambio</p>
-        <p hlmAlertDescription>{{ error() }}</p>
+        <p hlmAlertTitle>{{ t("common.errorTitle") }}</p>
+        <p hlmAlertDescription>{{ t(errorKey()!) }}</p>
       </div>
     }
     <hlm-dialog-footer class="mt-4 border-t pt-3">
       <button hlmBtn type="button" variant="outline" [disabled]="submitting()" (click)="cancel()">
-        Cancelar
+        {{ t("common.cancel") }}
       </button>
       <button
         hlmBtn
@@ -68,14 +92,16 @@ export interface PropertyStatusContext {
         (click)="confirm()"
       >
         @if (submitting()) {
-          <hlm-spinner aria-label="Cambiando estado" />
+          <hlm-spinner [aria-label]="t('propertyStatus.busy')" />
         }
         {{
           submitting()
-            ? "Confirmando…"
-            : context.isActive
-              ? "Confirmar activación"
-              : "Confirmar desactivación"
+            ? t("propertyStatus.confirmPending")
+            : t(
+                context.isActive
+                  ? "propertyStatus.confirmActivate"
+                  : "propertyStatus.confirmDeactivate"
+              )
         }}
       </button>
     </hlm-dialog-footer>
@@ -86,12 +112,22 @@ export class PropertyStatusDialog {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly properties = inject(CustomerPropertiesStore)
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   readonly submitting = signal(false)
-  readonly error = signal("")
+  /** Write failure as a copy key; the message is resolved in the template, never stored frozen. */
+  readonly errorKey = signal<CrmCustomerDetailMessageKey | null>(null)
   private readonly lifecycle = customerDialogLifecycle(
     () => this.cancel(),
-    () => this.error.set(customerWriteError("UNAUTHENTICATED"))
+    () => this.errorKey.set(crmCustomerDetailWriteErrorKey("UNAUTHENTICATED"))
   )
+
+  /** Copy of this dialog in the locale the opening page applies, placeholders resolved. */
+  t(key: CrmCustomerDetailMessageKey, params?: MessageParams): string {
+    return crmCustomerDetailMessage(this.locale(), key, params)
+  }
+
   private current(): boolean {
     return (
       !this.context.owner.destroyed &&
@@ -103,7 +139,7 @@ export class PropertyStatusDialog {
   async confirm(): Promise<void> {
     if (!this.current() || this.submitting() || this.properties.pendingWrites() > 0) return
     this.submitting.set(true)
-    this.error.set("")
+    this.errorKey.set(null)
     try {
       const result = await firstValueFrom(
         this.properties
@@ -123,26 +159,23 @@ export class PropertyStatusDialog {
       if (!this.current() || !result) return
       if (!result.success) {
         const code = result.error.code
-        this.error.set(
+        this.errorKey.set(
           code === "PROPERTY_NOT_FOUND" || code === "NOT_FOUND"
-            ? "La propiedad ya no está disponible. Cierra y vuelve a consultar."
+            ? "propertyEditor.notFound"
             : code === "CONFLICT"
-              ? "El estado entra en conflicto. Consulta la propiedad antes de reintentar."
+              ? "propertyStatus.conflict"
               : code === "INVALID_INPUT"
-                ? "No se pudo solicitar ese estado. Cierra y vuelve a consultar la propiedad."
+                ? "propertyStatus.invalidInput"
                 : code === "INVALID_RESPONSE"
-                  ? "No se pudo verificar la respuesta. Consulta las propiedades antes de reintentar."
-                  : customerWriteError(code)
+                  ? "propertyStatus.invalidResponse"
+                  : crmCustomerDetailWriteErrorKey(code)
         )
       } else {
         this.context.onChanged()
         if (this.current()) this.dialog.close()
       }
     } catch {
-      if (this.current())
-        this.error.set(
-          "No se pudo confirmar el cambio. Consulta las propiedades antes de reintentar."
-        )
+      if (this.current()) this.errorKey.set("propertyStatus.unconfirmed")
     } finally {
       if (!this.destroyRef.destroyed) this.submitting.set(false)
     }

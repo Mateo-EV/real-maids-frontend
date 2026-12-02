@@ -1,17 +1,22 @@
+<!-- T5/S1: every string here is application copy resolved from the locale the opening page hands
+     over. The customer name/id and the stored property values are interpolated raw. -->
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>{{ context.property ? "Editar propiedad" : "Nueva propiedad" }}</h2>
-  <p hlmDialogDescription>Cliente: {{ context.customerName }} · ID {{ context.customerId }}</p>
+  <h2 hlmDialogTitle>
+    {{ t(context.property ? "propertyEditor.editTitle" : "propertyEditor.createTitle") }}
+  </h2>
+  <p hlmDialogDescription>
+    {{ t("propertyEditor.description", { name: context.customerName, id: context.customerId }) }}
+  </p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó el guardado</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("propertyEditor.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(errorKey()!) }}</p>
     </div>
   }
   <p hlmFieldDescription id="property-help">
-    Los campos opcionales vacíos se guardan sin registrar, también al editar. Se omiten espacios al
-    inicio y al final.
+    {{ t("propertyEditor.help") }}
   </p>
   <fieldset
     hlmFieldSet
@@ -19,9 +24,9 @@
     [disabled]="profile().submitting()"
     aria-describedby="property-help"
   >
-    <legend hlmFieldLegend class="sr-only">Datos de la propiedad</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("propertyEditor.legend") }}</legend>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="property-address">Dirección (obligatoria)</label>
+      <label hlmFieldLabel for="property-address">{{ t("propertyEditor.addressLabel") }}</label>
       <input
         hlmInput
         id="property-address"
@@ -31,11 +36,15 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.address, id: 'address-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.address,
+          id: 'address-errors',
+          name: 'address'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-alias">Alias (opcional)</label>
+      <label hlmFieldLabel for="property-alias">{{ t("propertyEditor.aliasLabel") }}</label>
       <input
         hlmInput
         id="property-alias"
@@ -45,11 +54,11 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.alias, id: 'alias-errors' }"
+        [ngTemplateOutletContext]="{ field: profile.alias, id: 'alias-errors', name: 'alias' }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-city">Ciudad (opcional)</label>
+      <label hlmFieldLabel for="property-city">{{ t("propertyEditor.cityLabel") }}</label>
       <input
         hlmInput
         id="property-city"
@@ -59,11 +68,11 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.city, id: 'city-errors' }"
+        [ngTemplateOutletContext]="{ field: profile.city, id: 'city-errors', name: 'city' }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-region">Región (opcional)</label>
+      <label hlmFieldLabel for="property-region">{{ t("propertyEditor.regionLabel") }}</label>
       <input
         hlmInput
         id="property-region"
@@ -73,11 +82,13 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.region, id: 'region-errors' }"
+        [ngTemplateOutletContext]="{ field: profile.region, id: 'region-errors', name: 'region' }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-postalCode">Código postal (opcional)</label>
+      <label hlmFieldLabel for="property-postalCode">{{
+        t("propertyEditor.postalCodeLabel")
+      }}</label>
       <input
         hlmInput
         id="property-postalCode"
@@ -87,11 +98,15 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.postalCode, id: 'postal-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.postalCode,
+          id: 'postal-errors',
+          name: 'postalCode'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-areaM2">Superficie en m² (opcional)</label>
+      <label hlmFieldLabel for="property-areaM2">{{ t("propertyEditor.areaLabel") }}</label>
       <input
         hlmInput
         id="property-areaM2"
@@ -100,14 +115,14 @@
         aria-describedby="area-help area-errors"
         [formField]="profile.areaM2"
       />
-      <p hlmFieldDescription id="area-help">1–999999.99 m², hasta dos decimales con punto.</p>
+      <p hlmFieldDescription id="area-help">{{ t("propertyEditor.areaHelp") }}</p>
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.areaM2, id: 'area-errors' }"
+        [ngTemplateOutletContext]="{ field: profile.areaM2, id: 'area-errors', name: 'areaM2' }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-roomCount">Habitaciones (opcional, 0–200)</label>
+      <label hlmFieldLabel for="property-roomCount">{{ t("propertyEditor.roomCountLabel") }}</label>
       <input
         hlmInput
         id="property-roomCount"
@@ -118,11 +133,17 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.roomCount, id: 'rooms-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.roomCount,
+          id: 'rooms-errors',
+          name: 'roomCount'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5">
-      <label hlmFieldLabel for="property-bathroomCount">Baños (opcional, 0–100)</label>
+      <label hlmFieldLabel for="property-bathroomCount">{{
+        t("propertyEditor.bathroomCountLabel")
+      }}</label>
       <input
         hlmInput
         id="property-bathroomCount"
@@ -133,17 +154,21 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.bathroomCount, id: 'baths-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.bathroomCount,
+          id: 'baths-errors',
+          name: 'bathroomCount'
+        }"
       />
     </div>
     <div hlmField orientation="horizontal" class="items-center gap-2">
       <hlm-checkbox inputId="property-hasPets" [formField]="profile.hasPets" />
-      <label hlmFieldLabel for="property-hasPets">Tiene mascotas</label>
+      <label hlmFieldLabel for="property-hasPets">{{ t("propertyEditor.hasPetsLabel") }}</label>
     </div>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="property-accessInstructions"
-        >Instrucciones de acceso (opcional)</label
-      >
+      <label hlmFieldLabel for="property-accessInstructions">{{
+        t("propertyEditor.accessInstructionsLabel")
+      }}</label>
       <textarea
         hlmTextarea
         id="property-accessInstructions"
@@ -153,11 +178,15 @@
       ></textarea>
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.accessInstructions, id: 'access-errors' }"
+        [ngTemplateOutletContext]="{
+          field: profile.accessInstructions,
+          id: 'access-errors',
+          name: 'accessInstructions'
+        }"
       />
     </div>
     <div hlmField class="min-w-0 gap-1.5 sm:col-span-2">
-      <label hlmFieldLabel for="property-doorCode">Código de acceso (opcional)</label>
+      <label hlmFieldLabel for="property-doorCode">{{ t("propertyEditor.doorCodeLabel") }}</label>
       <input
         hlmInput
         id="property-doorCode"
@@ -167,7 +196,7 @@
       />
       <ng-container
         [ngTemplateOutlet]="errors"
-        [ngTemplateOutletContext]="{ field: profile.doorCode, id: 'door-errors' }"
+        [ngTemplateOutletContext]="{ field: profile.doorCode, id: 'door-errors', name: 'doorCode' }"
       />
     </div>
   </fieldset>
@@ -179,7 +208,7 @@
       [disabled]="profile().submitting()"
       (click)="cancel()"
     >
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button
       hlmBtn
@@ -188,17 +217,19 @@
       [attr.aria-busy]="profile().submitting()"
     >
       @if (profile().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [aria-label]="t('propertyEditor.saveBusy')" />
       }
-      {{ profile().submitting() ? "Guardando…" : "Guardar propiedad" }}
+      {{ profile().submitting() ? t("propertyEditor.savePending") : t("propertyEditor.save") }}
     </button>
   </hlm-dialog-footer>
 </form>
-<ng-template #errors let-field="field" let-id="id">
+<ng-template #errors let-field="field" let-id="id" let-name="name">
   <div [id]="id">
     @if (field().touched()) {
       @for (error of field().errors(); track error.kind) {
-        <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+        <hlm-field-error [validator]="error.kind">{{
+          validationCopy(name, error.kind)
+        }}</hlm-field-error>
       }
     }
   </div>

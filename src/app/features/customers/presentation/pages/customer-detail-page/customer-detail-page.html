@@ -1,10 +1,12 @@
+<!-- T5/S1: every string here is application copy resolved from the locale the admin shell applies.
+     The customer/property records and the values the server supplies are printed raw. -->
 <main
   class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6 lg:px-6"
 >
   <app-catalog-frame
     titleId="customer-detail-title"
-    [title]="customer()?.name ?? 'Detalle del cliente'"
-    description="Perfil del cliente · Solo lectura"
+    [title]="customer()?.name ?? t('detail.titleFallback')"
+    [description]="t('detail.description')"
     [busy]="!!detail()?.loading || !!detail()?.refreshing"
   >
     <a
@@ -14,19 +16,19 @@
       size="sm"
       routerLink="/admin/customers"
       [queryParams]="backContext()"
-      >Volver a clientes</a
+      >{{ t("detail.back") }}</a
     >
     <div class="p-4">
       @if (id() === null) {
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>El identificador del cliente no es válido.</h2>
+          <h2 hlmAlertTitle>{{ t("detail.invalidId") }}</h2>
         </div>
       }
       @if (detail()?.loading) {
-        <p role="status"><hlm-spinner />Cargando cliente…</p>
+        <p role="status"><hlm-spinner />{{ t("detail.loading") }}</p>
       }
       @if (detail()?.refreshing) {
-        <p role="status">Actualizando cliente…</p>
+        <p role="status">{{ t("detail.refreshing") }}</p>
       }
       @if (detail()?.error) {
         <div
@@ -36,15 +38,12 @@
           [attr.data-customer-unavailable]="notFound() ? '' : null"
         >
           @if (notFound()) {
-            <h2 hlmAlertTitle>El cliente ya no está disponible.</h2>
-            <p hlmAlertDescription>
-              El registro no existe o no está disponible para tu sesión. Volver a consultarlo no
-              cambiará el resultado.
-            </p>
+            <h2 hlmAlertTitle>{{ t("detail.notFoundTitle") }}</h2>
+            <p hlmAlertDescription>{{ t("detail.notFoundDescription") }}</p>
           } @else {
-            <h2 hlmAlertTitle>No se pudo consultar el cliente.</h2>
+            <h2 hlmAlertTitle>{{ t("detail.errorTitle") }}</h2>
             @if (customer()) {
-              <p hlmAlertDescription>Los datos pueden estar desactualizados.</p>
+              <p hlmAlertDescription>{{ t("common.stale") }}</p>
             }
           }
         </div>
@@ -56,50 +55,48 @@
             (click)="retryCustomer()"
             [disabled]="detail()?.loading || detail()?.refreshing"
           >
-            Reintentar cliente
+            {{ t("detail.retry") }}
           </button>
         }
       }
       @if (customer(); as c) {
         <span hlmBadge variant="outline" [appBadgeTone]="c.isActive" badgeToneKind="active-state">{{
-          c.isActive ? "Activo" : "Inactivo"
+          t(c.isActive ? "detail.active" : "detail.inactive")
         }}</span>
         <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
-          @for (field of profile(); track field[0]) {
+          @for (field of profile(); track field.key) {
             <div class="min-w-0">
-              <dt class="text-muted-foreground">{{ field[0] }}</dt>
-              <dd class="break-words font-medium">{{ field[1] ?? "No registrado" }}</dd>
+              <dt class="text-muted-foreground">{{ t(field.key) }}</dt>
+              <dd class="break-words font-medium">{{ detailValue(field) }}</dd>
             </div>
           }
         </dl>
       }
     </div>
-    <p catalogFooter class="text-xs text-muted-foreground">CRM · Perfil</p>
+    <p catalogFooter class="text-xs text-muted-foreground">{{ t("detail.footer") }}</p>
   </app-catalog-frame>
   @if (customer()) {
     <app-catalog-frame
       titleId="customer-properties-title"
-      title="Propiedades"
-      description="Propiedades del cliente, incluidas las inactivas"
+      [title]="t('properties.title')"
+      [description]="t('properties.description')"
       [busy]="!!propertyRead()?.pendingReads"
     >
       <button catalogControls hlmBtn size="sm" [disabled]="writePending()" (click)="editProperty()">
-        Nueva propiedad
+        {{ t("properties.create") }}
       </button>
       <div class="p-4">
         @if (propertyRead(); as read) {
           @if (read.pendingReads) {
             <p role="status">
-              <hlm-spinner />{{
-                read.loaded ? "Actualizando propiedades…" : "Cargando propiedades…"
-              }}
+              <hlm-spinner />{{ t(read.loaded ? "properties.refreshing" : "properties.loading") }}
             </p>
           }
           @if (read.error) {
             <div hlmAlert variant="destructive" role="alert">
-              <h2 hlmAlertTitle>No se pudieron consultar las propiedades.</h2>
+              <h2 hlmAlertTitle>{{ t("properties.errorTitle") }}</h2>
               @if (read.loaded) {
-                <p hlmAlertDescription>Los datos pueden estar desactualizados.</p>
+                <p hlmAlertDescription>{{ t("common.stale") }}</p>
               }
             </div>
             <button
@@ -109,20 +106,20 @@
               (click)="retryProperties()"
               [disabled]="!!read.pendingReads"
             >
-              Reintentar propiedades
+              {{ t("properties.retry") }}
             </button>
           }
           @if (read.loaded) {
             @if (!read.data.length) {
               <div hlmEmpty>
                 <div hlmEmptyHeader>
-                  <h2 hlmEmptyTitle>No hay propiedades registradas</h2>
-                  <p hlmEmptyDescription>El servidor no devolvió propiedades para este cliente.</p>
+                  <h2 hlmEmptyTitle>{{ t("properties.emptyTitle") }}</h2>
+                  <p hlmEmptyDescription>{{ t("properties.emptyDescription") }}</p>
                 </div>
               </div>
             } @else {
               @for (owner of [id()]; track owner) {
-                <ul class="flex flex-col gap-4" aria-label="Propiedades del cliente">
+                <ul class="flex flex-col gap-4" [attr.aria-label]="t('properties.listLabel')">
                   @for (p of read.data; track p.id) {
                     <li class="min-w-0 rounded-xl border p-4">
                       <button
@@ -130,11 +127,13 @@
                         variant="outline"
                         size="sm"
                         class="mb-3"
-                        [attr.aria-label]="'Editar propiedad ' + (p.alias ?? p.address)"
+                        [attr.aria-label]="
+                          t('properties.editLabel', { name: p.alias ?? p.address })
+                        "
                         [disabled]="writePending()"
                         (click)="editProperty(p)"
                       >
-                        Editar
+                        {{ t("properties.edit") }}
                       </button>
                       <button
                         hlmBtn
@@ -142,14 +141,15 @@
                         size="sm"
                         class="mb-3 ml-2"
                         [attr.aria-label]="
-                          (p.isActive ? 'Desactivar' : 'Activar') +
-                          ' propiedad ' +
-                          (p.alias ?? p.address)
+                          t(
+                            p.isActive ? 'properties.deactivateLabel' : 'properties.activateLabel',
+                            { name: p.alias ?? p.address }
+                          )
                         "
                         [disabled]="writePending()"
                         (click)="changePropertyStatus(p, !p.isActive)"
                       >
-                        {{ p.isActive ? "Desactivar" : "Activar" }}
+                        {{ t(p.isActive ? "properties.deactivate" : "properties.activate") }}
                       </button>
                       <details (toggle)="toggleProperty(p.id, $event)">
                         <summary
@@ -162,29 +162,33 @@
                             class="ml-3"
                             [appBadgeTone]="p.isActive"
                             badgeToneKind="active-state"
-                            >{{ p.isActive ? "Activa" : "Inactiva" }}</span
+                            >{{ t(p.isActive ? "properties.active" : "properties.inactive") }}</span
                           >
                           <span class="mt-1 block text-sm text-muted-foreground"
-                            >{{ p.address }} · Ver detalle</span
+                            >{{ p.address }} · {{ t("properties.viewDetail") }}</span
                           >
                         </summary>
                         @if (openProperties().has(p.id)) {
                           <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
-                            @for (field of propertyFields(p); track field[0]) {
+                            @for (field of propertyFields(p); track field.key) {
                               <div class="min-w-0">
-                                <dt class="text-muted-foreground">{{ field[0] }}</dt>
-                                <dd class="break-words">{{ field[1] ?? "No registrado" }}</dd>
+                                <dt class="text-muted-foreground">{{ t(field.key) }}</dt>
+                                <dd class="break-words">{{ detailValue(field) }}</dd>
                               </div>
                             }
                             @if (p.accessInstructions !== null) {
                               <div>
-                                <dt class="text-muted-foreground">Instrucciones de acceso</dt>
+                                <dt class="text-muted-foreground">
+                                  {{ t("properties.accessInstructions") }}
+                                </dt>
                                 <dd class="break-words">{{ p.accessInstructions }}</dd>
                               </div>
                             }
                             @if (p.doorCode !== null) {
                               <div>
-                                <dt class="text-muted-foreground">Código de acceso</dt>
+                                <dt class="text-muted-foreground">
+                                  {{ t("properties.doorCode") }}
+                                </dt>
                                 <dd class="break-words">{{ p.doorCode }}</dd>
                               </div>
                             }
@@ -200,7 +204,7 @@
         }
       </div>
       <p catalogFooter class="text-xs text-muted-foreground">
-        Abre una propiedad para consultar los campos devueltos por el servidor.
+        {{ t("properties.footer") }}
       </p>
     </app-catalog-frame>
   }
@@ -231,8 +235,8 @@
     />
     <app-catalog-frame
       titleId="customer-history-title"
-      title="Historial oficial"
-      description="Solicitudes, órdenes y atención al cliente · Solo lectura"
+      [title]="t('history.title')"
+      [description]="t('history.description')"
     >
       <details
         #historyDisclosure
@@ -243,14 +247,14 @@
         <summary
           class="cursor-pointer rounded-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring"
         >
-          Historial · Abrir consulta reciente
+          {{ t("history.summary") }}
         </summary>
         @if (historyOpen()) {
           <app-customer-history-panel [customerId]="owner.id" [ownerChanged$]="ownerChanged$" />
         }
       </details>
       <p catalogFooter class="text-xs text-muted-foreground">
-        CRM · Consulta por sección, sin total combinado
+        {{ t("history.footer") }}
       </p>
     </app-catalog-frame>
   }

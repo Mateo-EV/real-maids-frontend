@@ -28,6 +28,8 @@ import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { CustomersStore } from "../../state/customers.store"
 import { CustomerPropertiesStore } from "../../state/customer-properties.store"
@@ -43,6 +45,19 @@ import { CustomerContacts } from "../../components/customer-contacts/customer-co
 import { CustomerPreferences } from "../../components/customer-preferences/customer-preferences"
 import { CrmNotes } from "@/app/features/communications/presentation/components/crm-notes/crm-notes"
 import { CrmEmails } from "@/app/features/communications/presentation/components/crm-emails/crm-emails"
+import {
+  CrmCustomerDetailMessageKey,
+  crmCustomerDetailMessage
+} from "../../i18n/crm-customer-detail.messages"
+
+/** One label/value pair of the read-only projections; both sides of the pair can be copy keys. */
+interface DetailField {
+  readonly key: CrmCustomerDetailMessageKey
+  /** Supplied value, printed raw; `null`/`undefined` renders the authored absence copy. */
+  readonly value?: string | number | null
+  /** Copy key of a value that is itself authored text, such as the customer type. */
+  readonly valueKey?: CrmCustomerDetailMessageKey
+}
 
 @Component({
   selector: "app-customer-detail-page",
@@ -71,6 +86,7 @@ export class CustomerDetailPage {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  private readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private readonly ownerChanged = new Subject<void>()
   readonly ownerChanged$ = this.ownerChanged.asObservable()
@@ -103,25 +119,44 @@ export class CustomerDetailPage {
   readonly openProperties = signal<ReadonlySet<number>>(new Set())
   private readonly customerRetries = new Subject<boolean>()
   private readonly propertyRetries = new Subject<boolean>()
-  readonly profile = computed(() => {
+  readonly profile = computed<readonly DetailField[]>(() => {
     const c = this.customer()
     return c
       ? [
-          ["ID", c.id],
-          ["Tipo", c.type === "residencial" ? "Residencial" : "Comercial"],
-          ["Correo", c.email],
-          ["Teléfono", c.phone],
-          ["Identificación fiscal", c.taxIdentification],
-          ["Origen del sistema", c.systemOrigin],
-          ["ID externo", c.externalId],
-          ["ID de cuenta", c.userId],
-          ["ID de lead", c.leadId],
-          ["Registrado por (ID)", c.registeredByUserId],
-          ["Registro (UTC)", c.createdAt.toISOString()],
-          ["Actualización (UTC)", c.updatedAt?.toISOString()]
+          { key: "detail.fieldId", value: c.id },
+          {
+            key: "detail.fieldType",
+            valueKey: c.type === "residencial" ? "detail.typeResidential" : "detail.typeCommercial"
+          },
+          { key: "detail.fieldEmail", value: c.email },
+          { key: "detail.fieldPhone", value: c.phone },
+          { key: "detail.fieldTaxId", value: c.taxIdentification },
+          { key: "detail.fieldSystemOrigin", value: c.systemOrigin },
+          { key: "detail.fieldExternalId", value: c.externalId },
+          { key: "detail.fieldAccountId", value: c.userId },
+          { key: "detail.fieldLeadId", value: c.leadId },
+          { key: "detail.fieldRegisteredBy", value: c.registeredByUserId },
+          { key: "detail.fieldCreatedAt", value: c.createdAt.toISOString() },
+          { key: "detail.fieldUpdatedAt", value: c.updatedAt?.toISOString() }
         ]
       : []
   })
+  /**
+   * Rendered value of one projection pair: an authored value resolves its copy key, a supplied value
+   * is printed raw and an absent one renders the authored absence copy.
+   */
+  detailValue(field: DetailField): string | number {
+    if (field.valueKey) return this.t(field.valueKey)
+    return field.value ?? this.t("detail.notRegistered")
+  }
+  /**
+   * Copy of this surface in the locale the admin shell applies. The three dialogs it opens are
+   * created by the root dialog service, so they receive this reactive signal through their context
+   * instead of inheriting the shell's element injector.
+   */
+  t(key: CrmCustomerDetailMessageKey, params?: MessageParams): string {
+    return crmCustomerDetailMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.destroyRef.onDestroy(() => this.dialog?.close())
@@ -196,11 +231,11 @@ export class CustomerDetailPage {
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged.asObservable(),
         current,
+        // T5/S1: this dialog is created by the root service, so it cannot inherit the shell scope.
+        locale: this.i18n.language,
         onSaved: () => {
           if (!current()) return
-          this.toast.success(
-            property ? "Propiedad actualizada correctamente." : "Propiedad creada correctamente."
-          )
+          this.toast.success(property ? this.t("properties.updated") : this.t("properties.created"))
           // Unlike CustomersStore observers, property reads are finite: revalidate exactly once.
           if (current()) this.propertyRetries.next(true)
           if (current()) this.refreshHistory()
@@ -241,10 +276,11 @@ export class CustomerDetailPage {
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged.asObservable(),
         current,
+        locale: this.i18n.language,
         onChanged: () => {
           if (!current()) return
           this.toast.success(
-            isActive ? "Propiedad activada correctamente." : "Propiedad desactivada correctamente."
+            isActive ? this.t("properties.activated") : this.t("properties.deactivated")
           )
           if (current()) this.propertyRetries.next(true)
           if (current()) this.refreshHistory()
@@ -297,17 +333,23 @@ export class CustomerDetailPage {
       return next
     })
   }
-  propertyFields(p: Property) {
+  propertyFields(p: Property): readonly DetailField[] {
     return [
-      ["ID", p.id],
-      ["Ciudad", p.city],
-      ["Región", p.region],
-      ["Código postal", p.postalCode],
-      ["Superficie", p.areaM2 === null ? null : `${p.areaM2} m²`],
-      ["Habitaciones", p.roomCount],
-      ["Baños", p.bathroomCount],
-      ["Mascotas", p.hasPets ? "Sí" : "No"],
-      ["Registro (UTC)", p.createdAt.toISOString()]
+      { key: "properties.fieldId", value: p.id },
+      { key: "properties.fieldCity", value: p.city },
+      { key: "properties.fieldRegion", value: p.region },
+      { key: "properties.fieldPostalCode", value: p.postalCode },
+      {
+        key: "properties.fieldArea",
+        value: p.areaM2 === null ? null : `${p.areaM2} m²`
+      },
+      { key: "properties.fieldRooms", value: p.roomCount },
+      { key: "properties.fieldBathrooms", value: p.bathroomCount },
+      {
+        key: "properties.fieldPets",
+        valueKey: p.hasPets ? "properties.petsYes" : "properties.petsNo"
+      },
+      { key: "properties.fieldCreatedAt", value: p.createdAt.toISOString() }
     ]
   }
 }
