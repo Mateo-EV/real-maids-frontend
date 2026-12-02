@@ -60,6 +60,31 @@ import { UserSessions } from "../../components/user-sessions/user-sessions"
 import { RbacMatrix } from "../../components/rbac-matrix/rbac-matrix"
 import { AuditViewer } from "../../components/audit-viewer/audit-viewer"
 import { AuditLogsStore } from "../../state/audit-logs.store"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { UserErrorCode } from "../../../domain/errors/user.error"
+import { UserSessionErrorCode } from "../../../domain/errors/user-session.error"
+import { AuditLogErrorCode } from "../../../domain/errors/audit-log.error"
+import { IamUsersMessageKey, iamUsersMessage } from "../../i18n/iam-users.messages"
+
+/**
+ * The read failures this page renders, as copy keys; the store's own message is never printed.
+ * All three KPI sources share the same documented failure vocabulary.
+ */
+function errorKey(
+  code: UserErrorCode | UserSessionErrorCode | AuditLogErrorCode | undefined
+): IamUsersMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "error.forbidden"
+    case "UNAUTHENTICATED":
+      return "error.session"
+    case "UNCONFIGURED":
+      return "error.unconfigured"
+    default:
+      return "error.generic"
+  }
+}
 
 @Component({
   selector: "app-users-page",
@@ -114,6 +139,8 @@ export class UsersPage implements OnInit {
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
   readonly audit = inject(AuditLogsStore)
+  /** Runtime translations of this page; `/admin` owns the scope this page reads. */
+  readonly i18n = inject(LocaleScope)
   readonly initials = initials
   readonly decoration = demoDecoration
   readonly initializing = signal(false)
@@ -125,6 +152,29 @@ export class UsersPage implements OnInit {
   readonly activeCount = computed(() =>
     this.statistics.loaded() ? this.statistics.result()?.active : undefined
   )
+  /** KPI detail of the account statistics, resolved in the locale `/admin` applies. */
+  readonly usersDetail = computed(() => {
+    const statistics = this.statistics.result()
+    return statistics
+      ? this.t("metrics.usersDetail", {
+          active: statistics.active,
+          inactive: statistics.inactive
+        })
+      : ""
+  })
+  /** Verified session count, or the unverified marker when the count is not available. */
+  readonly sessionCountText = computed(() => {
+    const count = this.sessionCount()
+    return count === undefined ? "—" : this.t("shell.sessionCount", { count })
+  })
+  readonly statisticsError = computed(() => this.t(errorKey(this.statistics.error()?.code)))
+  readonly sessionsError = computed(() => this.t(errorKey(this.sessions.error()?.code)))
+  readonly auditError = computed(() => this.t(errorKey(this.audit.globalError()?.code)))
+
+  /** Copy of this page in the locale `/admin` applies, with its placeholders resolved. */
+  t(key: IamUsersMessageKey, params?: MessageParams): string {
+    return iamUsersMessage(this.i18n.language(), key, params)
+  }
   readonly pageCount = computed(() => {
     const result = this.list.result()
     return Math.max(1, result ? Math.ceil(result.total / result.limit) : 0)
@@ -143,6 +193,17 @@ export class UsersPage implements OnInit {
   readonly rangeEnd = computed(() =>
     this.visibleUsers().length ? this.rangeStart() + this.visibleUsers().length - 1 : 0
   )
+  /** Footer range of the verified page, resolved with its documented placeholders. */
+  readonly rangeText = computed(() => {
+    const page = this.list.result()
+    return page
+      ? this.t("list.range", {
+          start: this.rangeStart(),
+          end: this.rangeEnd(),
+          total: page.total
+        })
+      : ""
+  })
   private readonly queries = new Subject<boolean>()
   private readonly listQueries = new Subject<{
     query: UserListQuery
@@ -281,7 +342,17 @@ export class UsersPage implements OnInit {
   }
   roleName(user: User): string {
     const role = this.roles.roles().find(item => item.id === user.roleId)
-    return role ? `${role.name}${role.isActive ? "" : " (inactivo)"}` : "Rol no disponible"
+    return role
+      ? `${role.name}${role.isActive ? "" : this.t("list.roleInactiveSuffix")}`
+      : this.t("list.roleUnavailable")
+  }
+
+  languageLabel(user: User): string {
+    return this.t(user.lang === "es" ? "list.languageEs" : "list.languageEn")
+  }
+
+  languageShortLabel(user: User): string {
+    return this.t(user.lang === "es" ? "list.languageEsShort" : "list.languageEnShort")
   }
 
   // FICTITIOUS DEMO DATA: screenshot avatar decoration only, never identity or permissions.
@@ -344,7 +415,7 @@ export class UsersPage implements OnInit {
         user,
         onDeleted: () => {
           if (this.destroyRef.destroyed) return
-          this.toast.success(`Usuario ${user.name} eliminado`)
+          this.toast.success(this.t("toast.deleted", { name: user.name }))
         }
       },
       showCloseButton: false,
@@ -356,13 +427,13 @@ export class UsersPage implements OnInit {
 
   changeUserStatus(user: User): void {
     if (this.destroyRef.destroyed) return
-    const status = user.isActive ? "desactivado" : "activado"
+    const feedback: IamUsersMessageKey = user.isActive ? "toast.deactivated" : "toast.activated"
     this.dialogs.open<void, UserStatusContext>(UserStatusDialog, {
       context: {
         user,
         onChanged: () => {
           if (this.destroyRef.destroyed) return
-          this.toast.success(`Usuario ${user.name} ${status}`)
+          this.toast.success(this.t(feedback, { name: user.name }))
         }
       },
       showCloseButton: false,

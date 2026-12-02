@@ -32,6 +32,7 @@ import { RolesStore } from "../../state/roles.store"
 import { USER_REPOSITORY } from "../../../domain/repositories/user.repository"
 import { ROLE_REPOSITORY } from "../../../domain/repositories/role.repository"
 import { UsersPage } from "./users-page"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { USER_SESSION_REPOSITORY } from "../../../domain/repositories/user-session.repository"
 import { UserSessionRepositoryImpl } from "../../../infrastructure/repositories/user-session.repository-impl"
 import { AUDIT_LOG_REPOSITORY } from "../../../domain/repositories/audit-log.repository"
@@ -1784,5 +1785,176 @@ describe("UsersPage", () => {
     fixture.detectChanges()
     expect(element.textContent).toContain("Carlos Mendoza")
     expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  /**
+   * T6a/S1 — the page's own copy is application-owned, so the `/admin` locale scope decides its
+   * language. Nothing else moves: records, ids and dates stay literal, the read/paging contract and
+   * the pending/error states are the same, and a confirmed language change re-renders this page
+   * without remounting it.
+   */
+  describe("UsersPage in the English locale", () => {
+    const locale = signal<"es" | "en">("en")
+    beforeEach(() => {
+      locale.set("en")
+      TestBed.configureTestingModule({
+        providers: [...provideLocaleScope(() => () => locale())]
+      })
+    })
+
+    it("renders the IAM shell, KPIs and user catalog copy in English", async () => {
+      const { element } = await setup()
+      expect(element.querySelector("nav")?.getAttribute("aria-label")).toBe(
+        "Administration sections"
+      )
+      const tabs = Array.from(
+        element.querySelectorAll(
+          "nav [data-users-tab], nav [data-sessions-tab], nav [data-rbac-tab], nav [data-audit-tab]"
+        )
+      ).map(node => node.textContent?.replace(/\s+/g, " ").trim())
+      expect(tabs).toEqual([
+        "User administration 1200",
+        "Active sessions 26 current",
+        "Roles and RBAC matrix",
+        "Audit viewer"
+      ])
+      expect(element.querySelector("section.catalog-metrics")?.getAttribute("aria-label")).toBe(
+        "Catalog summary"
+      )
+      const text = element.textContent!
+      for (const copy of [
+        "Users",
+        "900 active · 300 inactive",
+        "Active sessions",
+        "Global server total",
+        "Defined roles",
+        "Supervisión",
+        "Audit records",
+        "Global server total, independent of filters",
+        "System user catalog",
+        "Manage user statuses, roles and profiles.",
+        "Search name or email",
+        "All roles",
+        "All",
+        "Active",
+        "Inactive",
+        "New user",
+        "User catalog: profiles, roles, links, status and last access in UTC.",
+        "Showing 1 to 10 of 48 filtered users",
+        "Never signed in"
+      ]) {
+        expect(text).toContain(copy)
+      }
+      expect(
+        Array.from(element.querySelectorAll("thead th")).map(node => node.textContent?.trim())
+      ).toEqual([
+        "ID / User",
+        "Email",
+        "Assigned role",
+        "Language",
+        "Last access · UTC",
+        "Status",
+        "Actions"
+      ])
+      expect(element.querySelector("tbody")?.textContent).toContain("ES · Spanish")
+      expect(element.querySelector("tbody")?.textContent).toContain("EN · English")
+      const row = element.querySelector("tbody tr")!
+      for (const action of ["Edit user", "Deactivate user", "Delete user"]) {
+        expect(row.querySelector(`button[aria-label="${action} Carlos Mendoza"]`)).not.toBeNull()
+      }
+      expect(row.querySelector('button[title="Deactivate user"]')).not.toBeNull()
+      const mobile = element.querySelector('ul[aria-label="Users"]')!
+      expect(mobile).not.toBeNull()
+      expect(
+        Array.from(mobile.querySelectorAll("li:first-child dl dt")).map(node =>
+          node.textContent?.trim()
+        )
+      ).toEqual(["Email", "Role", "Language", "Access UTC"])
+      expect(mobile.textContent).toContain("Spanish")
+      expect(element.querySelector("app-table-pagination nav")?.getAttribute("aria-label")).toBe(
+        "User pagination"
+      )
+      expect(element.textContent).not.toMatch(
+        /Catálogo de Usuarios del Sistema|Mostrando|Nunca accedió|Paginación de usuarios/
+      )
+    })
+
+    it("keeps supplied records, identifiers and dates literal in the English locale", async () => {
+      const { element, page } = await setup()
+      const row = element.querySelector("tbody tr")!
+      const first = page.visibleUsers()[0]
+      expect(row.textContent).toContain(first.name)
+      expect(row.textContent).toContain(first.email)
+      expect(row.textContent).toContain(`#USR-${first.id}`)
+      expect(row.textContent).toContain("Administración")
+      expect(row.querySelector("td:nth-child(5)")?.textContent).toContain("01/09/2026 19:00")
+    })
+
+    it("follows a confirmed language change without remounting the page", async () => {
+      const { element, fixture } = await setup()
+      expect(element.querySelector("nav")?.getAttribute("aria-label")).toBe(
+        "Administration sections"
+      )
+      locale.set("es")
+      fixture.detectChanges()
+      expect(element.querySelector("nav")?.getAttribute("aria-label")).toBe(
+        "Secciones de administración"
+      )
+      expect(element.textContent).toContain("Catálogo de Usuarios del Sistema")
+      locale.set("en")
+      fixture.detectChanges()
+      expect(element.textContent).toContain("System user catalog")
+    })
+
+    it("renders the page-owned read failures and retries in English", async () => {
+      const repository = TestBed.inject(USER_REPOSITORY)
+      vi.spyOn(repository, "getUsersPage").mockReturnValue(
+        of(Result.failure(new UserError("FORBIDDEN")))
+      )
+      vi.spyOn(repository, "getUserStatistics").mockReturnValue(
+        of(Result.failure(new UserError("FORBIDDEN")))
+      )
+      vi.spyOn(TestBed.inject(USER_SESSION_REPOSITORY), "getSessionCount").mockReturnValue(
+        of(Result.failure(new UserSessionError("FORBIDDEN")))
+      )
+      const { element } = await setup()
+      expect(element.textContent).toContain("You do not have permission to view users.")
+      expect(element.querySelector("[data-list-error]")?.textContent).toContain(
+        "We could not load the users for this filter"
+      )
+      expect(element.querySelector("[data-list-error]")?.textContent).toContain(
+        "Retry the query to continue."
+      )
+      const labels = Array.from(element.querySelectorAll("button")).map(node =>
+        node.textContent?.trim()
+      )
+      for (const label of ["Retry statistics", "Retry session total", "Retry listing"]) {
+        expect(labels).toContain(label)
+      }
+      expect(element.textContent).not.toContain("No tienes permiso")
+    })
+
+    it("emits the page-owned confirmed toasts in English", async () => {
+      const { page } = await setup()
+      const success = vi.spyOn(TestBed.inject(HotToastService), "success")
+      const open = vi
+        .spyOn(TestBed.inject(HlmDialogService), "open")
+        .mockReturnValue(undefined as never)
+      const user = page.visibleUsers()[0]
+      page.deleteUser(user)
+      const deleted = open.mock.calls.at(-1)![1]!.context as { onDeleted: () => void }
+      deleted.onDeleted()
+      expect(success).toHaveBeenLastCalledWith(`User ${user.name} deleted`)
+      page.changeUserStatus(user)
+      const changed = open.mock.calls.at(-1)![1]!.context as { onChanged: () => void }
+      changed.onChanged()
+      expect(success).toHaveBeenLastCalledWith(`User ${user.name} deactivated`)
+      page.changeUserStatus(page.visibleUsers().find(item => !item.isActive)!)
+      const activated = open.mock.calls.at(-1)![1]!.context as { onChanged: () => void }
+      activated.onChanged()
+      expect(success).toHaveBeenLastCalledWith(
+        `User ${page.visibleUsers().find(item => !item.isActive)!.name} activated`
+      )
+    })
   })
 })

@@ -1,5 +1,5 @@
 <div class="bg-background text-foreground">
-  <nav class="border-b bg-card px-4 sm:px-6 lg:px-6" aria-label="Secciones de administración">
+  <nav class="border-b bg-card px-4 sm:px-6 lg:px-6" [attr.aria-label]="t('shell.nav')">
     <div class="mx-auto flex w-full flex-wrap items-center gap-x-4">
       <button
         data-users-tab
@@ -9,7 +9,7 @@
         [attr.aria-current]="section() === 'users' ? 'page' : null"
         (click)="section.set('users')"
       >
-        Administración de Usuarios
+        {{ t("shell.users") }}
         <span hlmBadge variant="secondary">{{
           statistics.loaded() ? statistics.result()?.total : "—"
         }}</span>
@@ -22,9 +22,9 @@
         [attr.aria-current]="section() === 'sessions' ? 'page' : null"
         (click)="section.set('sessions')"
       >
-        Sesiones activas
+        {{ t("shell.sessions") }}
         <span hlmBadge variant="secondary" class="bg-(--users-green-soft) text-(--users-green)"
-          >{{ sessions.loaded() ? sessionCount() : "—" }} vigentes
+          >{{ sessionCountText() }}
         </span>
       </button>
       <button
@@ -35,7 +35,7 @@
         [attr.aria-current]="section() === 'rbac' ? 'page' : null"
         (click)="section.set('rbac')"
       >
-        Roles y Matriz RBAC
+        {{ t("shell.rbac") }}
       </button>
       <button
         data-audit-tab
@@ -45,18 +45,18 @@
         [attr.aria-current]="section() === 'audit' ? 'page' : null"
         (click)="section.set('audit')"
       >
-        Visor de Auditoría
+        {{ t("shell.audit") }}
       </button>
     </div>
   </nav>
   <main class="mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6 lg:px-6">
     <section
       class="catalog-metrics grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      aria-label="Resumen del catálogo"
+      [attr.aria-label]="t('metrics.label')"
     >
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Usuarios</p>
+          <p class="kpi-label">{{ t("metrics.users") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="navy"
             ><ng-icon name="lucideUsers" aria-hidden="true" size="24"
           /></span>
@@ -65,30 +65,34 @@
           </p>
           <p hlmCardDescription>
             @if (statistics.loaded()) {
-              {{ activeCount() }} activos · {{ statistics.result()?.inactive }} inactivos
+              {{ usersDetail() }}
             } @else {
-              {{ statistics.loading() ? "Cargando estadísticas…" : "Estadísticas sin verificar" }}
+              {{
+                statistics.loading()
+                  ? t("metrics.statisticsLoading")
+                  : t("metrics.statisticsUnverified")
+              }}
             }
           </p>
           @if (statistics.refreshing()) {
-            <p role="status" class="text-sm">Actualizando estadísticas…</p>
+            <p role="status" class="text-sm">{{ t("metrics.statisticsRefreshing") }}</p>
           }
           @if (statistics.error()) {
             @if (statistics.loaded()) {
               <p role="alert" class="text-sm text-destructive">
-                Las estadísticas pueden estar desactualizadas.
+                {{ t("metrics.statisticsStale") }}
               </p>
             }
-            <p role="alert" class="text-sm text-destructive">{{ statistics.error()?.message }}</p>
+            <p role="alert" class="text-sm text-destructive">{{ statisticsError() }}</p>
             <button hlmBtn type="button" variant="outline" size="sm" (click)="retryStatistics()">
-              Reintentar estadísticas
+              {{ t("metrics.statisticsRetry") }}
             </button>
           }
         </div>
       </article>
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Sesiones vigentes</p>
+          <p class="kpi-label">{{ t("metrics.sessions") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="amber"
             ><ng-icon name="lucideSmartphone" aria-hidden="true" size="24"
           /></span>
@@ -98,22 +102,22 @@
           <p hlmCardDescription>
             {{
               sessions.loaded()
-                ? "Total global del servidor"
+                ? t("metrics.sessionsTotal")
                 : sessions.loading()
-                  ? "Cargando sesiones…"
-                  : "Sesiones sin verificar"
+                  ? t("metrics.sessionsLoading")
+                  : t("metrics.sessionsUnverified")
             }}
           </p>
           @if (sessions.refreshing()) {
-            <p role="status" class="text-sm">Actualizando total de sesiones…</p>
+            <p role="status" class="text-sm">{{ t("metrics.sessionsRefreshing") }}</p>
           }
           @if (sessions.error()) {
             @if (sessions.loaded()) {
               <p role="alert" class="text-sm text-destructive">
-                El total puede estar desactualizado.
+                {{ t("metrics.sessionsStale") }}
               </p>
             }
-            <p role="alert" class="text-sm text-destructive">{{ sessions.error()?.message }}</p>
+            <p role="alert" class="text-sm text-destructive">{{ sessionsError() }}</p>
             <button
               hlmBtn
               type="button"
@@ -121,14 +125,14 @@
               size="sm"
               (click)="loadSessionCount(true)"
             >
-              Reintentar total de sesiones
+              {{ t("metrics.sessionsRetry") }}
             </button>
           }
         </div>
       </article>
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Roles definidos</p>
+          <p class="kpi-label">{{ t("metrics.roles") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="blue"
             ><ng-icon name="lucideShield" aria-hidden="true" size="24"
           /></span>
@@ -145,27 +149,25 @@
       </article>
       <article hlmCard>
         <div hlmCardHeader>
-          <p class="kpi-label">Registros de auditoría</p>
+          <p class="kpi-label">{{ t("metrics.audit") }}</p>
           <span hlmCardAction class="kpi-tile" data-kpi-tone="green"
             ><ng-icon name="lucideClipboardList" aria-hidden="true" size="24"
           /></span>
           <p class="kpi-value" data-audit-metric>{{ audit.globalTotal() ?? "—" }}</p>
-          <p hlmCardDescription>Total global del servidor, independiente de filtros</p>
+          <p hlmCardDescription>{{ t("metrics.auditTotal") }}</p>
           @if (audit.globalLoading()) {
-            <p role="status" class="text-sm">Cargando total de auditoría…</p>
+            <p role="status" class="text-sm">{{ t("metrics.auditLoading") }}</p>
           }
           @if (audit.globalRefreshing()) {
-            <p role="status" class="text-sm">Actualizando total de auditoría…</p>
+            <p role="status" class="text-sm">{{ t("metrics.auditRefreshing") }}</p>
           }
           @if (audit.globalError()) {
             @if (audit.globalTotal() !== null) {
-              <p role="alert" class="text-sm text-destructive">
-                El total puede estar desactualizado.
-              </p>
+              <p role="alert" class="text-sm text-destructive">{{ t("metrics.auditStale") }}</p>
             }
-            <p role="alert" class="text-sm text-destructive">{{ audit.globalError()?.message }}</p>
+            <p role="alert" class="text-sm text-destructive">{{ auditError() }}</p>
             <button hlmBtn type="button" variant="outline" size="sm" (click)="retryAuditTotal()">
-              Reintentar total de auditoría
+              {{ t("metrics.auditRetry") }}
             </button>
           }
         </div>
@@ -179,20 +181,20 @@
       <app-catalog-frame
         class="users-catalog"
         titleId="users-title"
-        title="Catálogo de Usuarios del Sistema"
-        description="Gestiona estados, roles y perfiles de usuario."
+        [title]="t('list.title')"
+        [description]="t('list.description')"
         [busy]="list.loading()"
       >
         <div catalogControls class="catalog-filter-row flex min-w-0 flex-wrap items-end gap-2">
           <div class="catalog-filter-search flex flex-col gap-1">
-            <label for="user-search" class="text-xs font-medium">Buscar nombre o correo</label>
+            <label for="user-search" class="text-xs font-medium">{{ t("list.searchLabel") }}</label>
             <hlm-input-group>
               <input
                 #searchInput
                 hlmInputGroupInput
                 id="user-search"
                 type="search"
-                placeholder="Buscar nombre o email…"
+                [placeholder]="t('list.searchPlaceholder')"
                 [value]="search()"
                 (input)="setSearch(searchInput.value)"
               />
@@ -202,30 +204,32 @@
             </hlm-input-group>
           </div>
           <div class="flex flex-col gap-1">
-            <label for="role-filter" class="text-xs font-medium">Rol</label>
+            <label for="role-filter" class="text-xs font-medium">{{ t("list.roleFilter") }}</label>
             <hlm-native-select
               selectId="role-filter"
               [value]="roleFilter()"
               (valueChange)="setRoleFilter($event)"
             >
-              <option value="">Todos los roles</option>
+              <option value="">{{ t("list.roleAll") }}</option>
               @for (role of roles.roles(); track role.id) {
                 <option [value]="role.id">
-                  {{ role.name }}{{ role.isActive ? "" : " (inactivo)" }}
+                  {{ role.name }}{{ role.isActive ? "" : t("list.roleInactiveSuffix") }}
                 </option>
               }
             </hlm-native-select>
           </div>
           <div class="flex flex-col gap-1">
-            <label for="status-filter" class="text-xs font-medium">Estado</label>
+            <label for="status-filter" class="text-xs font-medium">{{
+              t("list.statusFilter")
+            }}</label>
             <hlm-native-select
               selectId="status-filter"
               [value]="statusFilter()"
               (valueChange)="setStatusFilter($event)"
             >
-              <option value="all">Todos</option>
-              <option value="active">Activo</option>
-              <option value="inactive">Inactivo</option>
+              <option value="all">{{ t("list.statusAll") }}</option>
+              <option value="active">{{ t("list.statusActive") }}</option>
+              <option value="inactive">{{ t("list.statusInactive") }}</option>
             </hlm-native-select>
           </div>
           <button
@@ -237,18 +241,18 @@
             [disabled]="initializing() || loadError()"
             (click)="editUser()"
           >
-            <ng-icon name="lucidePlus" aria-hidden="true" />Nuevo usuario
+            <ng-icon name="lucidePlus" aria-hidden="true" />{{ t("list.create") }}
           </button>
         </div>
         @if (initializing()) {
-          <p class="p-4 text-sm" role="status">Cargando roles…</p>
+          <p class="p-4 text-sm" role="status">{{ t("list.rolesLoading") }}</p>
         }
         @if (loadError()) {
           <div class="p-5">
             <div hlmAlert variant="destructive" role="alert">
-              <p hlmAlertTitle>No pudimos cargar los roles</p>
+              <p hlmAlertTitle>{{ t("list.rolesErrorTitle") }}</p>
               <p hlmAlertDescription>
-                Los datos existentes se conservan. Reintenta para continuar.
+                {{ t("list.rolesErrorDescription") }}
               </p>
             </div>
             <button
@@ -259,25 +263,21 @@
               type="button"
               (click)="retry()"
             >
-              Reintentar
+              {{ t("list.retry") }}
             </button>
           </div>
         }
         @if (list.loading()) {
           <div class="flex min-h-64 items-center justify-center gap-3" role="status">
-            <hlm-spinner />Cargando usuarios…
+            <hlm-spinner />{{ t("list.loading") }}
           </div>
         }
         @if (list.error()) {
           <div class="p-5">
             <div hlmAlert variant="destructive" role="alert" data-list-error>
-              <p hlmAlertTitle>No pudimos cargar los usuarios del filtro</p>
+              <p hlmAlertTitle>{{ t("list.errorTitle") }}</p>
               <p hlmAlertDescription>
-                {{
-                  list.loaded()
-                    ? "Se conservan los resultados anteriores de este filtro; pueden estar desactualizados."
-                    : "Reintenta la consulta para continuar."
-                }}
+                {{ list.loaded() ? t("list.errorStale") : t("list.errorRetry") }}
               </p>
             </div>
             <button
@@ -288,13 +288,13 @@
               type="button"
               (click)="retryList()"
             >
-              Reintentar listado
+              {{ t("list.errorRetryAction") }}
             </button>
           </div>
         }
         @if (list.refreshing()) {
           <p class="px-4 py-2 text-xs text-muted-foreground" role="status">
-            Actualizando resultados…
+            {{ t("list.refreshing") }}
           </p>
         }
         @if (list.loaded() && visibleUsers().length === 0) {
@@ -306,15 +306,15 @@
               <h2 hlmEmptyTitle>
                 {{
                   search() || roleFilter() || statusFilter() !== "all"
-                    ? "Sin resultados"
-                    : "Aún no hay usuarios"
+                    ? t("list.emptyFilteredTitle")
+                    : t("list.emptyTitle")
                 }}
               </h2>
               <p hlmEmptyDescription>
                 {{
                   search() || roleFilter() || statusFilter() !== "all"
-                    ? "Prueba otra búsqueda o restablece los filtros."
-                    : "Selecciona un rol activo del catálogo y registra un usuario."
+                    ? t("list.emptyFilteredDescription")
+                    : t("list.emptyDescription")
                 }}
               </p>
             </div>
@@ -326,27 +326,29 @@
                 type="button"
                 (click)="clearFilters()"
               >
-                Restablecer filtros
+                {{ t("list.resetFilters") }}
               </button>
-              <button hlmBtn type="button" (click)="editUser()">Nuevo usuario</button>
+              <button hlmBtn type="button" (click)="editUser()">{{ t("list.create") }}</button>
             </div>
           </div>
         } @else if (list.loaded()) {
           <div hlmTableContainer catalogDesktop>
             <table hlmTable>
               <caption class="sr-only">
-                Catálogo de usuarios: perfiles, roles, vínculos, estado y último acceso en UTC.
+                {{
+                  t("list.caption")
+                }}
               </caption>
               <thead hlmTHead class="bg-background">
                 <tr hlmTr>
-                  <th hlmTh scope="col">ID / Usuario</th>
-                  <th hlmTh scope="col">Correo electrónico</th>
-                  <th hlmTh scope="col">Rol asignado</th>
-                  <th hlmTh scope="col">Idioma</th>
+                  <th hlmTh scope="col">{{ t("list.columnUser") }}</th>
+                  <th hlmTh scope="col">{{ t("list.columnEmail") }}</th>
+                  <th hlmTh scope="col">{{ t("list.columnRole") }}</th>
+                  <th hlmTh scope="col">{{ t("list.columnLanguage") }}</th>
                   <!-- <th hlmTh scope="col">Vínculo entidad</th> -->
-                  <th hlmTh scope="col">Último acceso · UTC</th>
-                  <th hlmTh scope="col">Estado</th>
-                  <th hlmTh scope="col">Acciones</th>
+                  <th hlmTh scope="col">{{ t("list.columnLastAccess") }}</th>
+                  <th hlmTh scope="col">{{ t("list.columnStatus") }}</th>
+                  <th hlmTh scope="col">{{ t("list.columnActions") }}</th>
                 </tr>
               </thead>
               <tbody hlmTBody>
@@ -378,7 +380,7 @@
                         >{{ roleName(user) }}</span
                       >
                     </td>
-                    <td hlmTd>{{ user.lang === "es" ? "ES · Español" : "EN · English" }}</td>
+                    <td hlmTd>{{ languageLabel(user) }}</td>
                     <!-- <td hlmTd>
                     <p class="text-xs">{{ decoration(user).entity }}</p>
                   </td> -->
@@ -387,7 +389,7 @@
                         {{
                           user.lastAccess
                             ? (user.lastAccess | date: "dd/MM/yyyy HH:mm" : "UTC")
-                            : "Nunca accedió"
+                            : t("list.never")
                         }}
                       </p>
                     </td>
@@ -397,7 +399,9 @@
                         variant="outline"
                         class="status-chip"
                         [attr.data-status]="user.isActive ? 'active' : 'inactive'"
-                        >{{ user.isActive ? "Activo" : "Inactivo" }}</span
+                        >{{
+                          user.isActive ? t("list.statusActive") : t("list.statusInactive")
+                        }}</span
                       >
                     </td>
                     <td hlmTd>
@@ -411,7 +415,11 @@
               </tbody>
             </table>
           </div>
-          <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Usuarios">
+          <ul
+            catalogMobile
+            class="flex flex-col gap-4 p-4"
+            [attr.aria-label]="t('list.mobileLabel')"
+          >
             @for (user of visibleUsers(); track user.id) {
               <li class="rounded-xl border p-4" [class.text-muted-foreground]="!user.isActive">
                 <div class="flex items-center gap-3">
@@ -432,13 +440,13 @@
                     variant="outline"
                     class="status-chip"
                     [attr.data-status]="user.isActive ? 'active' : 'inactive'"
-                    >{{ user.isActive ? "Activo" : "Inactivo" }}</span
+                    >{{ user.isActive ? t("list.statusActive") : t("list.statusInactive") }}</span
                   >
                 </div>
                 <dl class="my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                  <dt class="text-muted-foreground">Correo</dt>
+                  <dt class="text-muted-foreground">{{ t("list.mobileEmail") }}</dt>
                   <dd class="break-all">{{ user.email }}</dd>
-                  <dt class="text-muted-foreground">Rol</dt>
+                  <dt class="text-muted-foreground">{{ t("list.mobileRole") }}</dt>
                   <dd>
                     <span
                       hlmBadge
@@ -448,16 +456,16 @@
                       >{{ roleName(user) }}</span
                     >
                   </dd>
-                  <dt class="text-muted-foreground">Idioma</dt>
-                  <dd>{{ user.lang === "es" ? "Español" : "English" }}</dd>
+                  <dt class="text-muted-foreground">{{ t("list.mobileLanguage") }}</dt>
+                  <dd>{{ languageShortLabel(user) }}</dd>
                   <!-- <dt class="text-muted-foreground">Vínculo</dt>
                 <dd>{{ decoration(user).entity }}</dd> -->
-                  <dt class="text-muted-foreground">Acceso UTC</dt>
+                  <dt class="text-muted-foreground">{{ t("list.mobileLastAccess") }}</dt>
                   <dd>
                     {{
                       user.lastAccess
                         ? (user.lastAccess | date: "dd/MM/yyyy HH:mm" : "UTC")
-                        : "Nunca accedió"
+                        : t("list.never")
                     }}
                   </dd>
                 </dl>
@@ -472,14 +480,13 @@
         <ng-container catalogFooter>
           <p class="text-xs text-muted-foreground" role="status">
             @if (list.loaded()) {
-              Mostrando {{ rangeStart() }} a {{ rangeEnd() }} de {{ list.result()?.total }} usuarios
-              del filtro
+              {{ rangeText() }}
             } @else {
-              Resultados sin verificar
+              {{ t("list.rangeUnverified") }}
             }
           </p>
           <app-table-pagination
-            label="Paginación de usuarios"
+            [label]="t('list.pagination')"
             [currentPage]="currentPage()"
             [pageCount]="pageCount()"
             [disabled]="list.loading() || !list.loaded()"
@@ -503,7 +510,7 @@
       [style.display]="section() !== 'audit' ? 'none' : null"
       [attr.inert]="section() !== 'audit' ? '' : null"
     >
-      @defer (when section() === "audit") {
+      @defer (when section() === 'audit') {
         <app-audit-viewer [active]="section() === 'audit'" />
       }
     </div>
@@ -517,7 +524,7 @@
       size="icon-sm"
       type="button"
       (click)="editUser(user)"
-      [attr.aria-label]="'Editar usuario ' + user.name"
+      [attr.aria-label]="t('actions.edit', { name: user.name })"
     >
       <ng-icon name="lucidePencil" aria-hidden="true" />
     </button>
@@ -527,8 +534,12 @@
       size="icon-sm"
       type="button"
       (click)="changeUserStatus(user)"
-      [attr.aria-label]="(user.isActive ? 'Desactivar usuario ' : 'Activar usuario ') + user.name"
-      [attr.title]="user.isActive ? 'Desactivar usuario' : 'Activar usuario'"
+      [attr.aria-label]="
+        user.isActive
+          ? t('actions.deactivate', { name: user.name })
+          : t('actions.activate', { name: user.name })
+      "
+      [attr.title]="user.isActive ? t('actions.deactivateTitle') : t('actions.activateTitle')"
     >
       <ng-icon name="lucidePower" aria-hidden="true" />
     </button>
@@ -538,7 +549,7 @@
       size="icon-sm"
       type="button"
       (click)="deleteUser(user)"
-      [attr.aria-label]="'Eliminar usuario ' + user.name"
+      [attr.aria-label]="t('actions.delete', { name: user.name })"
     >
       <ng-icon name="lucideTrash2" aria-hidden="true" />
     </button>
