@@ -10,6 +10,8 @@ import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTableImports } from "@spartan-ng/helm/table"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CustomersStore } from "@/app/features/customers/presentation/state/customers.store"
 import { FieldStaffStore } from "@/app/features/field-operations/presentation/state/field-staff.store"
 import {
@@ -25,6 +27,13 @@ import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-fram
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import { PaginationParams } from "@/app/shared/pagination/pagination.params"
 import { OperationsError } from "../../../domain/errors/operations.error"
+import {
+  OperationsOrderStatusKey,
+  OperationsOrdersMessageKey,
+  operationsOrderListErrorKey,
+  operationsOrderStatusKey,
+  operationsOrdersMessage
+} from "../../i18n/operations-orders.messages"
 import { ServiceOrderQuery } from "../../../domain/params/operations.params"
 import {
   serviceOrderPageContext,
@@ -50,8 +59,6 @@ const noFilters: FilterValues = { status: "", customerId: "", staffId: "", from:
  */
 const customerPage = { offset: 0, limit: 20 } as const
 const staffPage = { offset: 0, limit: 20, isActive: true } as const
-const anyCustomer: CatalogComboboxOption = { value: "", label: "Todos los clientes" }
-const anyStaff: CatalogComboboxOption = { value: "", label: "Todo el personal" }
 const searchDebounceMs = 250
 
 interface PickerRequest {
@@ -62,16 +69,17 @@ interface PickerRequest {
 
 /**
  * Backend order states: the wire carries the enum code and the operator sees the
- * catalog name (`CodigoEstadoOrden`), never a client-side translation table.
+ * catalog name (`CodigoEstadoOrden`), never a client-side translation table. The
+ * filter choices are app copy; each row keeps printing the supplied `estadoNombre`.
  */
-const orderStatusOptions = [
-  { value: "PENDIENTE", label: "Pendiente" },
-  { value: "PROGRAMADA", label: "Programada" },
-  { value: "EN_PROCESO", label: "En proceso" },
-  { value: "COMPLETADA", label: "Completada" },
-  { value: "PAGADO", label: "Pagado" },
-  { value: "CANCELADA", label: "Cancelada" }
-] as const
+const orderStatusCodes = [
+  "PENDIENTE",
+  "PROGRAMADA",
+  "EN_PROCESO",
+  "COMPLETADA",
+  "PAGADO",
+  "CANCELADA"
+] as const satisfies readonly OperationsOrderStatusKey[]
 
 @Component({
   selector: "app-service-orders-page",
@@ -98,6 +106,8 @@ export class ServiceOrdersPage implements OnInit {
   private readonly route = inject(ActivatedRoute)
   private readonly router = inject(Router)
   private readonly destroyRef = inject(DestroyRef)
+  /** Runtime translations of this page; `/admin` owns the scope this page reads. */
+  private readonly i18n = inject(LocaleScope)
   private readonly requested = signal<Query>(
     serviceOrderPageContext(this.route.snapshot.queryParamMap)
   )
@@ -166,11 +176,9 @@ export class ServiceOrdersPage implements OnInit {
   readonly customerEntry = computed(() => this.customers.selectQuery(this.customerQuery()))
   readonly staffEntry = computed(() => this.staff.selectStaff(this.staffQuery()))
   readonly customerError = computed(() =>
-    this.customerEntry().error ? "No se pudieron cargar los clientes." : ""
+    this.customerEntry().error ? this.t("list.customerError") : ""
   )
-  readonly staffError = computed(() =>
-    this.staffEntry().error ? "No se pudo cargar el personal." : ""
-  )
+  readonly staffError = computed(() => (this.staffEntry().error ? this.t("list.staffError") : ""))
   private readonly loadedCustomers = computed<readonly CatalogComboboxOption[]>(() =>
     (this.customerEntry().result?.items ?? [])
       .filter(item => item.isActive)
@@ -185,24 +193,25 @@ export class ServiceOrdersPage implements OnInit {
   private options(
     loaded: readonly CatalogComboboxOption[],
     selected: { id: number; label: string } | null,
-    clear: CatalogComboboxOption
+    clearLabel: string
   ): readonly CatalogComboboxOption[] {
     const retained =
       selected && !loaded.some(option => option.value === String(selected.id))
         ? [
             {
               value: String(selected.id),
-              label: `${selected.label} · no disponible en esta página`
+              label: this.t("list.optionUnavailable", { label: selected.label })
             }
           ]
         : []
+    const clear: CatalogComboboxOption = { value: "", label: clearLabel }
     return [...(selected ? [clear] : []), ...retained, ...loaded]
   }
   readonly customerOptions = computed(() =>
-    this.options(this.loadedCustomers(), this.selectedCustomer(), anyCustomer)
+    this.options(this.loadedCustomers(), this.selectedCustomer(), this.t("list.customerAll"))
   )
   readonly staffOptions = computed(() =>
-    this.options(this.loadedStaff(), this.selectedStaff(), anyStaff)
+    this.options(this.loadedStaff(), this.selectedStaff(), this.t("list.staffAll"))
   )
   readonly customerLabel = computed(() =>
     this.selectedLabel(this.selectedCustomer(), this.customerOptions())
@@ -213,35 +222,31 @@ export class ServiceOrdersPage implements OnInit {
   readonly filterSelects = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "orders-filter-status",
-      label: "Estado",
-      allLabel: "Todos los estados",
+      label: this.t("list.statusLabel"),
+      allLabel: this.t("list.statusAll"),
       value: this.filters().status,
-      options: orderStatusOptions
+      options: orderStatusCodes.map(code => ({
+        value: code,
+        label: this.t(operationsOrderStatusKey(code))
+      }))
     }
   ])
   readonly filterDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "orders-filter-from", label: "Desde", value: this.filters().from },
-    { id: "orders-filter-until", label: "Hasta", value: this.filters().until }
+    { id: "orders-filter-from", label: this.t("list.from"), value: this.filters().from },
+    { id: "orders-filter-until", label: this.t("list.until"), value: this.filters().until }
   ])
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar órdenes."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-        return "El servicio de órdenes no está disponible en este entorno."
-      case "UNAVAILABLE":
-        return "No se pudo iniciar la consulta de órdenes. Inténtalo de nuevo."
-      default:
-        return "No se pudieron cargar las órdenes. Inténtalo de nuevo."
-    }
-  })
+  readonly errorMessage = computed(() =>
+    this.t(operationsOrderListErrorKey(this.error()?.code ?? "UNKNOWN"))
+  )
+  /** Copy of this page in the locale `/admin` applies, with its placeholders resolved. */
+  t(key: OperationsOrdersMessageKey, params?: MessageParams): string {
+    return operationsOrdersMessage(this.i18n.language(), key, params)
+  }
 
   setSelect(id: string, value: string): void {
     if (this.destroyRef.destroyed || this.departing || !this.scope.check()) return
     if (id !== "orders-filter-status") return
-    const known = orderStatusOptions.some(option => option.value === value)
+    const known = orderStatusCodes.some(code => code === value)
     this.changeFilters({ status: known ? value : "" })
   }
 

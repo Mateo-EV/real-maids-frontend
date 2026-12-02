@@ -1,8 +1,8 @@
 <main class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6">
   <app-catalog-frame
     titleId="service-orders-title"
-    title="Órdenes de servicio"
-    description="Consulta de órdenes de servicio registradas"
+    [title]="t('list.title')"
+    [description]="t('list.description')"
     [busy]="list().loading || list().refreshing"
   >
     <app-catalog-filters
@@ -13,13 +13,15 @@
       (dateChange)="setDate($event.id, $event.value)"
     >
       <div class="flex flex-col gap-1">
-        <label for="orders-filter-customer" class="text-xs font-medium">Cliente</label>
+        <label for="orders-filter-customer" class="text-xs font-medium">{{
+          t("list.customerLabel")
+        }}</label>
         <app-catalog-combobox
           [id]="'orders-filter-customer'"
-          label="Cliente"
-          placeholder="Todos los clientes"
-          emptyLabel="Sin clientes para esta búsqueda."
-          searchPlaceholder="Buscar cliente…"
+          [label]="t('list.customerLabel')"
+          [placeholder]="t('list.customerAll')"
+          [emptyLabel]="t('list.customerEmpty')"
+          [searchPlaceholder]="t('list.customerSearch')"
           [selectedLabel]="customerLabel()"
           [options]="customerOptions()"
           [loading]="customerEntry().loading || customerEntry().refreshing"
@@ -30,13 +32,15 @@
         />
       </div>
       <div class="flex flex-col gap-1">
-        <label for="orders-filter-staff" class="text-xs font-medium">Personal</label>
+        <label for="orders-filter-staff" class="text-xs font-medium">{{
+          t("list.staffLabel")
+        }}</label>
         <app-catalog-combobox
           [id]="'orders-filter-staff'"
-          label="Personal"
-          placeholder="Todo el personal"
-          emptyLabel="Sin personal para esta búsqueda."
-          searchPlaceholder="Buscar personal…"
+          [label]="t('list.staffLabel')"
+          [placeholder]="t('list.staffAll')"
+          [emptyLabel]="t('list.staffEmpty')"
+          [searchPlaceholder]="t('list.staffSearch')"
           [selectedLabel]="staffLabel()"
           [options]="staffOptions()"
           [loading]="staffEntry().loading || staffEntry().refreshing"
@@ -49,11 +53,13 @@
     </app-catalog-filters>
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner aria-label="Cargando órdenes" />Cargando órdenes…
+        <hlm-spinner [aria-label]="t('list.loadingLabel')" />{{ t("list.loading") }}
       </div>
     }
     @if (list().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando órdenes…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("list.refreshing") }}
+      </p>
     }
     @if (error()) {
       <div class="p-5">
@@ -61,7 +67,7 @@
           <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
           <div hlmAlertDescription>
             @if (result()) {
-              <p>Los datos pueden estar desactualizados.</p>
+              <p>{{ t("list.stale") }}</p>
             }
           </div>
         </div>
@@ -73,7 +79,7 @@
           (click)="retry()"
           [disabled]="list().loading || list().refreshing"
         >
-          Reintentar
+          {{ t("common.retry") }}
         </button>
       </div>
     }
@@ -82,17 +88,19 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Órdenes de servicio registradas
+              {{
+                t("list.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Orden / cliente</th>
-                <th hlmTh scope="col">Propiedad</th>
-                <th hlmTh scope="col">Servicio</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Programación</th>
-                <th hlmTh scope="col" class="text-right">Monto estimado</th>
-                <th hlmTh scope="col">Acciones</th>
+                <th hlmTh scope="col">{{ t("list.columnOrder") }}</th>
+                <th hlmTh scope="col">{{ t("list.columnProperty") }}</th>
+                <th hlmTh scope="col">{{ t("list.columnService") }}</th>
+                <th hlmTh scope="col">{{ t("list.columnStatus") }}</th>
+                <th hlmTh scope="col">{{ t("list.columnSchedule") }}</th>
+                <th hlmTh scope="col" class="text-right">{{ t("list.columnAmount") }}</th>
+                <th hlmTh scope="col">{{ t("list.columnActions") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -122,14 +130,15 @@
                     @if (order.schedule; as schedule) {
                       <p>{{ schedule.date }}</p>
                       <p class="mt-1 text-xs text-muted-foreground">
-                        {{ schedule.startTime }} – {{ schedule.endTime ?? "No registrado" }}
+                        {{ schedule.startTime }} –
+                        {{ schedule.endTime ?? t("common.notRegistered") }}
                       </p>
                     } @else {
-                      Sin programación
+                      {{ t("list.noSchedule") }}
                     }
                   </td>
                   <td hlmTd class="text-right tabular-nums">
-                    {{ order.estimatedAmount ?? "No registrado" }}
+                    {{ order.estimatedAmount ?? t("common.notRegistered") }}
                   </td>
                   <td hlmTd>
                     <a
@@ -139,9 +148,12 @@
                       [routerLink]="['/admin/operations/orders', order.id]"
                       [queryParams]="paging()"
                       [attr.aria-label]="
-                        'Ver detalle de la orden ' + order.code + ' de ' + order.customerName
+                        t('list.viewDetailLabel', {
+                          code: order.code,
+                          customer: order.customerName
+                        })
                       "
-                      >Ver detalle</a
+                      >{{ t("list.viewDetail") }}</a
                     >
                   </td>
                 </tr>
@@ -149,11 +161,7 @@
             </tbody>
           </table>
         </div>
-        <ul
-          catalogMobile
-          class="flex flex-col gap-4 p-4"
-          aria-label="Órdenes de servicio registradas"
-        >
+        <ul catalogMobile class="flex flex-col gap-4 p-4" [attr.aria-label]="t('list.caption')">
           @for (order of rows(); track order.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <div class="flex flex-wrap items-center gap-3">
@@ -168,25 +176,27 @@
               </div>
               <p class="mt-1 text-xs text-muted-foreground break-words">{{ order.customerName }}</p>
               <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Propiedad</dt>
+                <dt class="text-muted-foreground">{{ t("list.columnProperty") }}</dt>
                 <dd class="break-words">{{ order.propertyName }}</dd>
-                <dt class="text-muted-foreground">Servicio</dt>
+                <dt class="text-muted-foreground">{{ t("list.columnService") }}</dt>
                 <dd class="break-words">{{ order.serviceTypeName }}</dd>
-                <dt class="text-muted-foreground">Duración estimada</dt>
+                <dt class="text-muted-foreground">{{ t("list.duration") }}</dt>
                 <dd>{{ order.estimatedDurationMinutes }} min</dd>
-                <dt class="text-muted-foreground">Programación</dt>
+                <dt class="text-muted-foreground">{{ t("list.columnSchedule") }}</dt>
                 <dd class="break-words">
                   @if (order.schedule; as schedule) {
                     <p>{{ schedule.date }}</p>
                     <p class="mt-1 text-xs text-muted-foreground">
-                      {{ schedule.startTime }} – {{ schedule.endTime ?? "No registrado" }}
+                      {{ schedule.startTime }} – {{ schedule.endTime ?? t("common.notRegistered") }}
                     </p>
                   } @else {
-                    Sin programación
+                    {{ t("list.noSchedule") }}
                   }
                 </dd>
-                <dt class="text-muted-foreground">Monto estimado</dt>
-                <dd class="tabular-nums">{{ order.estimatedAmount ?? "No registrado" }}</dd>
+                <dt class="text-muted-foreground">{{ t("list.columnAmount") }}</dt>
+                <dd class="tabular-nums">
+                  {{ order.estimatedAmount ?? t("common.notRegistered") }}
+                </dd>
               </dl>
               <div class="mt-4 flex flex-wrap items-center gap-1">
                 <a
@@ -196,9 +206,12 @@
                   [routerLink]="['/admin/operations/orders', order.id]"
                   [queryParams]="paging()"
                   [attr.aria-label]="
-                    'Ver detalle de la orden ' + order.code + ' de ' + order.customerName
+                    t('list.viewDetailLabel', {
+                      code: order.code,
+                      customer: order.customerName
+                    })
                   "
-                  >Ver detalle</a
+                  >{{ t("list.viewDetail") }}</a
                 >
               </div>
             </li>
@@ -208,14 +221,10 @@
         <div hlmEmpty class="min-h-64">
           <div hlmEmptyHeader>
             <h2 hlmEmptyTitle>
-              {{ page.total === 0 ? "No hay órdenes" : "Esta página ya no tiene registros" }}
+              {{ t(page.total === 0 ? "list.emptyTitle" : "list.outOfRangeTitle") }}
             </h2>
             <p hlmEmptyDescription>
-              {{
-                page.total === 0
-                  ? "El servidor no devolvió órdenes para esta consulta."
-                  : "El catálogo cambió. Selecciona otra página o reintenta."
-              }}
+              {{ t(page.total === 0 ? "list.emptyDescription" : "list.outOfRangeDescription") }}
             </p>
           </div>
           @if (page.total > 0 && !error()) {
@@ -226,7 +235,7 @@
               (click)="retry()"
               [disabled]="list().refreshing"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           }
         </div>
@@ -235,13 +244,13 @@
     <ng-container catalogFooter>
       <p role="status" class="text-xs text-muted-foreground">
         @if (result(); as page) {
-          {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} registros
+          {{ t("list.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
         } @else {
-          Resultados sin verificar
+          {{ t("list.unverified") }}
         }
       </p>
       <app-table-pagination
-        label="Paginación de órdenes"
+        [label]="t('list.pagination')"
         [currentPage]="currentPage()"
         [pageCount]="pageCount()"
         [disabled]="list().loading || !result()"
