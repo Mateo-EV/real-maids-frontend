@@ -13,6 +13,7 @@ import { HlmSidebarImports, HlmSidebarService } from "@spartan-ng/helm/sidebar"
 import { AppLocale } from "@/app/core/i18n/locale"
 import { LocaleScope, provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { MessageKey } from "@/app/core/i18n/messages"
+import { attachPrivateRouteTitle } from "@/app/core/i18n/private-route-title"
 import { isLanguagePreference } from "@/app/features/auth/domain/params/update-language.params"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { environment } from "@/environments/environment"
@@ -91,6 +92,14 @@ export class AdminShell {
    * confirmed. This control is the authority for what that value may claim.
    */
   private readonly languageSelect = viewChild("languageSelect", { read: BrnSelect })
+
+  constructor() {
+    // T9/S1–S2: the document title of this experience follows the same confirmed language as its
+    // chrome. The helper reads the framework-composed title, so the route table, its guards, its
+    // URLs and the deepest active child stay exactly as declared, and only this shell's scope is
+    // localized: `/login`, `/staff` and the public site keep their authored titles.
+    attachPrivateRouteTitle("/admin")
+  }
 
   /**
    * T3/S1,S3: choosing a different documented language writes the session preference. Nothing

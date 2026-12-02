@@ -13,6 +13,7 @@ import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
 import { LocaleScope, provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { MessageKey } from "@/app/core/i18n/messages"
+import { attachPrivateRouteTitle } from "@/app/core/i18n/private-route-title"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 
 /** One portal destination. The label is a catalog key, so the navigation follows the session. */
@@ -78,6 +79,13 @@ export class PortalShell {
     // WP10 T7: the own profile is a real destination, so the entry appears with its consumer.
     { key: "portal.navProfile", path: "/portal/profile", icon: "lucideUserRound" }
   ]
+
+  constructor() {
+    // T9/S1–S2: same scope, same runtime. The portal's document title follows the confirmed
+    // session language through the framework-composed title of its own routes; it never claims the
+    // title of another experience and nothing is installed at the application root.
+    attachPrivateRouteTitle("/portal")
+  }
 
   sessionInitials(): string {
     return (this.session()?.name ?? this.session()?.email?.[0] ?? "")
