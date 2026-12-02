@@ -6,7 +6,9 @@ import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, EMPTY, Subscription } from "rxjs"
 import { HotToastService } from "@ngxpert/hot-toast"
+import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { CustomersStore } from "@/app/features/customers/presentation/state/customers.store"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
@@ -78,7 +80,17 @@ const customersStub = {
     return EMPTY
   }
 }
-async function setup(options: { url?: string; server?: boolean; guest?: boolean } = {}) {
+async function setup(
+  options: {
+    url?: string
+    server?: boolean
+    guest?: boolean
+    /** Page-owned locale for the T7 cases: the `/admin` shell installs the real scope. */
+    locale?: () => "es" | "en"
+    /** Captures the authored creation toast without mounting the later-slice editor. */
+    dialogs?: boolean
+  } = {}
+) {
   customerItems.set([
     { id: 88, name: "Cliente cargado", isActive: true },
     { id: 91, name: "Cliente inactivo", isActive: false },
@@ -86,14 +98,30 @@ async function setup(options: { url?: string; server?: boolean; guest?: boolean 
   ])
   customerEntries.splice(0)
   const session = new BehaviorSubject<AuthSession | null>(options.guest ? null : caller())
+  const toast = { success: vi.fn() }
+  const opened: { context: { onSaved: () => void } }[] = []
+  const scope = options.locale ? [...provideLocaleScope(() => () => options.locale!())] : []
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
       provideHttpClientTesting(),
       provideOperationsRequestReads(),
-      { provide: HotToastService, useValue: { success: vi.fn() } },
+      { provide: HotToastService, useValue: toast },
+      ...(options.dialogs
+        ? [
+            {
+              provide: HlmDialogService,
+              useValue: {
+                open: vi.fn((_component: unknown, config: { context: { onSaved: () => void } }) => {
+                  opened.push(config)
+                  return { open: true, close: vi.fn() }
+                })
+              }
+            }
+          ]
+        : []),
       provideRouter([
-        { path: "admin/operations/requests", component: ServiceRequestsPage },
+        { path: "admin/operations/requests", component: ServiceRequestsPage, providers: scope },
         { path: "admin/operations/requests/:id", component: NavigationTarget },
         { path: "admin/operations/orders", component: NavigationTarget },
         { path: "admin/operations/agenda", component: AgendaPage },
@@ -174,7 +202,9 @@ async function setup(options: { url?: string; server?: boolean; guest?: boolean 
     openPicker,
     closePicker,
     chooseOption,
-    trigger
+    trigger,
+    toast,
+    opened
   }
 }
 
@@ -697,5 +727,171 @@ describe("ServiceRequestsPage inbox", () => {
     ])
     // S2: the reload replaces the old view-level retry and never touches the list query.
     s.http.expectNone(() => true)
+  })
+})
+
+// T7b/S1: the inbox resolves its own copy from the session locale; supplied records stay literal.
+describe("ServiceRequestsPage localized inbox copy", () => {
+  it("renders the frame, filter row, records and footer in the session locale", async () => {
+    const s = await setup({ locale: () => "en" })
+    expect(s.element.textContent).toContain("Loading requests…")
+    expect(s.element.textContent).toContain("Unverified results")
+    s.request().flush(page(0, 20, 45))
+    await s.settle()
+    const frame = s.element.querySelector("app-catalog-frame")!
+    expect(frame.querySelector("header h1")?.textContent).toContain("Internal requests")
+    expect(frame.querySelector("header p")?.textContent).toContain("Registered service requests")
+    const filters = s.element.querySelector("app-catalog-filters")!
+    expect(filters.querySelector("label[for=requests-filter-customer]")?.textContent).toContain(
+      "Customer"
+    )
+    expect(filters.querySelector("button.catalog-action-with-plus")?.textContent).toContain(
+      "Create request"
+    )
+    expect(
+      [...filters.querySelectorAll<HTMLSelectElement>("#requests-filter-status option")].map(
+        option => [option.value, option.textContent?.trim()]
+      )
+    ).toEqual([
+      ["", "All statuses"],
+      ["registrada", "Registered"],
+      ["atendida", "Attended"],
+      ["cancelada", "Cancelled"]
+    ])
+    expect(filters.querySelector("label[for=requests-filter-from]")?.textContent).toContain("From")
+    expect(filters.querySelector("label[for=requests-filter-until]")?.textContent).toContain("To")
+    expect(s.trigger("requests-filter-customer").getAttribute("aria-label")).toBe("Customer")
+    expect(s.trigger("requests-filter-customer").textContent?.trim()).toBe("All customers")
+    for (const selector of ["[catalogDesktop]", "[catalogMobile]"]) {
+      const records = s.element.querySelector(selector)!
+      // Supplied customer/property/type/status/date values stay literal in every locale.
+      expect(records.textContent).toContain("Cliente suministrado")
+      expect(records.textContent).toContain("Oficina norte")
+      expect(records.textContent).toContain("Limpieza profunda")
+      expect(records.textContent).toContain("registrada")
+      expect(records.textContent).toContain("2026-03-10")
+      expect(records.textContent).toContain("Request #17")
+      const link = records.querySelector("a")!
+      expect(link.textContent?.trim()).toBe("View detail")
+      expect(link.getAttribute("aria-label")).toBe(
+        "View detail of request 17 from Cliente suministrado"
+      )
+    }
+    expect(s.element.querySelector("[catalogDesktop] caption")?.textContent?.trim()).toBe(
+      "Registered internal requests"
+    )
+    expect(s.element.querySelector("ul[catalogMobile]")?.getAttribute("aria-label")).toBe(
+      "Registered internal requests"
+    )
+    expect(
+      [...s.element.querySelectorAll("[catalogDesktop] th")].map(th => th.textContent?.trim())
+    ).toEqual(["Request / customer", "Property", "Service", "Status", "Requested date", "Actions"])
+    expect(s.element.textContent).toContain("1–20 of 45 records")
+    expect(s.element.querySelector("app-table-pagination nav")?.getAttribute("aria-label")).toBe(
+      "Request list pagination"
+    )
+  })
+
+  it("localizes the verified empty state", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.request().flush(page(0, 20, 0))
+    await s.settle()
+    expect(s.element.textContent).toContain("No requests")
+    expect(s.element.textContent).toContain("The server returned no requests for this query.")
+    expect(s.element.textContent).toContain("0–0 of 0 records")
+    expect(s.element.textContent).not.toContain("No hay solicitudes")
+  })
+
+  it("localizes the out-of-range page state and its retry action", async () => {
+    const s = await setup({ locale: () => "en", url: `${inbox}?page=3&size=20` })
+    s.request(3).flush(page(3, 20, 45))
+    await s.settle()
+    s.request(2).flush(page(2, 20, 1))
+    await s.settle()
+    expect(s.element.textContent).toContain("This page has no records left")
+    expect(s.element.textContent).toContain("The catalog changed. Choose another page or retry.")
+    expect(s.element.textContent).toContain("Retry")
+    expect(s.element.textContent).not.toContain("Esta página ya no tiene registros")
+  })
+
+  it("localizes read failures without printing the server message", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.request().flush({ mensaje: "RAW INTERNAL DETAIL" }, { status: 403, statusText: "Forbidden" })
+    await s.settle()
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toContain(
+      "You do not have permission to view requests."
+    )
+    expect(s.element.textContent).toContain("Retry")
+    expect(s.element.textContent).toContain("Unverified results")
+    expect(s.element.textContent).not.toContain("RAW INTERNAL DETAIL")
+    expect(s.element.textContent).not.toContain("No tienes permiso")
+  })
+
+  it("localizes the nullable desired date", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.request().flush({
+      ...page(0, 20, 1),
+      contenido: [{ ...dto(), fechaDeseada: null }]
+    })
+    await s.settle()
+    for (const selector of ["[catalogDesktop]", "[catalogMobile]"]) {
+      expect(s.element.querySelector(selector)!.textContent).toContain("Not registered")
+    }
+  })
+
+  it("localizes the retained customer identity", async () => {
+    const s = await setup({ locale: () => "en" })
+    s.request().flush(page(0, 20, 45))
+    await s.settle()
+    await s.chooseOption("requests-filter-customer", "88")
+    s.http
+      .expectOne(r => r.url === api && r.params.get("idCliente") === "88")
+      .flush(page(0, 20, 45))
+    await s.settle()
+    customerItems.set([{ id: 92, name: "Otro cliente", isActive: true }])
+    s.harness.detectChanges()
+    await s.settle()
+    const retained = await s.openPicker("requests-filter-customer")
+    expect(retained.values()).toEqual([
+      ["", "All customers"],
+      ["88", "Cliente cargado · not available on this page"],
+      ["92", "Otro cliente"]
+    ])
+    await s.closePicker(retained.search)
+    expect(s.trigger("requests-filter-customer").textContent?.trim()).toBe(
+      "Cliente cargado · not available on this page"
+    )
+    s.http.expectNone(() => true)
+  })
+
+  it("localizes the stale notice while keeping the verified rows", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000)
+    const s = await setup({ locale: () => "en" })
+    s.request().flush(page())
+    await s.settle()
+    await s.click("Página siguiente")
+    s.request(1).flush(page(1, 20, 45, dto(18, "Otra página")))
+    await s.settle()
+    clock.mockReturnValue(31000)
+    await s.click("Página anterior")
+    const refresh = s.request()
+    expect(s.element.textContent).toContain("Refreshing requests…")
+    refresh.error(new ProgressEvent("error"))
+    await s.settle()
+    expect(s.element.querySelector('[role="alert"]')?.textContent).toContain(
+      "The data shown may be out of date."
+    )
+    expect(s.element.textContent).toContain("Cliente suministrado")
+    expect(s.element.textContent).not.toContain("Los datos pueden estar desactualizados.")
+  })
+
+  it("emits the confirmed creation feedback in the session locale", async () => {
+    const s = await setup({ locale: () => "en", dialogs: true })
+    s.request().flush(page(0, 20, 45))
+    await s.settle()
+    await s.click("Create request")
+    expect(s.opened).toHaveLength(1)
+    s.opened[0].context.onSaved()
+    expect(s.toast.success).toHaveBeenCalledExactlyOnceWith("Request created")
   })
 })

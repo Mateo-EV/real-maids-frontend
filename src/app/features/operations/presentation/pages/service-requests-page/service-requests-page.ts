@@ -11,6 +11,8 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTableImports } from "@spartan-ng/helm/table"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { CustomersStore } from "@/app/features/customers/presentation/state/customers.store"
 import {
@@ -36,6 +38,10 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { BrnDialogRef } from "@spartan-ng/brain/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { ServiceRequestEditor } from "../../components/service-request-editor/service-request-editor"
+import {
+  OperationsRequestMessageKey,
+  operationsRequestMessage
+} from "../../i18n/operations-requests.messages"
 
 type Query = Required<PaginationParams> & ServiceRequestQuery
 
@@ -53,8 +59,23 @@ const noFilters: FilterValues = { status: "", customerId: "", from: "", until: "
  * and only the cleared filter offers an empty value (an absence of identity, not a name).
  */
 const customerPage = { offset: 0, limit: 20 } as const
-const anyCustomer: CatalogComboboxOption = { value: "", label: "Todos los clientes" }
 const searchDebounceMs = 250
+
+/** The list read failures this page renders, as copy keys; the store's message is never printed. */
+function readErrorKey(code: OperationsError["code"] | undefined): OperationsRequestMessageKey {
+  switch (code) {
+    case "FORBIDDEN":
+      return "requests.readForbidden"
+    case "UNAUTHENTICATED":
+      return "common.session"
+    case "UNCONFIGURED":
+      return "requests.unconfigured"
+    case "UNAVAILABLE":
+      return "requests.unavailable"
+    default:
+      return "requests.readError"
+  }
+}
 
 interface CustomerPickerRequest {
   readonly search: string
@@ -90,6 +111,8 @@ export class ServiceRequestsPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private dialogIdentity: object | undefined
   readonly writing = this.store.writing
@@ -152,7 +175,7 @@ export class ServiceRequestsPage implements OnInit {
     () => this.customerEntry().loading || this.customerEntry().refreshing
   )
   readonly customerError = computed(() =>
-    this.customerEntry().error ? "No se pudieron cargar los clientes." : ""
+    this.customerEntry().error ? this.t("requests.customerError") : ""
   )
   /** Loaded, active customers; the retained choice stays visible when the page changes. */
   private readonly loadedCustomers = computed<readonly CatalogComboboxOption[]>(() =>
@@ -169,10 +192,11 @@ export class ServiceRequestsPage implements OnInit {
         ? [
             {
               value: String(selected.id),
-              label: `${selected.label} · no disponible en esta página`
+              label: `${selected.label} · ${this.t("requests.customerUnavailable")}`
             }
           ]
         : []
+    const anyCustomer: CatalogComboboxOption = { value: "", label: this.t("requests.customerAll") }
     return [...(selected ? [anyCustomer] : []), ...retained, ...loaded]
   })
   readonly customerLabel = computed(() => {
@@ -184,35 +208,30 @@ export class ServiceRequestsPage implements OnInit {
   readonly filterSelects = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "requests-filter-status",
-      label: "Estado",
-      allLabel: "Todos los estados",
+      label: this.t("requests.filterStatus"),
+      allLabel: this.t("requests.filterStatusAll"),
       value: this.filters().status,
       // Documented allow-list of the request contract, not an invented label table.
       options: [
-        { value: "registrada", label: "Registrada" },
-        { value: "atendida", label: "Atendida" },
-        { value: "cancelada", label: "Cancelada" }
+        { value: "registrada", label: this.t("requests.statusRegistered") },
+        { value: "atendida", label: this.t("requests.statusAttended") },
+        { value: "cancelada", label: this.t("requests.statusCancelled") }
       ]
     }
   ])
   readonly filterDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "requests-filter-from", label: "Desde", value: this.filters().from },
-    { id: "requests-filter-until", label: "Hasta", value: this.filters().until }
-  ])
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar solicitudes."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-        return "El servicio de solicitudes no está disponible en este entorno."
-      case "UNAVAILABLE":
-        return "No se pudo iniciar la consulta de solicitudes. Inténtalo de nuevo."
-      default:
-        return "No se pudieron cargar las solicitudes. Inténtalo de nuevo."
+    {
+      id: "requests-filter-from",
+      label: this.t("requests.filterFrom"),
+      value: this.filters().from
+    },
+    {
+      id: "requests-filter-until",
+      label: this.t("requests.filterUntil"),
+      value: this.filters().until
     }
-  })
+  ])
+  readonly errorMessage = computed(() => this.t(readErrorKey(this.error()?.code)))
 
   setSelect(id: string, value: string): void {
     if (this.destroyRef.destroyed || this.departing || !this.scope.check()) return
@@ -262,6 +281,11 @@ export class ServiceRequestsPage implements OnInit {
     if (id === "requests-filter-until") this.changeFilters({ until: value })
   }
 
+  /** Copy of this workflow in the locale the `/admin` shell applies, with placeholders resolved. */
+  t(key: OperationsRequestMessageKey, params?: MessageParams): string {
+    return operationsRequestMessage(this.i18n.language(), key, params)
+  }
+
   private queueCustomerRead(request: CustomerPickerRequest): void {
     if (this.destroyRef.destroyed || this.departing || !this.scope.check()) return
     this.customerReads.next(request)
@@ -308,7 +332,7 @@ export class ServiceRequestsPage implements OnInit {
         owner: this.destroyRef,
         current,
         onSaved: () => {
-          if (current()) this.toast.success("Solicitud creada correctamente.")
+          if (current()) this.toast.success(this.t("toast.created"))
         }
       },
       disableClose: true,
