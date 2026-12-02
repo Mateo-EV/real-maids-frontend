@@ -41,7 +41,6 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop"
 import { defer, finalize, Subject, switchMap } from "rxjs"
 import { demoDecoration, initials } from "../../demo/users-demo.fixture"
 import { UserEditor, UserEditorContext } from "../../components/user-editor/user-editor"
-import { userSavedMessage } from "../../components/user-editor/user-write-feedback"
 import {
   DeleteUserContext,
   DeleteUserDialog
@@ -66,6 +65,11 @@ import { UserErrorCode } from "../../../domain/errors/user.error"
 import { UserSessionErrorCode } from "../../../domain/errors/user-session.error"
 import { AuditLogErrorCode } from "../../../domain/errors/audit-log.error"
 import { IamUsersMessageKey, iamUsersMessage } from "../../i18n/iam-users.messages"
+import {
+  IamUserDialogsMessageKey,
+  iamUserDialogsMessage,
+  iamUserSavedToastKey
+} from "../../i18n/iam-user-dialogs.messages"
 
 /**
  * The read failures this page renders, as copy keys; the store's own message is never printed.
@@ -174,6 +178,10 @@ export class UsersPage implements OnInit {
   /** Copy of this page in the locale `/admin` applies, with its placeholders resolved. */
   t(key: IamUsersMessageKey, params?: MessageParams): string {
     return iamUsersMessage(this.i18n.language(), key, params)
+  }
+  /** Copy of the three user dialogs this page owns, in the locale `/admin` applies. */
+  dialogsT(key: IamUserDialogsMessageKey, params?: MessageParams): string {
+    return iamUserDialogsMessage(this.i18n.language(), key, params)
   }
   readonly pageCount = computed(() => {
     const result = this.list.result()
@@ -397,8 +405,16 @@ export class UsersPage implements OnInit {
     this.dialogs.open<void, UserEditorContext>(UserEditor, {
       context: {
         user,
+        // The dialog is created from the root injector, so it receives the page's locale.
+        locale: this.i18n.language,
         onSaved: saved => {
-          if (!this.destroyRef.destroyed) this.toast.success(userSavedMessage(saved))
+          if (this.destroyRef.destroyed) return
+          this.toast.success(
+            this.dialogsT(
+              iamUserSavedToastKey(saved),
+              saved && saved.customerId !== null ? { id: saved.customerId } : undefined
+            )
+          )
         }
       },
       showCloseButton: false,
@@ -413,6 +429,7 @@ export class UsersPage implements OnInit {
     this.dialogs.open<void, DeleteUserContext>(DeleteUserDialog, {
       context: {
         user,
+        locale: this.i18n.language,
         onDeleted: () => {
           if (this.destroyRef.destroyed) return
           this.toast.success(this.t("toast.deleted", { name: user.name }))
@@ -431,6 +448,7 @@ export class UsersPage implements OnInit {
     this.dialogs.open<void, UserStatusContext>(UserStatusDialog, {
       context: {
         user,
+        locale: this.i18n.language,
         onChanged: () => {
           if (this.destroyRef.destroyed) return
           this.toast.success(this.t(feedback, { name: user.name }))

@@ -1,18 +1,18 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>{{ context.user ? "Editar usuario" : "Nuevo usuario" }}</h2>
-  <p hlmDialogDescription>Datos del usuario y rol asignado.</p>
+  <h2 hlmDialogTitle>{{ t(context.user ? "editor.titleEdit" : "editor.titleCreate") }}</h2>
+  <p hlmDialogDescription>{{ t("editor.description") }}</p>
 </hlm-dialog-header>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="userForm" (submit)="save()">
-  @if (error()) {
+  @if (errorText()) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se completó el guardado</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("editor.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ errorText() }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="editor-fields" [disabled]="userForm().submitting()">
-    <legend hlmFieldLegend class="sr-only">Datos del perfil</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("editor.legend") }}</legend>
     <div hlmField>
-      <label hlmFieldLabel for="user-name">Nombre (obligatorio)</label>
+      <label hlmFieldLabel for="user-name">{{ t("editor.nameLabel") }}</label>
       <input hlmInput id="user-name" autocomplete="off" [formField]="userForm.name" />
       @if (userForm.name().touched()) {
         @for (error of userForm.name().errors(); track error.kind) {
@@ -21,7 +21,7 @@
       }
     </div>
     <div hlmField>
-      <label hlmFieldLabel for="user-email">Correo electrónico (obligatorio)</label>
+      <label hlmFieldLabel for="user-email">{{ t("editor.emailLabel") }}</label>
       <input
         hlmInput
         id="user-email"
@@ -31,25 +31,24 @@
         (input)="clearEmailError()"
       />
       <p hlmFieldDescription id="user-email-help">
-        El correo es único entre cuentas y clientes: si ya pertenece a una cuenta del portal o a un
-        cliente, el alta se rechaza.
+        {{ t("editor.emailHelp") }}
       </p>
       @if (userForm.email().touched()) {
         @for (error of userForm.email().errors(); track error.kind) {
           <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
         }
       }
-      @if (emailError()) {
+      @if (emailErrorText()) {
         <hlm-field-error forceShow id="user-email-account-error">
-          {{ emailError() }}
+          {{ emailErrorText() }}
         </hlm-field-error>
       }
     </div>
     <div hlmField>
       <label hlmFieldLabel for="user-password"
-        >Contraseña
+        >{{ t("editor.passwordLabel") }}
         @if (!context.user) {
-          (obligatorio)
+          {{ t("editor.passwordRequiredSuffix") }}
         }
       </label>
       <input
@@ -62,10 +61,9 @@
       />
       <p hlmFieldDescription id="password-help">
         @if (context.user) {
-          Vacío conserva la contraseña. Restablecer aplica a otras cuentas, no a la contraseña
-          propia.
+          {{ t("editor.passwordHelpEdit") }}
         } @else {
-          De 8 a 64 caracteres, con mayúscula, minúscula y número.
+          {{ t("editor.passwordHelpCreate") }}
         }
       </p>
       @if (userForm.password().touched()) {
@@ -75,21 +73,21 @@
       }
     </div>
     <div hlmField>
-      <label hlmFieldLabel for="user-role">Rol asignado (obligatorio)</label>
+      <label hlmFieldLabel for="user-role">{{ t("editor.roleLabel") }}</label>
       <hlm-native-select
         selectId="user-role"
         [formField]="userForm.roleId"
         class="w-full"
         (change)="roleChanged()"
       >
-        <option value="">Seleccionar rol</option>
+        <option value="">{{ t("editor.rolePlaceholder") }}</option>
         @for (role of availableRoles(); track role.id) {
           <option [value]="role.id">
-            {{ role.name }}{{ role.isActive ? "" : " (inactivo; asignación actual)" }}
+            {{ role.name }}{{ role.isActive ? "" : t("editor.roleInactiveOption") }}
           </option>
         }
       </hlm-native-select>
-      <p hlmFieldDescription>Un rol por usuario. Solo roles activos para nuevas asignaciones.</p>
+      <p hlmFieldDescription>{{ t("editor.roleHelp") }}</p>
       @if (userForm.roleId().touched()) {
         @for (error of userForm.roleId().errors(); track error.kind) {
           <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -98,34 +96,31 @@
     </div>
     @if (staffAccountNotice()) {
       <div hlmAlert id="user-staff-warning" aria-live="polite">
-        <p hlmAlertTitle>Requiere vincular una ficha de personal</p>
+        <p hlmAlertTitle>{{ t("editor.staffNoticeTitle") }}</p>
         <p hlmAlertDescription>
-          Una cuenta con rol PERSONAL_CAMPO sólo verá sus servicios asignados cuando esté vinculada
-          a una ficha de personal. La vinculación se administra en RRHH, no en este alta.
+          {{ t("editor.staffNoticeDescription") }}
         </p>
       </div>
     }
     @if (customerAccountRequired()) {
       <div hlmAlert id="user-customer-warning" aria-live="polite">
-        <p hlmAlertTitle>Se creará un cliente nuevo</p>
+        <p hlmAlertTitle>{{ t("editor.customerNoticeTitle") }}</p>
         <p hlmAlertDescription>
-          El rol CLIENTE también crea su ficha de cliente con el mismo nombre, correo y teléfono. La
-          ficha sólo se administra desde CRM y la cuenta deberá cambiar su contraseña en el primer
-          ingreso. Este alta necesita además el permiso de creación de clientes (CLIENTE_CREAR).
+          {{ t("editor.customerNoticeDescription") }}
         </p>
       </div>
       <div hlmField>
-        <label hlmFieldLabel for="user-customer-type">Tipo de cliente (obligatorio)</label>
+        <label hlmFieldLabel for="user-customer-type">{{ t("editor.customerTypeLabel") }}</label>
         <hlm-native-select
           selectId="user-customer-type"
           [formField]="userForm.customerType"
           class="w-full"
         >
-          <option value="">Seleccionar tipo</option>
-          <option value="residencial">Residencial</option>
-          <option value="comercial">Comercial</option>
+          <option value="">{{ t("editor.customerTypePlaceholder") }}</option>
+          <option value="residencial">{{ t("editor.customerTypeResidential") }}</option>
+          <option value="comercial">{{ t("editor.customerTypeCommercial") }}</option>
         </hlm-native-select>
-        <p hlmFieldDescription>Se guarda en la ficha del cliente que se crea con la cuenta.</p>
+        <p hlmFieldDescription>{{ t("editor.customerTypeHelp") }}</p>
         @if (userForm.customerType().touched()) {
           @for (error of userForm.customerType().errors(); track error.kind) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -133,7 +128,7 @@
         }
       </div>
       <div hlmField>
-        <label hlmFieldLabel for="user-customer-phone">Teléfono (opcional)</label>
+        <label hlmFieldLabel for="user-customer-phone">{{ t("editor.phoneLabel") }}</label>
         <input
           hlmInput
           id="user-customer-phone"
@@ -142,7 +137,7 @@
           [formField]="userForm.phone"
         />
         <p hlmFieldDescription>
-          De 7 a 30 caracteres: dígitos, espacios, paréntesis, guiones y el signo +.
+          {{ t("editor.phoneHelp") }}
         </p>
         @if (userForm.phone().touched()) {
           @for (error of userForm.phone().errors(); track error.kind) {
@@ -152,7 +147,7 @@
       </div>
     }
     <div hlmField>
-      <label hlmFieldLabel for="user-lang">Idioma</label>
+      <label hlmFieldLabel for="user-lang">{{ t("editor.langLabel") }}</label>
       <hlm-native-select selectId="user-lang" [formField]="userForm.lang" class="w-full">
         <option value="es">Español</option>
         <option value="en">English</option>
@@ -165,7 +160,7 @@
         [formField]="userForm.isActive"
         class="size-4 accent-primary"
       />
-      <label hlmFieldLabel for="user-active">Usuario activo</label>
+      <label hlmFieldLabel for="user-active">{{ t("editor.activeLabel") }}</label>
     </div>
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
@@ -176,7 +171,7 @@
       (click)="cancel()"
       [disabled]="userForm().submitting()"
     >
-      Cancelar
+      {{ t("editor.cancel") }}
     </button>
     <button
       hlmBtn
@@ -185,9 +180,9 @@
       [attr.aria-busy]="userForm().submitting()"
     >
       @if (userForm().submitting()) {
-        <hlm-spinner aria-label="Guardando" />
+        <hlm-spinner [aria-label]="t('editor.saveBusy')" />
       }
-      {{ userForm().submitting() ? "Guardando…" : "Guardar usuario" }}
+      {{ userForm().submitting() ? t("editor.savePending") : t("editor.save") }}
     </button>
   </hlm-dialog-footer>
 </form>

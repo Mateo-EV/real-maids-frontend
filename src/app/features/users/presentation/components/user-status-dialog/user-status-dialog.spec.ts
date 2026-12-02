@@ -1,9 +1,11 @@
 import { DialogRef as CdkDialogRef } from "@angular/cdk/dialog"
-import { Component, getDebugNode } from "@angular/core"
+import { Component, getDebugNode, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { EMPTY, firstValueFrom, of, Subject, throwError, timer, map } from "rxjs"
 import { Result } from "@/app/shared/utils/result"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { Lang, User } from "../../../domain/entities/user.entity"
 import { UserError } from "../../../domain/errors/user.error"
 import { USER_REPOSITORY, UserRepository } from "../../../domain/repositories/user.repository"
@@ -282,5 +284,66 @@ describe("UserStatusDialog", () => {
     expect((await records()).find(item => item.id === user.id)).toEqual(user)
     expect(changed).not.toHaveBeenCalled()
     expect(dialog.error()).toBe("")
+  })
+
+  /**
+   * T6e/S1 — the confirmation is a root overlay: it resolves the language of the scope it is
+   * created in unless the page hands its own over, and its authored copy follows that locale.
+   */
+  describe("UserStatusDialog in the English locale", () => {
+    const locale = signal<AppLocale>("en")
+    beforeEach(() => {
+      locale.set("en")
+      TestBed.configureTestingModule({ providers: [...provideLocaleScope(() => () => locale())] })
+    })
+
+    it.each([true, false])(
+      "renders the confirmation copy in English for active=%s",
+      async active => {
+        const { element, ref } = await setup(active)
+        expect(element.querySelector('[data-slot="dialog-title"]')!.textContent).toBe(
+          active ? "Deactivate user" : "Activate user"
+        )
+        expect(element.querySelector('[data-slot="dialog-description"]')!.textContent).toBe(
+          "Confirm the status change of this profile."
+        )
+        const text = element.textContent!
+        expect(text).toContain(active ? "Active → Inactive" : "Inactive → Active")
+        expect(text).toContain(
+          active ? "Do you confirm deactivating this user?" : "Do you confirm activating this user?"
+        )
+        const labels = Array.from(element.querySelectorAll("button")).map(node =>
+          node.textContent?.trim()
+        )
+        expect(labels).toEqual(["Cancel", active ? "Confirm deactivation" : "Confirm activation"])
+        expect(text).not.toMatch(/Desactivar usuario|Activar usuario|Confirmar desactivar|Cancelar/)
+        ref.forceClose()
+      }
+    )
+
+    it("renders both documented failures in English", async () => {
+      const { users, element, dialog, ref } = await setup()
+      vi.spyOn(users, "updateUserStatusById").mockReturnValue(
+        of(Result.failure(new UserError("UNEXPECTED")))
+      )
+      await dialog.confirm()
+      TestBed.tick()
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        "The status was not changed"
+      )
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        "We could not change the status. Please try again."
+      )
+      vi.spyOn(users, "updateUserStatusById").mockReturnValue(
+        of(Result.failure(new UserError("USER_NOT_FOUND")))
+      )
+      await dialog.confirm()
+      TestBed.tick()
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        "The user no longer exists. Close and return to the catalog."
+      )
+      expect(element.textContent).not.toMatch(/No pudimos cambiar|ya no existe\. Cierra/)
+      ref.forceClose()
+    })
   })
 })

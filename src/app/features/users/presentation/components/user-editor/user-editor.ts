@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   inject,
+  Signal,
   signal
 } from "@angular/core"
 import { FIELD_STAFF_ROLE_NAME } from "@/app/features/auth/presentation/routing/audience-navigation"
@@ -40,11 +41,27 @@ import {
 } from "../../../domain/params/create-user.params"
 import { RolesStore } from "../../state/roles.store"
 import { UserStore } from "../../state/user.store"
-import { UserSavedEvent, userFieldError, userWriteError } from "./user-write-feedback"
+import { UserSavedEvent, userFieldError } from "./user-write-feedback"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
+import {
+  IamUserDialogsMessageKey,
+  iamUserDialogsMessage,
+  iamUserWriteErrorKey
+} from "../../i18n/iam-user-dialogs.messages"
 
 export interface UserEditorContext {
   user: User | null
   onSaved: (saved?: UserSavedEvent) => void
+  /**
+   * T6e/S1: the reactive locale of the page that opens this dialog. `HlmDialogService` creates the
+   * editor from the root injector, where the `/admin` scope the shell installs is not reachable, so
+   * the consumer hands over the language it renders. Optional on purpose: a consumer that passes no
+   * locale keeps the previous behaviour, because the root scope reports no verified session and
+   * therefore resolves the Spanish source.
+   */
+  locale?: Signal<AppLocale>
 }
 
 /**
@@ -74,9 +91,16 @@ export class UserEditor {
   private readonly dialog = inject(BrnDialogRef)
   private readonly destroyRef = inject(DestroyRef)
   private readonly users = inject(UserStore)
+  private readonly inheritedScope = inject(LocaleScope)
+  /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
+  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   readonly roles = inject(RolesStore)
-  readonly error = signal("")
+  /** General write failure as a copy key; the template resolves it in the applied locale. */
+  private readonly errorKey = signal<IamUserDialogsMessageKey | null>(null)
   /** Documented 409 marker rendered on the email input instead of the general alert. */
+  private readonly emailErrorKey = signal<IamUserDialogsMessageKey | null>(null)
+  /** Resolved copy of the stored failure, kept in sync for the editor's existing consumers. */
+  readonly error = signal("")
   readonly emailError = signal("")
   readonly model = signal({
     name: this.context.user?.name ?? "",
@@ -109,57 +133,57 @@ export class UserEditor {
     () => !this.context.user && this.selectedRole()?.name === FIELD_STAFF_ROLE_NAME
   )
   readonly userForm = form(this.model, path => {
-    // required(path.name, { message: "Ingresa el nombre." })
+    // Validators carry the copy of the applied locale: the `validate` callbacks and the built-in
+    // `message` functions run inside the reactive validation, so a confirmed language change
+    // re-renders the message instead of freezing the previous one.
     validate(path.name, ({ value }) =>
-      value().trim() ? undefined : { kind: "required", message: "Ingresa el nombre." }
+      value().trim() ? undefined : { kind: "required", message: this.t("validation.nameRequired") }
     )
-    required(path.email, { message: "Ingresa el correo." })
-    email(path.email, { message: "Ingresa un correo válido." })
+    required(path.email, { message: () => this.t("validation.emailRequired") })
+    email(path.email, { message: () => this.t("validation.emailInvalid") })
     applyWhen(
       path.password,
       ({ value }) => value() !== "" || !this.context.user,
       password => {
-        minLength(password, 8, { message: "La contraseña debe tener al menos 8 caracteres." })
-        maxLength(password, 64, { message: "La contraseña no puede superar 64 caracteres." })
+        minLength(password, 8, { message: () => this.t("validation.passwordMin") })
+        maxLength(password, 64, { message: () => this.t("validation.passwordMax") })
       }
     )
     validate(path.password, ({ value }) => {
       const password = value()
       if (password === "" && this.context.user) return undefined
-      if (password === "") return { kind: "required", message: "Ingresa la contraseña." }
+      if (password === "")
+        return { kind: "required", message: this.t("validation.passwordRequired") }
       return password.length >= 8 &&
         password.length <= 64 &&
         /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/.test(password)
         ? undefined
-        : {
-            kind: "password",
-            message: "Usa de 8 a 64 caracteres, con mayúscula, minúscula y número."
-          }
+        : { kind: "password", message: this.t("validation.passwordPolicy") }
     })
     // required(path.roleId, { message: "Selecciona un rol." })
     validate(path.roleId, ({ value }) =>
       this.availableRoles().some(role => String(role.id) === value())
         ? undefined
-        : { kind: "role", message: "Selecciona un rol disponible." }
+        : { kind: "role", message: this.t("validation.roleRequired") }
     )
     // The customer row created with a CLIENTE account requires its type; the other roles never
     // request a customer, so these fields stay valid and unused for them.
     validate(path.customerType, ({ value }) =>
       this.customerAccountRequired() && !isCustomerType(value())
-        ? { kind: "customerType", message: "Selecciona el tipo de cliente." }
+        ? { kind: "customerType", message: this.t("validation.customerTypeRequired") }
         : undefined
     )
     validate(path.phone, ({ value }) => {
       if (!this.customerAccountRequired()) return undefined
       const phone = value().trim()
       return phone && !/^\+?[0-9 ()-]{7,30}$/.test(phone)
-        ? { kind: "phone", message: "Ingresa un teléfono válido de 7 a 30 caracteres." }
+        ? { kind: "phone", message: this.t("validation.phoneInvalid") }
         : undefined
     })
     validate(path.lang, ({ value }) =>
       value() === Lang.ES || value() === Lang.EN
         ? undefined
-        : { kind: "language", message: "Selecciona el idioma." }
+        : { kind: "language", message: this.t("validation.languageRequired") }
     )
   })
 
@@ -167,10 +191,26 @@ export class UserEditor {
     connectUserDialogDismissal(this.destroyRef, () => this.cancel())
   }
 
+  /** Copy of this dialog in the locale the page renders, placeholders resolved. */
+  t(key: IamUserDialogsMessageKey, params?: MessageParams): string {
+    return iamUserDialogsMessage(this.locale(), key, params)
+  }
+
+  /** General failure resolved from its key, so a locale change re-renders the visible alert. */
+  readonly errorText = computed(() => {
+    const key = this.errorKey()
+    return key ? this.t(key) : ""
+  })
+
+  /** Email conflict resolved from its key, rendered on the input it belongs to. */
+  readonly emailErrorText = computed(() => {
+    const key = this.emailErrorKey()
+    return key ? this.t(key) : ""
+  })
+
   save(): Promise<boolean> {
     if (this.destroyRef.destroyed || this.userForm().submitting()) return Promise.resolve(false)
-    this.error.set("")
-    this.emailError.set("")
+    this.clearFeedback()
     return submit(this.userForm, async () => {
       const value = this.model()
       const customerCreated = this.customerAccountRequired()
@@ -218,22 +258,35 @@ export class UserEditor {
   private reportFailure(code: UserErrorCode, customerCreated: boolean): void {
     const field = userFieldError(code)
     if (field) {
+      this.errorKey.set(null)
       this.error.set("")
-      this.emailError.set(field.message)
+      this.emailErrorKey.set(field.key)
+      this.emailError.set(this.t(field.key))
       return
     }
+    this.emailErrorKey.set(null)
     this.emailError.set("")
-    this.error.set(userWriteError(code, { customerCreated }))
+    const key = iamUserWriteErrorKey(code, { customerCreated })
+    this.errorKey.set(key)
+    this.error.set(this.t(key))
+  }
+
+  /** Drops both stored failures, their keys and the copy already resolved from them. */
+  private clearFeedback(): void {
+    this.errorKey.set(null)
+    this.emailErrorKey.set(null)
+    this.error.set("")
+    this.emailError.set("")
   }
 
   clearEmailError(): void {
+    this.emailErrorKey.set(null)
     this.emailError.set("")
   }
 
   /** Leaving CLIENTE drops the account-only fields and their validation state. */
   roleChanged(): void {
-    this.error.set("")
-    this.emailError.set("")
+    this.clearFeedback()
     if (this.customerAccountRequired()) return
     this.model.update(value => ({ ...value, customerType: "", phone: "" }))
     this.userForm.customerType().reset()

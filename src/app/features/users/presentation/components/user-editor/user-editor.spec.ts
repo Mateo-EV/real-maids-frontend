@@ -16,6 +16,8 @@ import { USER_REPOSITORY } from "../../../domain/repositories/user.repository"
 import { ROLE_REPOSITORY } from "../../../domain/repositories/role.repository"
 import { UserStore } from "../../state/user.store"
 import { RolesStore } from "../../state/roles.store"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 async function loadCatalogs() {
   await flush(
     firstValueFrom(
@@ -877,5 +879,94 @@ describe("UserEditor Signal Forms", () => {
     expect(update.mock.calls[0][1]).not.toHaveProperty("customerType")
     expect(update.mock.calls[0][1]).not.toHaveProperty("phone")
     ref.forceClose()
+  })
+
+  /**
+   * T6e/S1 — the editor is a root overlay, so it resolves the language of the scope it is created
+   * in unless the page hands its own over. Its authored copy is application-owned: it follows the
+   * applied locale, and a confirmed language change re-renders it without remounting the dialog.
+   * Nothing else moves: the payload, validators, pending/dismissal guards and supplied values stay.
+   */
+  describe("UserEditor in the English locale", () => {
+    const locale = signal<AppLocale>("en")
+    beforeEach(() => {
+      locale.set("en")
+      TestBed.configureTestingModule({ providers: [...provideLocaleScope(() => () => locale())] })
+    })
+
+    it("renders the create dialog copy in English", async () => {
+      const { element, ref } = await setup()
+      expect(element.querySelector('[data-slot="dialog-title"]')!.textContent).toBe("New user")
+      expect(element.querySelector('[data-slot="dialog-description"]')!.textContent).toBe(
+        "User details and assigned role."
+      )
+      const text = element.textContent!
+      for (const copy of [
+        "Name (required)",
+        "Email (required)",
+        "Email is unique across accounts and customers",
+        "8 to 64 characters, with an uppercase letter, a lowercase letter and a number.",
+        "Assigned role (required)",
+        "Select role",
+        "One role per user. Only active roles for new assignments.",
+        "Language",
+        "Active user",
+        "Cancel",
+        "Save user"
+      ])
+        expect(text).toContain(copy)
+      expect(text).not.toMatch(/Nuevo usuario|Datos del usuario|Guardar usuario|Contraseña/)
+      ref.forceClose()
+    })
+
+    it("renders the edit dialog copy in English and keeps supplied values literal", async () => {
+      const { element, ref } = await setup(staffUser())
+      expect(element.querySelector('[data-slot="dialog-title"]')!.textContent).toBe("Edit user")
+      expect(element.textContent).toContain(
+        "Empty keeps the current password. Reset applies to other accounts, not to your own password."
+      )
+      expect(element.querySelector<HTMLInputElement>("#user-name")!.value).toBe("Personal Campo")
+      expect(element.querySelector<HTMLInputElement>("#user-email")!.value).toBe(
+        "campo@example.test"
+      )
+      expect(element.textContent).not.toMatch(/Editar usuario|Vacío conserva/)
+      ref.forceClose()
+    })
+
+    it("resolves the validation copy in the applied locale and re-renders it on a locale change", async () => {
+      const { element, editor, fixture, ref } = await setup()
+      await flush(editor.save())
+      await flush(fixture.whenStable())
+      TestBed.tick()
+      expect(element.textContent).toContain("Enter the name.")
+      expect(element.textContent).toContain("Enter the email.")
+      locale.set("es")
+      fixture.detectChanges()
+      expect(element.textContent).toContain("Ingresa el nombre.")
+      expect(element.textContent).not.toContain("Enter the name.")
+      ref.forceClose()
+    })
+
+    it("renders the documented write failures in English without the server text", async () => {
+      const { editor, users, roles, element, fixture, ref } = await setup()
+      vi.spyOn(users, "createUser").mockReturnValue(of(Result.failure(new UserError("FORBIDDEN"))))
+      editor.model.set({
+        name: "Cliente Nuevo",
+        email: "cliente@example.test",
+        password: "FakePassword1",
+        lang: Lang.ES,
+        isActive: true,
+        roleId: String(clientRole(roles).id),
+        customerType: "residencial",
+        phone: ""
+      })
+      await flush(editor.save())
+      fixture.detectChanges()
+      expect(element.textContent).toContain("The save was not completed")
+      expect(element.textContent).toContain("CLIENTE_CREAR")
+      expect(element.textContent).toContain("Ask an administrator for that permission")
+      expect(element.textContent).not.toContain("No tienes permiso para guardar")
+      ref.forceClose()
+    })
   })
 })

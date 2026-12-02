@@ -1,9 +1,11 @@
 import { DialogRef as CdkDialogRef } from "@angular/cdk/dialog"
-import { Component, getDebugNode } from "@angular/core"
+import { Component, getDebugNode, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { EMPTY, of, Subject, timer, map } from "rxjs"
 import { Result } from "@/app/shared/utils/result"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { UserError } from "../../../domain/errors/user.error"
 import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { USER_REPOSITORY } from "../../../domain/repositories/user.repository"
@@ -211,5 +213,59 @@ describe("DeleteUserDialog", () => {
     cdk.overlayRef.backdropElement!.click()
     await vi.runAllTimersAsync()
     expect(ref.state()).toBe("closed")
+  })
+
+  /**
+   * T6e/S1 — the confirmation is a root overlay: it resolves the language of the scope it is
+   * created in unless the page hands its own over, and its authored copy follows that locale.
+   */
+  describe("DeleteUserDialog in the English locale", () => {
+    const locale = signal<AppLocale>("en")
+    beforeEach(() => {
+      locale.set("en")
+      TestBed.configureTestingModule({ providers: [...provideLocaleScope(() => () => locale())] })
+    })
+
+    it("renders the confirmation copy in English with the target literal", async () => {
+      const { element, user, ref } = await setup()
+      expect(element.querySelector('[data-slot="dialog-title"]')!.textContent).toBe("Delete user")
+      expect(element.querySelector('[data-slot="dialog-description"]')!.textContent).toBe(
+        "This action removes the user profile."
+      )
+      const text = element.textContent!
+      expect(text).toContain("Do you confirm deleting this user?")
+      expect(text).toContain(user.name)
+      expect(text).toContain(user.email)
+      expect(
+        Array.from(element.querySelectorAll("button")).map(node => node.textContent?.trim())
+      ).toEqual(["Cancel", "Confirm deletion"])
+      expect(text).not.toMatch(/Eliminar usuario|Confirmar eliminación|Cancelar/)
+      ref.forceClose()
+    })
+
+    it("renders both documented failures in English", async () => {
+      const { dialog, users, element, ref } = await setup()
+      vi.spyOn(users, "deleteUserById").mockReturnValue(
+        of(Result.failure(new UserError("UNEXPECTED")))
+      )
+      await dialog.confirm()
+      TestBed.tick()
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        "The user was not deleted"
+      )
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        "We could not delete the user. Please try again."
+      )
+      vi.spyOn(users, "deleteUserById").mockReturnValue(
+        of(Result.failure(new UserError("USER_NOT_FOUND")))
+      )
+      await dialog.confirm()
+      TestBed.tick()
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        "The user no longer exists. Close and return to the catalog."
+      )
+      expect(element.textContent).not.toMatch(/No pudimos eliminar|ya no existe\. Cierra/)
+      ref.forceClose()
+    })
   })
 })

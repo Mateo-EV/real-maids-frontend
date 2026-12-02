@@ -1956,5 +1956,44 @@ describe("UsersPage", () => {
         `User ${page.visibleUsers().find(item => !item.isActive)!.name} activated`
       )
     })
+
+    it("resolves the editor toast in English and keeps the returned customer reference literal", async () => {
+      const { page } = await setup()
+      const success = vi.spyOn(TestBed.inject(HotToastService), "success")
+      const open = vi
+        .spyOn(TestBed.inject(HlmDialogService), "open")
+        .mockReturnValue(undefined as never)
+      page.editUser()
+      const saved = open.mock.calls.at(-1)![1]!.context as {
+        onSaved: (saved?: UserSavedEvent) => void
+      }
+      saved.onSaved({ created: false, customerCreated: false, customerId: null })
+      expect(success).toHaveBeenLastCalledWith("User saved")
+      saved.onSaved({ created: true, customerCreated: true, customerId: null })
+      expect(success).toHaveBeenLastCalledWith("User and customer created")
+      saved.onSaved({ created: true, customerCreated: true, customerId: 12 })
+      expect(success).toHaveBeenLastCalledWith("User and customer created · Customer #12")
+      expect(success).not.toHaveBeenCalledWith("Usuario guardado")
+    })
+
+    it("hands its reactive locale to the three root dialogs it opens", async () => {
+      const { page } = await setup()
+      const open = vi
+        .spyOn(TestBed.inject(HlmDialogService), "open")
+        .mockReturnValue(undefined as never)
+      const user = page.visibleUsers()[0]
+      page.editUser()
+      expect((open.mock.calls.at(-1)![1]!.context as { locale?: () => string }).locale?.()).toBe(
+        "en"
+      )
+      page.changeUserStatus(user)
+      expect((open.mock.calls.at(-1)![1]!.context as { locale?: () => string }).locale?.()).toBe(
+        "en"
+      )
+      page.deleteUser(user)
+      expect((open.mock.calls.at(-1)![1]!.context as { locale?: () => string }).locale?.()).toBe(
+        "en"
+      )
+    })
   })
 })
