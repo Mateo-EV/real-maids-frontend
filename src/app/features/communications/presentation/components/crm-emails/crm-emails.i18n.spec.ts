@@ -1,3 +1,4 @@
+import { signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { provideRouter } from "@angular/router"
 import { BehaviorSubject, Subject, of } from "rxjs"
@@ -13,9 +14,11 @@ import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
 import {
   ListCrmEmailsUseCase,
   ListCrmNotesUseCase,
-  ListEmailTemplatesUseCase
+  ListEmailTemplatesUseCase,
+  SendCrmEmailUseCase
 } from "../../../application/use-cases/crm-communications.use-cases"
 import { CrmEmail, CrmEmailStatus } from "../../../domain/entities/crm-email.entity"
+import { CrmTarget, SendCrmEmailParams } from "../../../domain/params/crm-communications.params"
 import { CommunicationsError } from "../../../domain/errors/communications.error"
 import { CrmEmails } from "./crm-emails"
 
@@ -38,6 +41,8 @@ const recorded = (id: number, status: CrmEmailStatus) =>
 type EmailsRead = Result<PaginationResponse<CrmEmail>, CommunicationsError>
 
 async function setup(options: { locale?: AppLocale } = {}) {
+  // Mutable on purpose: a session language change must be observable with the dialog still open.
+  const locale = signal<AppLocale>(options.locale ?? "es")
   const reads: Subject<EmailsRead>[] = []
   const listEmails = vi.fn(() => {
     const request = new Subject<EmailsRead>()
@@ -46,6 +51,11 @@ async function setup(options: { locale?: AppLocale } = {}) {
   })
   const session = new BehaviorSubject<AuthSession | null>(
     AuthSession.create("Fixture", "fixture@example.test", null, Date.now() + 600000, 12)
+  )
+  // The send stays unresolved: this case only needs the dispatched payload.
+  const send = vi.fn(
+    (_target: CrmTarget, _params: SendCrmEmailParams) =>
+      new Subject<Result<CrmEmail, CommunicationsError>>()
   )
   const toast = { success: vi.fn(), error: vi.fn(), warning: vi.fn() }
   TestBed.configureTestingModule({
@@ -59,9 +69,10 @@ async function setup(options: { locale?: AppLocale } = {}) {
         provide: ListEmailTemplatesUseCase,
         useValue: { execute: () => of(Result.success([])) }
       },
+      { provide: SendCrmEmailUseCase, useValue: { execute: send } },
       { provide: HotToastService, useValue: toast },
       // Same installation the admin shell performs; without it the panel keeps Spanish.
-      ...(options.locale ? provideLocaleScope(() => () => options.locale!) : [])
+      ...(options.locale ? provideLocaleScope(() => () => locale()) : [])
     ]
   })
   const fixture: ComponentFixture<CrmEmails> = TestBed.createComponent(CrmEmails)
@@ -90,8 +101,26 @@ async function setup(options: { locale?: AppLocale } = {}) {
     button!.click()
     await settle()
   }
+  const setLocale = async (next: AppLocale) => {
+    locale.set(next)
+    await settle()
+  }
+  const fill = async (selector: string, value: string) => {
+    const field = dialog()!.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!
+    field.value = value
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+    field.dispatchEvent(new Event("change", { bubbles: true }))
+    field.dispatchEvent(new Event("blur"))
+    await settle()
+  }
+  const submit = async () => {
+    dialog()!
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true }))
+    await settle()
+  }
   await settle()
-  return { host, dialog, settle, respond, click, toast }
+  return { host, dialog, settle, respond, click, setLocale, fill, submit, send, toast }
 }
 
 describe("CrmEmails and composer · session locale", () => {
@@ -150,5 +179,35 @@ describe("CrmEmails and composer · session locale", () => {
     await s.settle()
     expect(composer.textContent).toContain("Write the subject or choose a template.")
     expect(composer.textContent).toContain("Write the body or choose a template.")
+  })
+
+  it("re-renders the open composer validation in the new locale without touching the draft", async () => {
+    const s = await setup({ locale: "en" })
+    await s.respond([])
+    await s.click("Compose email")
+    const composer = s.dialog()!
+    await s.submit()
+    expect(composer.textContent).toContain("Write the subject or choose a template.")
+    expect(composer.textContent).toContain("Write the body or choose a template.")
+    // The same dialog keeps both drafts and its idle pending state while the locale changes.
+    await s.setLocale("es")
+    expect(s.dialog()).toBe(composer)
+    expect(composer.textContent).toContain("Escribe el asunto o elige una plantilla.")
+    expect(composer.textContent).toContain("Escribe el cuerpo o elige una plantilla.")
+    expect(composer.textContent).not.toContain("Write the subject or choose a template.")
+    expect(composer.textContent).not.toContain("Write the body or choose a template.")
+    expect(composer.querySelector<HTMLInputElement>("#email-subject")!.value).toBe("")
+    expect(composer.querySelector<HTMLTextAreaElement>("#email-body")!.value).toBe("")
+    expect(composer.querySelector("hlm-spinner")).toBeNull()
+    expect(s.send).not.toHaveBeenCalled()
+    // Nothing was frozen by the locale change: the send still carries the same payload once.
+    await s.fill("#email-subject", "Asunto propio")
+    await s.fill("#email-body", "Cuerpo propio")
+    await s.submit()
+    expect(s.send).toHaveBeenCalledTimes(1)
+    expect(s.send).toHaveBeenCalledWith(
+      { kind: "customer", id: 7 },
+      { templateId: null, subject: "Asunto propio", body: "Cuerpo propio" }
+    )
   })
 })

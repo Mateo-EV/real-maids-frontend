@@ -1,3 +1,4 @@
+import { signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { provideRouter } from "@angular/router"
 import { BehaviorSubject, Subject } from "rxjs"
@@ -24,6 +25,8 @@ const note = CrmNote.create(4, 7, null, "Nota de la sesión", 7, "Autora", date,
 type NotesRead = Result<PaginationResponse<CrmNote>, CommunicationsError>
 
 async function setup(options: { locale?: AppLocale } = {}) {
+  // Mutable on purpose: a session language change must be observable with the dialog still open.
+  const locale = signal<AppLocale>(options.locale ?? "es")
   const reads: Subject<NotesRead>[] = []
   const creates: Subject<Result<CrmNote, CommunicationsError>>[] = []
   const read = vi.fn(() => {
@@ -51,7 +54,7 @@ async function setup(options: { locale?: AppLocale } = {}) {
       { provide: UpdateCrmNoteUseCase, useValue: { execute: vi.fn() } },
       { provide: HotToastService, useValue: { success, error } },
       // Same installation the admin shell performs; without it the panel keeps Spanish.
-      ...(options.locale ? provideLocaleScope(() => () => options.locale!) : [])
+      ...(options.locale ? provideLocaleScope(() => () => locale()) : [])
     ]
   })
   const fixture: ComponentFixture<CrmNotes> = TestBed.createComponent(CrmNotes)
@@ -66,6 +69,10 @@ async function setup(options: { locale?: AppLocale } = {}) {
     fixture.detectChanges()
     await fixture.whenStable()
     fixture.detectChanges()
+  }
+  const setLocale = async (next: AppLocale) => {
+    locale.set(next)
+    await settle()
   }
   const respond = async (items: CrmNote[], total = items.length) => {
     reads.at(-1)!.next(Result.success({ items, total, offset: 0, limit: 20 }))
@@ -104,6 +111,7 @@ async function setup(options: { locale?: AppLocale } = {}) {
     click,
     fill,
     submit,
+    setLocale,
     reads,
     creates,
     success,
@@ -166,6 +174,28 @@ describe("CrmNotes · session locale", () => {
     expect(s.dialog()!.textContent).toContain(
       "You do not have permission to save this note. Only its author can edit it."
     )
+  })
+
+  it("re-renders the open editor validation in the new locale without touching the draft", async () => {
+    const s = await setup({ locale: "en" })
+    await s.respond([])
+    await s.click("New note")
+    const editor = s.dialog()!
+    await s.submit()
+    expect(editor.textContent).toContain("Write the note content.")
+    // The same dialog keeps its draft and pending state while the confirmed locale changes.
+    await s.setLocale("es")
+    expect(s.dialog()).toBe(editor)
+    expect(editor.textContent).toContain("Escribe el contenido de la nota.")
+    expect(editor.textContent).not.toContain("Write the note content.")
+    expect(editor.querySelector<HTMLTextAreaElement>("#note-content")!.value).toBe("")
+    expect(editor.querySelector("hlm-spinner")).toBeNull()
+    expect(s.create).not.toHaveBeenCalled()
+    // Nothing was frozen by the locale change: the write still sends the same payload once.
+    await s.fill("Borrador")
+    await s.submit()
+    expect(s.create).toHaveBeenCalledTimes(1)
+    expect(s.create).toHaveBeenCalledWith({ kind: "customer", id: 7 }, { content: "Borrador" })
   })
 
   it("writes the success toast in the locale the panel applies", async () => {
