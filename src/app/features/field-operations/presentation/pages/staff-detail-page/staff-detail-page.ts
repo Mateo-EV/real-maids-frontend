@@ -29,9 +29,16 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { FieldOperationsError } from "../../../domain/errors/field-operations.error"
+import {
+  HrDirectoryMessageKey,
+  hrDirectoryMessage,
+  hrProfileErrorKey
+} from "../../i18n/hr-directory.messages"
 import {
   staffPageContext,
   staffPagingParams,
@@ -67,6 +74,8 @@ export class StaffDetailPage {
   private readonly store = inject(FieldStaffStore)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   /** Emitted synchronously when the route owner changes, before the replacement data is selected. */
   private readonly ownerChanged = new Subject<void>()
   readonly ownerChanged$ = this.ownerChanged.asObservable()
@@ -121,36 +130,27 @@ export class StaffDetailPage {
         : null
     return staffReturnState(staffReturnFilters(this.navigationState, owner), owner)
   })
-  readonly fields = computed(() => {
+  /** Labels are copy keys resolved at render; the values stay exactly as supplied. */
+  readonly fields = computed<
+    readonly { labelKey: HrDirectoryMessageKey; value: string | number | null }[]
+  >(() => {
     const staff = this.staff()
     return staff
       ? [
-          ["ID de personal", staff.id],
-          ["Documento", staff.document],
-          ["Teléfono", staff.phone],
-          ["Correo", staff.email],
-          ["Idioma", staff.language],
-          ["Fecha de ingreso", staff.joinedOn],
-          ["Creación (UTC)", staff.createdAt.toISOString()]
+          { labelKey: "profile.fieldId" as const, value: staff.id },
+          { labelKey: "profile.fieldDocument" as const, value: staff.document },
+          { labelKey: "profile.fieldPhone" as const, value: staff.phone },
+          { labelKey: "profile.fieldEmail" as const, value: staff.email },
+          { labelKey: "profile.fieldLanguage" as const, value: staff.language },
+          { labelKey: "profile.fieldJoinedOn" as const, value: staff.joinedOn },
+          { labelKey: "profile.fieldCreatedAt" as const, value: staff.createdAt.toISOString() }
         ]
       : []
   })
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "NOT_FOUND":
-        return "No se encontró el perfil de personal."
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar este perfil."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Inténtalo de nuevo."
-      case "UNCONFIGURED":
-        return "El servicio de personal no está disponible en este entorno."
-      default:
-        return "No se pudo cargar el perfil. Inténtalo de nuevo."
-    }
-  })
+  /** Read failure as copy: the code is mapped, the server message is never printed. */
+  readonly errorKey = computed<HrDirectoryMessageKey>(() =>
+    hrProfileErrorKey(this.error()?.code ?? "")
+  )
 
   constructor() {
     this.destroyRef.onDestroy(() => this.editor?.close())
@@ -197,6 +197,11 @@ export class StaffDetailPage {
       .subscribe()
   }
 
+  /** Copy of this page in the active locale, placeholders resolved. */
+  t(key: HrDirectoryMessageKey, params?: MessageParams): string {
+    return hrDirectoryMessage(this.i18n.language(), key, params)
+  }
+
   retry(): void {
     if (this.destroyRef.destroyed || this.invalid() || this.busy() || !this.scope.check()) return
     // A replaced session must re-enter through route navigation, not revive its detached observer.
@@ -230,9 +235,11 @@ export class StaffDetailPage {
         staff: { ...staff },
         owner: this.destroyRef,
         ownerChanged$: this.ownerChanged$,
+        // The root dialog service does not reach the `/admin` scope; the page hands it over.
+        locale: this.i18n.language,
         onSaved: () => {
           if (!current()) return
-          this.toast.success("Empleado actualizado correctamente.")
+          this.toast.success(this.t("profile.updated"))
           if (current()) this.readAfterWrite()
         }
       },

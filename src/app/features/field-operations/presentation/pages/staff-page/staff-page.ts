@@ -23,6 +23,8 @@ import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmEmptyImports } from "@spartan-ng/helm/empty"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { HlmTableImports } from "@spartan-ng/helm/table"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { PaginationResponse } from "@/app/shared/pagination/pagination.response"
@@ -33,6 +35,11 @@ import {
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
 import { FieldOperationsError } from "../../../domain/errors/field-operations.error"
+import {
+  HrDirectoryMessageKey,
+  hrDirectoryErrorKey,
+  hrDirectoryMessage
+} from "../../i18n/hr-directory.messages"
 import { FieldStaffSummary } from "../../../domain/models/field-staff-summary"
 import { FieldStaffQuery } from "../../../domain/params/field-operations.params"
 import {
@@ -76,6 +83,8 @@ export class StaffPage implements OnInit {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID))
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** Inherited from the `/admin` shell through `AdminShell`; this page installs no scope. */
+  private readonly i18n = inject(LocaleScope)
   private editor: BrnDialogRef | undefined
   /** The frame that owns the moved module totals; absent when this page is rendered standalone. */
   private readonly metrics = inject(RRHH_METRICS_REFRESH, { optional: true })
@@ -89,12 +98,12 @@ export class StaffPage implements OnInit {
   readonly statusFilters = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "staff-active",
-      label: "Estado",
-      allLabel: "Todos",
+      label: this.t("directory.statusLabel"),
+      allLabel: this.t("directory.statusAll"),
       value: this.active() === null ? "" : this.active() ? "true" : "false",
       options: [
-        { value: "true", label: "Activos" },
-        { value: "false", label: "Inactivos" }
+        { value: "true", label: this.t("directory.statusActive") },
+        { value: "false", label: this.t("directory.statusInactive") }
       ]
     }
   ])
@@ -116,20 +125,10 @@ export class StaffPage implements OnInit {
     this.rows().length ? this.result()!.offset + this.rows().length : 0
   )
   readonly error = computed(() => this.list().error ?? this.admissionError())
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar personal."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "UNCONFIGURED":
-        return "El servicio de personal no está disponible en este entorno."
-      case "UNAVAILABLE":
-        return "No se pudo iniciar la consulta de personal. Inténtalo de nuevo."
-      default:
-        return "No se pudo cargar el personal. Inténtalo de nuevo."
-    }
-  })
+  /** Read failure as copy: the code is mapped, the server message is never printed. */
+  readonly errorKey = computed<HrDirectoryMessageKey>(() =>
+    hrDirectoryErrorKey(this.error()?.code ?? "")
+  )
   private readonly queries = new Subject<{ query: Query; force: boolean } | null>()
   private readonly searches = new Subject<{ text: string; generation: number }>()
   private revision = 0
@@ -169,9 +168,11 @@ export class StaffPage implements OnInit {
       context: {
         staff: null,
         owner: this.destroyRef,
+        // The root dialog service does not reach the `/admin` scope; the page hands it over.
+        locale: this.i18n.language,
         onSaved: () => {
           if (!current()) return
-          this.toast.success("Empleado creado correctamente.")
+          this.toast.success(this.t("directory.created"))
           // Confirmed success only: one fresh read of the page this consumer is showing.
           if (current()) this.load(this.query(), true)
           // T3: the frame owns the module totals now, so this page only reports the confirmed
@@ -183,6 +184,11 @@ export class StaffPage implements OnInit {
       disableClose: true,
       contentClass: "sm:max-w-lg max-h-[90dvh] overflow-y-auto"
     })
+  }
+
+  /** Copy of this page in the active locale, placeholders resolved. */
+  t(key: HrDirectoryMessageKey, params?: MessageParams): string {
+    return hrDirectoryMessage(this.i18n.language(), key, params)
   }
 
   ngOnInit(): void {

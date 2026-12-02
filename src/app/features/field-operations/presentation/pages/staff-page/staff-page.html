@@ -1,40 +1,44 @@
 <main class="bg-background text-foreground mx-auto flex w-full flex-col gap-5 px-4 py-6 sm:px-6">
   <!-- T3: the module totals live in the persistent RRHH frame, not in this routed page. -->
+  <!-- T8/S1: every string here is application copy from the owned RRHH catalog; the records are
+       printed literally in every locale. -->
   <app-catalog-frame
     titleId="staff-title"
-    title="Personal de campo"
-    description="Consulta de personal registrado y sus fichas"
+    [title]="t('directory.title')"
+    [description]="t('directory.description')"
     [busy]="list().loading || list().refreshing"
   >
     <app-catalog-filters
       catalogControls
       searchInputId="staff-search"
-      searchLabel="Buscar por nombre o documento"
-      searchPlaceholder="Buscar por nombre o documento…"
+      [searchLabel]="t('directory.searchLabel')"
+      [searchPlaceholder]="t('directory.searchPlaceholder')"
       [searchValue]="searchDraft()"
       [selects]="statusFilters()"
       (searchChange)="search($event)"
       (selectChange)="filterActive($event.value)"
     >
       <button hlmBtn class="catalog-action-with-plus" size="sm" type="button" (click)="create()">
-        <ng-icon name="lucidePlus" aria-hidden="true" />Crear empleado
+        <ng-icon name="lucidePlus" aria-hidden="true" />{{ t("directory.create") }}
       </button>
     </app-catalog-filters>
     @if (list().loading) {
       <div role="status" class="flex min-h-64 items-center justify-center gap-3">
-        <hlm-spinner />Cargando personal…
+        <hlm-spinner />{{ t("directory.loading") }}
       </div>
     }
     @if (list().refreshing) {
-      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">Actualizando personal…</p>
+      <p role="status" class="px-4 py-2 text-xs text-muted-foreground">
+        {{ t("directory.refreshing") }}
+      </p>
     }
     @if (error()) {
       <div class="p-5">
         <div hlmAlert variant="destructive" role="alert">
-          <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
+          <h2 hlmAlertTitle>{{ t(errorKey()) }}</h2>
           <div hlmAlertDescription>
             @if (result()) {
-              <p>Los datos pueden estar desactualizados.</p>
+              <p>{{ t("common.stale") }}</p>
             }
           </div>
         </div>
@@ -46,7 +50,7 @@
           (click)="retry()"
           [disabled]="list().loading || list().refreshing"
         >
-          Reintentar
+          {{ t("common.retry") }}
         </button>
       </div>
     }
@@ -55,17 +59,19 @@
         <div hlmTableContainer catalogDesktop>
           <table hlmTable>
             <caption class="sr-only">
-              Personal registrado
+              {{
+                t("directory.caption")
+              }}
             </caption>
             <thead hlmTHead class="bg-background">
               <tr hlmTr>
-                <th hlmTh scope="col">Nombre</th>
-                <th hlmTh scope="col">Documento</th>
-                <th hlmTh scope="col">Correo</th>
-                <th hlmTh scope="col">Teléfono</th>
-                <th hlmTh scope="col">Idioma</th>
-                <th hlmTh scope="col">Estado</th>
-                <th hlmTh scope="col">Acciones</th>
+                <th hlmTh scope="col">{{ t("directory.name") }}</th>
+                <th hlmTh scope="col">{{ t("directory.document") }}</th>
+                <th hlmTh scope="col">{{ t("directory.email") }}</th>
+                <th hlmTh scope="col">{{ t("directory.phone") }}</th>
+                <th hlmTh scope="col">{{ t("directory.language") }}</th>
+                <th hlmTh scope="col">{{ t("directory.statusLabel") }}</th>
+                <th hlmTh scope="col">{{ t("directory.actions") }}</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -73,12 +79,12 @@
                 <tr hlmTr>
                   <td hlmTd class="font-semibold break-words">{{ person.name }}</td>
                   <td hlmTd>{{ person.document }}</td>
-                  <td hlmTd class="break-all">{{ person.email ?? "No registrado" }}</td>
-                  <td hlmTd>{{ person.phone ?? "No registrado" }}</td>
+                  <td hlmTd class="break-all">{{ person.email ?? t("common.notRegistered") }}</td>
+                  <td hlmTd>{{ person.phone ?? t("common.notRegistered") }}</td>
                   <td hlmTd>{{ person.language }}</td>
                   <td hlmTd>
                     <span hlmBadge variant="outline">{{
-                      person.isActive ? "Activo" : "Inactivo"
+                      person.isActive ? t("common.active") : t("common.inactive")
                     }}</span>
                   </td>
                   <td hlmTd>
@@ -89,8 +95,8 @@
                       [routerLink]="['/admin/staff', person.id]"
                       [queryParams]="paging()"
                       [state]="returnState()"
-                      [attr.aria-label]="'Ver detalle de ' + person.name"
-                      >Ver detalle</a
+                      [attr.aria-label]="t('common.viewDetailLabel', { name: person.name })"
+                      >{{ t("common.viewDetail") }}</a
                     >
                   </td>
                 </tr>
@@ -98,23 +104,27 @@
             </tbody>
           </table>
         </div>
-        <ul catalogMobile class="flex flex-col gap-4 p-4" aria-label="Personal registrado">
+        <ul
+          catalogMobile
+          class="flex flex-col gap-4 p-4"
+          [attr.aria-label]="t('directory.caption')"
+        >
           @for (person of rows(); track person.id) {
             <li class="min-w-0 rounded-xl border p-4">
               <div class="flex flex-wrap items-center gap-3">
                 <h2 class="min-w-0 flex-1 font-semibold break-words">{{ person.name }}</h2>
                 <span hlmBadge variant="outline">{{
-                  person.isActive ? "Activo" : "Inactivo"
+                  person.isActive ? t("common.active") : t("common.inactive")
                 }}</span>
               </div>
               <dl class="my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">Documento</dt>
+                <dt class="text-muted-foreground">{{ t("directory.document") }}</dt>
                 <dd class="break-words">{{ person.document }}</dd>
-                <dt class="text-muted-foreground">Correo</dt>
-                <dd class="break-all">{{ person.email ?? "No registrado" }}</dd>
-                <dt class="text-muted-foreground">Teléfono</dt>
-                <dd class="break-words">{{ person.phone ?? "No registrado" }}</dd>
-                <dt class="text-muted-foreground">Idioma</dt>
+                <dt class="text-muted-foreground">{{ t("directory.email") }}</dt>
+                <dd class="break-all">{{ person.email ?? t("common.notRegistered") }}</dd>
+                <dt class="text-muted-foreground">{{ t("directory.phone") }}</dt>
+                <dd class="break-words">{{ person.phone ?? t("common.notRegistered") }}</dd>
+                <dt class="text-muted-foreground">{{ t("directory.language") }}</dt>
                 <dd>{{ person.language }}</dd>
               </dl>
               <a
@@ -124,8 +134,8 @@
                 [routerLink]="['/admin/staff', person.id]"
                 [queryParams]="paging()"
                 [state]="returnState()"
-                [attr.aria-label]="'Ver detalle de ' + person.name"
-                >Ver detalle</a
+                [attr.aria-label]="t('common.viewDetailLabel', { name: person.name })"
+                >{{ t("common.viewDetail") }}</a
               >
             </li>
           }
@@ -134,13 +144,13 @@
         <div hlmEmpty class="min-h-64">
           <div hlmEmptyHeader>
             <h2 hlmEmptyTitle>
-              {{ page.total === 0 ? "No hay personal" : "Esta página ya no tiene registros" }}
+              {{ page.total === 0 ? t("directory.emptyTitle") : t("directory.outOfRangeTitle") }}
             </h2>
             <p hlmEmptyDescription>
               {{
                 page.total === 0
-                  ? "El servidor no devolvió personal para esta consulta."
-                  : "El catálogo cambió. Selecciona otra página o reintenta."
+                  ? t("directory.emptyDescription")
+                  : t("directory.outOfRangeDescription")
               }}
             </p>
           </div>
@@ -152,7 +162,7 @@
               (click)="retry()"
               [disabled]="list().refreshing"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           }
         </div>
@@ -161,13 +171,13 @@
     <ng-container catalogFooter>
       <p class="text-xs text-muted-foreground" role="status">
         @if (result(); as page) {
-          {{ rangeStart() }}–{{ rangeEnd() }} de {{ page.total }} registros
+          {{ t("directory.range", { start: rangeStart(), end: rangeEnd(), total: page.total }) }}
         } @else {
-          Resultados sin verificar
+          {{ t("directory.unverifiedRange") }}
         }
       </p>
       <app-table-pagination
-        label="Paginación de personal"
+        [label]="t('directory.paginationLabel')"
         [currentPage]="currentPage()"
         [pageCount]="pageCount()"
         [disabled]="list().loading || !result()"

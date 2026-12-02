@@ -1,6 +1,8 @@
 <main
   class="mx-auto flex w-full max-w-6xl flex-col gap-5 bg-background px-4 py-6 text-foreground sm:px-6"
 >
+  <!-- T8/S1: every string here is application copy from the owned RRHH catalog; the supplied
+       record, its calendar days, instants and weekly times are printed literally. -->
   <a
     hlmBtn
     variant="outline"
@@ -8,37 +10,41 @@
     routerLink="/admin/staff"
     [queryParams]="backContext()"
     [state]="backState()"
-    >Volver a personal</a
+    >{{ t("profile.back") }}</a
   >
   <app-catalog-frame
     titleId="staff-detail-title"
-    [title]="staff()?.name ?? 'Perfil de personal'"
-    description="Perfil registrado y restricciones semanales. La programación se confirma en el servidor."
+    [title]="staff()?.name ?? t('profile.fallbackTitle')"
+    [description]="t('profile.description')"
     [busy]="busy()"
   >
     @if (staff()) {
       <div catalogControls class="flex flex-wrap items-center gap-2">
-        <button hlmBtn type="button" [disabled]="busy()" (click)="edit()">Editar</button>
+        <button hlmBtn type="button" [disabled]="busy()" (click)="edit()">
+          {{ t("profile.edit") }}
+        </button>
         <button hlmBtn type="button" variant="outline" [disabled]="busy()" (click)="retry()">
-          Actualizar perfil
+          {{ t("profile.refresh") }}
         </button>
       </div>
     }
     @if (invalid()) {
       <div class="p-5">
         <div hlmAlert variant="destructive">
-          <h2 hlmAlertTitle>Identificador de personal inválido</h2>
-          <p hlmAlertDescription>Vuelve al listado y selecciona un registro de personal.</p>
+          <h2 hlmAlertTitle>{{ t("profile.invalidTitle") }}</h2>
+          <p hlmAlertDescription>{{ t("profile.invalidDescription") }}</p>
         </div>
       </div>
     } @else {
       @if (detail()?.loading) {
         <div role="status" class="flex min-h-48 items-center justify-center gap-3">
-          <hlm-spinner />Cargando perfil…
+          <hlm-spinner />{{ t("profile.loading") }}
         </div>
       }
       @if (detail()?.refreshing) {
-        <p role="status" class="px-5 py-3 text-sm text-muted-foreground">Actualizando perfil…</p>
+        <p role="status" class="px-5 py-3 text-sm text-muted-foreground">
+          {{ t("profile.refreshing") }}
+        </p>
       }
       @if (error()) {
         <div class="p-5">
@@ -47,15 +53,12 @@
             variant="destructive"
             [attr.data-staff-unavailable]="notFound() ? '' : null"
           >
-            <h2 hlmAlertTitle>{{ errorMessage() }}</h2>
+            <h2 hlmAlertTitle>{{ t(errorKey()) }}</h2>
             <div hlmAlertDescription>
               @if (notFound()) {
-                <p>
-                  El perfil no está disponible para esta sesión o ya no existe. Volver a consultarlo
-                  no cambiará el resultado.
-                </p>
+                <p>{{ t("profile.unavailable") }}</p>
               } @else if (staff()) {
-                <p>Los datos pueden estar desactualizados.</p>
+                <p>{{ t("common.stale") }}</p>
               }
             </div>
           </div>
@@ -68,7 +71,7 @@
               [disabled]="busy()"
               (click)="retry()"
             >
-              Reintentar
+              {{ t("common.retry") }}
             </button>
           }
         </div>
@@ -76,23 +79,22 @@
       @if (staff(); as person) {
         <div class="flex min-w-0 flex-col gap-6 p-5 sm:p-6">
           <span hlmBadge variant="outline" class="self-start">{{
-            person.isActive ? "Activo" : "Inactivo"
+            person.isActive ? t("common.active") : t("common.inactive")
           }}</span>
           <dl class="grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
-            @for (field of fields(); track field[0]) {
+            @for (field of fields(); track field.labelKey) {
               <div class="min-w-0">
-                <dt class="text-xs text-muted-foreground">{{ field[0] }}</dt>
+                <dt class="text-xs text-muted-foreground">{{ t(field.labelKey) }}</dt>
                 <dd class="mt-1 break-words text-sm whitespace-pre-wrap">
-                  {{ field[1] ?? "No registrado" }}
+                  {{ field.value ?? t("common.notRegistered") }}
                 </dd>
               </div>
             }
           </dl>
           <section aria-labelledby="staff-account-title" class="min-w-0">
-            <h2 id="staff-account-title" class="text-sm font-semibold">Cuenta de acceso</h2>
+            <h2 id="staff-account-title" class="text-sm font-semibold">{{ t("account.title") }}</h2>
             <p class="mt-1 max-w-prose text-xs text-muted-foreground">
-              La cuenta PERSONAL_CAMPO es la que consulta «Mis servicios» con las órdenes asignadas
-              a esta ficha. Se crea, se reactiva o se da de baja desde «Editar».
+              {{ t("account.description") }}
             </p>
             <div
               class="mt-4 flex flex-col gap-3 rounded-lg border p-4"
@@ -100,22 +102,21 @@
             >
               <div class="min-w-0">
                 @if (person.accountEmail) {
-                  <p class="text-sm font-medium">Cuenta de acceso activa</p>
+                  <p class="text-sm font-medium">{{ t("account.active") }}</p>
                   <p class="mt-1 break-words text-sm">{{ person.accountEmail }}</p>
                 } @else {
-                  <p class="text-sm font-medium">Sin cuenta de acceso</p>
+                  <p class="text-sm font-medium">{{ t("account.none") }}</p>
                   <p class="mt-1 text-xs text-muted-foreground">
-                    Esta ficha no tiene acceso activo: no puede consultar sus servicios. Una cuenta
-                    retirada no se muestra acá.
+                    {{ t("account.noneDescription") }}
                   </p>
                 }
               </div>
             </div>
           </section>
           <section aria-labelledby="staff-weekly-title" class="min-w-0">
-            <h2 id="staff-weekly-title" class="text-sm font-semibold">Disponibilidad semanal</h2>
+            <h2 id="staff-weekly-title" class="text-sm font-semibold">{{ t("weekly.title") }}</h2>
             <p class="mt-1 max-w-prose text-xs text-muted-foreground">
-              Horarios semanales registrados; no confirman espacios libres para reservas.
+              {{ t("weekly.description") }}
             </p>
             @if (person.availability.length) {
               <ol class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -124,11 +125,11 @@
                     <h3 class="text-sm font-semibold">{{ slot.weekday }}</h3>
                     <dl class="mt-2 grid gap-2 text-sm">
                       <div>
-                        <dt class="text-xs text-muted-foreground">Inicio</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("weekly.start") }}</dt>
                         <dd class="break-words tabular-nums">{{ slot.startTime }}</dd>
                       </div>
                       <div>
-                        <dt class="text-xs text-muted-foreground">Fin</dt>
+                        <dt class="text-xs text-muted-foreground">{{ t("weekly.end") }}</dt>
                         <dd class="break-words tabular-nums">{{ slot.endTime }}</dd>
                       </div>
                     </dl>
@@ -138,9 +139,9 @@
             } @else {
               <div hlmEmpty class="mt-4">
                 <div hlmEmptyHeader>
-                  <h3 hlmEmptyTitle>Sin restricción semanal registrada</h3>
+                  <h3 hlmEmptyTitle>{{ t("weekly.emptyTitle") }}</h3>
                   <p hlmEmptyDescription>
-                    La asignación y los conflictos de horario se validan en el servidor.
+                    {{ t("weekly.emptyDescription") }}
                   </p>
                 </div>
               </div>
@@ -149,7 +150,7 @@
         </div>
       } @else if (!detail()?.loading && !error()) {
         <p role="status" class="p-5 text-sm text-muted-foreground">
-          No hay un perfil verificado para esta sesión.
+          {{ t("profile.unverified") }}
         </p>
       }
     }
