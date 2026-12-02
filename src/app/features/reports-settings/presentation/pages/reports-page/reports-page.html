@@ -4,8 +4,8 @@
   <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
     <app-catalog-frame
       titleId="report-table-title"
-      title="Reporte generado"
-      description="Elegí un tipo del catálogo del servidor y, si querés, acotá el período. Generar registra el reporte en el servidor."
+      [title]="t('table.title')"
+      [description]="t('table.description')"
       [busy]="busy()"
     >
       <div catalogFooter class="flex flex-wrap items-center justify-end gap-2">
@@ -19,7 +19,7 @@
           (click)="generate()"
         >
           <ng-icon name="lucideChartColumn" aria-hidden="true" size="16" />
-          Generar
+          {{ t("action.generate") }}
         </button>
         <button
           hlmBtn
@@ -31,7 +31,7 @@
           (click)="downloadCsv()"
         >
           <ng-icon name="lucideFileDown" aria-hidden="true" size="16" />
-          Descargar CSV
+          {{ t("action.download") }}
         </button>
       </div>
 
@@ -44,20 +44,19 @@
         />
 
         <p class="text-xs text-muted-foreground">
-          Dejá las fechas en blanco para usar el período por defecto del servidor. Un período es
-          desde/hasta inclusive.
+          {{ t("period.hint") }}
         </p>
 
-        @if (periodError(); as message) {
-          <p role="alert" class="text-sm text-destructive">{{ message }}</p>
+        @if (periodInvalid()) {
+          <p role="alert" class="text-sm text-destructive">{{ t("error.invalidPeriod") }}</p>
         }
 
         @if (typesLoading()) {
-          <p role="status" class="text-sm text-muted-foreground">Cargando tipos de reporte…</p>
+          <p role="status" class="text-sm text-muted-foreground">{{ t("types.loading") }}</p>
         }
 
         @if (typesRefreshing()) {
-          <p role="status" class="text-sm text-muted-foreground">Actualizando tipos de reporte…</p>
+          <p role="status" class="text-sm text-muted-foreground">{{ t("types.refreshing") }}</p>
         }
 
         @if (typesError(); as message) {
@@ -67,19 +66,19 @@
           >
             <p class="text-sm text-destructive">{{ message }}</p>
             <button hlmBtn type="button" variant="outline" size="sm" (click)="retryTypes()">
-              Reintentar tipos de reporte
+              {{ t("types.retry") }}
             </button>
           </div>
         }
 
         @if (!typesLoading() && !typesError() && typesVerified() && !typeOptions().length) {
           <p class="text-sm text-muted-foreground">
-            El servidor no ofreció ningún tipo de reporte disponible.
+            {{ t("types.empty") }}
           </p>
         }
 
         @if (downloading()) {
-          <p role="status" class="text-sm text-muted-foreground">Descargando CSV…</p>
+          <p role="status" class="text-sm text-muted-foreground">{{ t("download.loading") }}</p>
         }
 
         @if (downloadError(); as message) {
@@ -96,7 +95,7 @@
         }
 
         @if (generatingHere()) {
-          <p role="status" class="text-sm text-muted-foreground">Generando reporte…</p>
+          <p role="status" class="text-sm text-muted-foreground">{{ t("generate.loading") }}</p>
         }
 
         @if (generationError(); as message) {
@@ -106,9 +105,7 @@
           >
             <p class="text-sm text-destructive">{{ message }}</p>
             <p class="text-xs text-muted-foreground">
-              La generación no llegó a confirmarse, así que el resultado es desconocido: si el
-              servidor alcanzó a registrarla, volver a generar crearía un registro nuevo. Revisá el
-              historial antes de reintentar. No se reintenta solo.
+              {{ t("generate.errorNote") }}
             </p>
             <button
               hlmBtn
@@ -118,14 +115,14 @@
               [disabled]="!canGenerate()"
               (click)="generate()"
             >
-              Reintentar generación
+              {{ t("generate.retry") }}
             </button>
           </div>
         }
 
         @if (report(); as table) {
           <p class="text-sm text-muted-foreground">
-            {{ table.title }} · período devuelto por el servidor:
+            {{ t("report.period", { title: table.title }) }}
             <time [attr.datetime]="table.from" data-report-period-from>{{ table.from }}</time>
             –
             <time [attr.datetime]="table.to" data-report-period-to>{{ table.to }}</time>
@@ -133,7 +130,9 @@
           <div hlmTableContainer>
             <table hlmTable data-report-table>
               <caption class="sr-only">
-                Celdas tal como las devolvió el servidor, en el orden del documento
+                {{
+                  t("report.caption")
+                }}
               </caption>
               <thead hlmTHead>
                 <tr hlmTr>
@@ -154,7 +153,7 @@
                 } @empty {
                   <tr hlmTr>
                     <td hlmTd [attr.colspan]="table.columns.length" class="text-muted-foreground">
-                      El reporte se generó sin filas.
+                      {{ t("report.noRows") }}
                     </td>
                   </tr>
                 }
@@ -163,7 +162,7 @@
           </div>
         } @else if (!generatingHere() && !generationError()) {
           <p class="text-sm text-muted-foreground" data-report-empty>
-            Todavía no generaste un reporte para este tipo y período.
+            {{ t("report.empty") }}
           </p>
         }
       </div>
@@ -171,8 +170,8 @@
 
     <app-catalog-frame
       titleId="report-history-title"
-      title="Historial de reportes generados"
-      description="Reportes registrados por el servidor, ordenados por el servidor."
+      [title]="t('history.title')"
+      [description]="t('history.description')"
       [busy]="history().loading"
     >
       <div catalogControls class="flex flex-wrap items-end gap-2">
@@ -185,18 +184,18 @@
           [disabled]="history().loading"
           (click)="retryHistory()"
         >
-          Actualizar historial
+          {{ t("history.refresh") }}
         </button>
       </div>
 
       <div class="flex flex-col gap-3 p-4">
         @if (history().loading) {
-          <p role="status" class="text-sm text-muted-foreground">Cargando historial de reportes…</p>
+          <p role="status" class="text-sm text-muted-foreground">{{ t("history.loading") }}</p>
         }
 
         @if (history().refreshing) {
           <p role="status" class="text-sm text-muted-foreground">
-            Actualizando historial de reportes…
+            {{ t("history.refreshing") }}
           </p>
         }
 
@@ -207,33 +206,35 @@
           >
             @if (historyRows().length) {
               <p class="text-sm font-medium text-destructive">
-                El historial puede estar desactualizado.
+                {{ t("history.stale") }}
               </p>
             }
             <p class="text-sm text-destructive">{{ message }}</p>
             <button hlmBtn type="button" variant="outline" size="sm" (click)="retryHistory()">
-              Reintentar historial
+              {{ t("history.retry") }}
             </button>
           </div>
         }
 
         @if (historyEmpty()) {
           <p class="text-sm text-muted-foreground" data-history-empty>
-            Todavía no se generó ningún reporte en el servidor.
+            {{ t("history.empty") }}
           </p>
         } @else if (historyRows().length) {
           <div hlmTableContainer>
             <table hlmTable data-history-table>
               <caption class="sr-only">
-                Reportes registrados por el servidor, ordenados por el servidor
+                {{
+                  t("history.caption")
+                }}
               </caption>
               <thead hlmTHead>
                 <tr hlmTr>
-                  <th hlmTh scope="col">Tipo</th>
-                  <th hlmTh scope="col">Formato</th>
-                  <th hlmTh scope="col">Parámetros</th>
-                  <th hlmTh scope="col">Usuario</th>
-                  <th hlmTh scope="col">Generado</th>
+                  <th hlmTh scope="col">{{ t("history.columnType") }}</th>
+                  <th hlmTh scope="col">{{ t("history.columnFormat") }}</th>
+                  <th hlmTh scope="col">{{ t("history.columnParameters") }}</th>
+                  <th hlmTh scope="col">{{ t("history.columnUser") }}</th>
+                  <th hlmTh scope="col">{{ t("history.columnGenerated") }}</th>
                 </tr>
               </thead>
               <tbody hlmTBody>
@@ -262,16 +263,22 @@
       >
         <span data-history-range>
           @if (historyTotal() !== undefined && historyRows().length) {
-            Mostrando {{ rangeStart() }}–{{ rangeEnd() }} de {{ historyTotal() }}
+            {{
+              t("history.range", {
+                start: rangeStart(),
+                end: rangeEnd(),
+                total: historyTotal() ?? 0
+              })
+            }}
           } @else if (historyTotal() === 0) {
-            Sin registros
+            {{ t("history.noRows") }}
           } @else {
-            Historial sin verificar
+            {{ t("history.unverified") }}
           }
         </span>
         @if (historyTotal() !== undefined && historyRows().length) {
           <app-table-pagination
-            label="Paginación del historial de reportes"
+            [label]="t('history.pagination')"
             [currentPage]="currentPage()"
             [pageCount]="pageCount()"
             [disabled]="history().loading"

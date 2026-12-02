@@ -18,6 +18,8 @@ import {
   CatalogFilterSelect,
   CatalogFilters
 } from "@/app/shared/components/catalog-filters/catalog-filters"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { ReportsMessageKey, reportsMessage } from "../../i18n/reports.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { HlmTableImports } from "@spartan-ng/helm/table"
 import { TablePagination } from "@/app/shared/components/table-pagination/table-pagination"
@@ -41,45 +43,38 @@ import { ReportsSettingsErrorCode } from "../../../domain/errors/reports-setting
 import { ReportCsvDownload } from "../../../infrastructure/export/report-csv-download"
 import { ReportsStore } from "../../state/reports.store"
 
-/** One message per closed error code: a 403 is a permission error, never an empty screen. */
-const errorMessages: Record<ReportsSettingsErrorCode, string> = {
-  VALIDATION: "El tipo o el período elegido no es válido. Revisalo y volvé a intentar.",
-  UNAUTHENTICATED: "Tu sesión no está disponible. Iniciá sesión de nuevo para ver los reportes.",
-  FORBIDDEN:
-    "No tenés permiso para ver ni generar reportes. El backend exige la autoridad REPORTE_LEER.",
-  NETWORK: "No se pudo contactar al servidor. Volvé a intentar cuando esté disponible.",
-  NOT_FOUND: "El servidor no encontró el recurso solicitado.",
-  CONFLICT: "Ya hay una generación en curso. Esperá a que termine antes de generar otra.",
-  INVALID_RESPONSE: "El servidor devolvió una respuesta inesperada para el reporte.",
-  UNEXPECTED: "Ocurrió un error inesperado al leer el reporte.",
-  UNSUPPORTED: "El servidor no expone esta operación."
+/** One message key per closed error code: a 403 is a permission error, never an empty screen. */
+const errorMessageKeys: Record<ReportsSettingsErrorCode, ReportsMessageKey> = {
+  VALIDATION: "error.validation",
+  UNAUTHENTICATED: "error.unauthenticated",
+  FORBIDDEN: "error.forbidden",
+  NETWORK: "error.network",
+  NOT_FOUND: "error.notFound",
+  CONFLICT: "error.conflict",
+  INVALID_RESPONSE: "error.invalidResponse",
+  UNEXPECTED: "error.unexpected",
+  UNSUPPORTED: "error.unsupported"
 }
-
-const invalidPeriodMessage =
-  "El período elegido no es válido: usá fechas reales y una fecha desde que no sea posterior a la hasta."
 
 /** Download-specific copy: a CONFLICT here means another download, never another generation. */
-const downloadMessages: Partial<Record<ReportsSettingsErrorCode, string>> = {
-  CONFLICT: "Ya hay una descarga en curso. Esperá a que termine antes de descargar de nuevo.",
-  VALIDATION:
-    "El reporte generado ya no corresponde al tipo y período elegidos. Volvé a generarlo antes de descargarlo.",
-  UNSUPPORTED: "El navegador no pudo iniciar la descarga del CSV.",
-  INVALID_RESPONSE: "El servidor devolvió un archivo que no se puede descargar como CSV.",
-  UNEXPECTED: "El navegador no pudo iniciar la descarga del CSV."
+const downloadMessageKeys: Partial<Record<ReportsSettingsErrorCode, ReportsMessageKey>> = {
+  CONFLICT: "download.conflict",
+  VALIDATION: "download.validation",
+  UNSUPPORTED: "download.unsupported",
+  INVALID_RESPONSE: "download.invalidResponse",
+  UNEXPECTED: "download.unexpected"
 }
 
-const downloadMessage = (code: ReportsSettingsErrorCode): string =>
-  downloadMessages[code] ?? errorMessages[code]
+const downloadMessageKey = (code: ReportsSettingsErrorCode): ReportsMessageKey =>
+  downloadMessageKeys[code] ?? errorMessageKeys[code]
 
 /**
  * A failed download is never reported as "nothing was registered": the server can register the
  * record and still fail on the way back, and a same-page retry would then duplicate the history.
  */
-const downloadUnknownNote =
-  "El resultado de la descarga es desconocido: el servidor pudo haber registrado el reporte igual. Revisá el historial antes de volver a descargar. No se reintenta solo."
+const downloadUnknownKey: ReportsMessageKey = "download.noteUnknown"
 
-const downloadRegisteredNote =
-  "El servidor ya registró el reporte en el historial; la descarga del archivo no llegó a iniciarse."
+const downloadRegisteredKey: ReportsMessageKey = "download.noteRegistered"
 
 const initialPage: NormalizedPagination = { offset: 0, limit: 20 }
 
@@ -133,6 +128,8 @@ export class ReportsPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
   private readonly toast = inject(HotToastService)
   private readonly download = inject(ReportCsvDownload)
+  /** Inherited from the `/admin` shell: this page never installs its own scope. */
+  private readonly i18n = inject(LocaleScope)
   /** The single subscription owners: every read and every explicit action flows through them. */
   private readonly typesReads = new Subject<boolean | null>()
   private readonly historyReads = new Subject<ReadRequest | null>()
@@ -145,7 +142,8 @@ export class ReportsPage implements OnInit {
   readonly type = signal("")
   readonly from = signal("")
   readonly to = signal("")
-  readonly periodError = signal("")
+  /** A refused period is a state, so its copy is resolved in the template's locale. */
+  readonly periodInvalid = signal(false)
 
   private readonly requested = signal<NormalizedPagination>(initialPage)
   readonly catalog = computed(() => this.store.selectTypes())
@@ -153,7 +151,7 @@ export class ReportsPage implements OnInit {
   readonly typesRefreshing = computed(() => this.catalog().refreshing)
   readonly typesError = computed(() => {
     const code = this.catalog().error?.code
-    return code ? errorMessages[code] : ""
+    return code ? this.t(errorMessageKeys[code]) : ""
   })
   readonly typesVerified = computed(() => this.catalog().result !== undefined)
   readonly typeOptions = computed<readonly { value: string; label: string }[]>(() => {
@@ -163,21 +161,21 @@ export class ReportsPage implements OnInit {
     // A chosen type the refreshed catalog no longer offers stays visible and unselectable
     // for dispatch, instead of silently becoming another type.
     return chosen && !loaded.some(item => item.type === chosen)
-      ? [...options, { value: chosen, label: `${chosen} · no disponible` }]
+      ? [...options, { value: chosen, label: this.t("fields.typeUnavailable", { type: chosen }) }]
       : options
   })
   readonly typeSelects = computed<readonly CatalogFilterSelect[]>(() => [
     {
       id: "report-type",
-      label: "Tipo de reporte",
-      allLabel: "Elegí un tipo",
+      label: this.t("fields.type"),
+      allLabel: this.t("fields.typePlaceholder"),
       value: this.type(),
       options: this.typeOptions()
     }
   ])
   readonly periodDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "report-from", label: "Desde", value: this.from() },
-    { id: "report-to", label: "Hasta", value: this.to() }
+    { id: "report-from", label: this.t("dates.from"), value: this.from() },
+    { id: "report-to", label: this.t("dates.to"), value: this.to() }
   ])
   /** The captured request the screen currently describes, or `undefined` without a type. */
   readonly request = computed<GenerateReportParams | undefined>(() =>
@@ -201,8 +199,17 @@ export class ReportsPage implements OnInit {
   })
   readonly generating = computed(() => this.store.generating())
   readonly downloading = computed(() => this.store.downloading())
-  readonly downloadError = signal("")
-  readonly downloadNote = signal("")
+  /** Stored as keys so a confirmed language change re-renders the failure and its note. */
+  private readonly downloadErrorKey = signal<ReportsMessageKey | null>(null)
+  private readonly downloadNoteKey = signal<ReportsMessageKey | null>(null)
+  readonly downloadError = computed(() => {
+    const key = this.downloadErrorKey()
+    return key ? this.t(key) : ""
+  })
+  readonly downloadNote = computed(() => {
+    const key = this.downloadNoteKey()
+    return key ? this.t(key) : ""
+  })
   readonly generatingHere = computed(() => {
     const entry = this.reportEntry()
     return (
@@ -215,7 +222,7 @@ export class ReportsPage implements OnInit {
     const entry = this.reportEntry()
     if (!entry.error || !entry.params) return ""
     return reportRequestKey(entry.params) === this.requestKey()
-      ? errorMessages[entry.error.code]
+      ? this.t(errorMessageKeys[entry.error.code])
       : ""
   })
   /** A type must be a verified catalog choice; an unknown type is never sent. */
@@ -226,7 +233,7 @@ export class ReportsPage implements OnInit {
   readonly canGenerate = computed(
     () =>
       this.typeVerified() &&
-      !this.periodError() &&
+      !this.periodInvalid() &&
       !this.generating() &&
       this.request() !== undefined
   )
@@ -241,7 +248,7 @@ export class ReportsPage implements OnInit {
   readonly historyRows = computed(() => this.history().result?.items ?? [])
   readonly historyError = computed(() => {
     const code = this.history().error?.code
-    return code ? errorMessages[code] : ""
+    return code ? this.t(errorMessageKeys[code]) : ""
   })
   readonly historyEmpty = computed(
     () => this.history().result !== undefined && this.historyRows().length === 0
@@ -265,6 +272,11 @@ export class ReportsPage implements OnInit {
   )
   readonly historyTotal = computed(() => this.history().result?.total)
   readonly busy = computed(() => this.typesLoading() || this.history().loading || this.generating())
+
+  /** Copy of this page in the locale the admin shell applies; server values never go through it. */
+  t(key: ReportsMessageKey, params?: { readonly [name: string]: string | number }): string {
+    return reportsMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.historyReads
@@ -309,7 +321,7 @@ export class ReportsPage implements OnInit {
         result.either(
           table => {
             // Confirmed generation only: one generic toast and exactly one history read.
-            this.toast.success(`Reporte "${table.title}" generado correctamente.`)
+            this.toast.success(this.t("toast.generated", { title: table.title }))
             this.historyReads.next({ query: this.effectiveQuery(), force: true })
           },
           // A failed generation invalidates nothing and reads nothing: the error stays
@@ -338,8 +350,8 @@ export class ReportsPage implements OnInit {
           // Unknown outcome on purpose: the server may have registered it anyway. Nothing is
           // read and nothing is retried; the user decides whether to ask again.
           error => {
-            this.downloadError.set(downloadMessage(error.code))
-            this.downloadNote.set(downloadUnknownNote)
+            this.downloadErrorKey.set(downloadMessageKey(error.code))
+            this.downloadNoteKey.set(downloadUnknownKey)
           }
         )
       })
@@ -366,7 +378,7 @@ export class ReportsPage implements OnInit {
       ...(this.from().trim() ? { from: this.from() } : {}),
       ...(this.to().trim() ? { to: this.to() } : {})
     })
-    this.periodError.set(period ? "" : invalidPeriodMessage)
+    this.periodInvalid.set(!period)
   }
 
   /** The only path to a generation request in this screen. */
@@ -374,8 +386,8 @@ export class ReportsPage implements OnInit {
     if (this.destroyRef.destroyed || !this.canGenerate()) return
     const request = this.request()
     if (!request) return
-    this.downloadError.set("")
-    this.downloadNote.set("")
+    this.downloadErrorKey.set(null)
+    this.downloadNoteKey.set(null)
     this.generations.next(request)
   }
 
@@ -388,8 +400,8 @@ export class ReportsPage implements OnInit {
     if (this.destroyRef.destroyed || !this.canDownload()) return
     const request = this.request()
     if (!request) return
-    this.downloadError.set("")
-    this.downloadNote.set("")
+    this.downloadErrorKey.set(null)
+    this.downloadNoteKey.set(null)
     this.downloads.next(request)
   }
 
@@ -454,12 +466,12 @@ export class ReportsPage implements OnInit {
   private startDownload(file: ReportCsvFile, request: GenerateReportParams): void {
     this.download.download(file, request).either(
       () => {
-        this.toast.success("Descarga del reporte iniciada.")
+        this.toast.success(this.t("toast.downloadStarted"))
       },
       error => {
-        this.downloadError.set(downloadMessage(error.code))
+        this.downloadErrorKey.set(downloadMessageKey(error.code))
         // The registration did happen: say so instead of implying an unknown outcome.
-        this.downloadNote.set(downloadRegisteredNote)
+        this.downloadNoteKey.set(downloadRegisteredKey)
       }
     )
   }
