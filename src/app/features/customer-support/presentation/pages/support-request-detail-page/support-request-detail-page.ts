@@ -21,6 +21,8 @@ import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { BrnDialogRef } from "@spartan-ng/brain/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 import { CustomerSupportError } from "../../../domain/errors/customer-support.error"
@@ -35,17 +37,18 @@ import {
 } from "../../components/support-state-dialog/support-state-dialog"
 import { SupportRequestsStore } from "../../state/support-requests.store"
 import {
+  SupportAdminMessageKey,
+  supportAdminDetailErrorKey,
+  supportAdminMessage
+} from "../../i18n/support-admin.messages"
+import {
   supportFilterContext,
   supportListParams,
   supportPageContext,
   supportRouteId
 } from "../support-page-context"
 
-type DetailField = readonly [label: string, value: string | number | null]
-
-// S7: the backend redacts the staff author as a null `autor`; the label states that
-// absence instead of falling back to another field of the record.
-const redactedAuthor = "Autor no mostrado"
+type DetailField = readonly [label: SupportAdminMessageKey, value: string | number | null]
 
 @Component({
   selector: "app-support-request-detail-page",
@@ -67,6 +70,8 @@ export class SupportRequestDetailPage {
   private readonly store = inject(SupportRequestsStore)
   private readonly dialogs = inject(HlmDialogService)
   private readonly toast = inject(HotToastService)
+  /** The locale scope the `/admin` shell installs; this page never installs its own. */
+  private readonly i18n = inject(LocaleScope)
   private dialog: BrnDialogRef | undefined
   private dialogIdentity: object | undefined
   /** The root store owns the shared pending gate; the page only mirrors it into controls. */
@@ -114,37 +119,31 @@ export class SupportRequestDetailPage {
     const request = this.request()
     return request
       ? [
-          ["Cliente", request.customerName],
-          ["Cliente (ID)", request.customerId],
-          ["Tipo de atención (ID)", request.requestTypeId],
+          ["detail.customer", request.customerName],
+          ["detail.customerId", request.customerId],
+          ["detail.requestTypeId", request.requestTypeId],
           [
-            "Requiere respuesta",
-            request.requiresResponse ? "Sí, requiere respuesta" : "No requiere respuesta"
+            "detail.requiresResponse",
+            request.requiresResponse
+              ? this.t("common.requiresResponseYes")
+              : this.t("common.requiresResponseNo")
           ],
           // Explicit offsets become UTC instants; neither date is re-zoned for display.
-          ["Registro (UTC)", request.registeredAt.toISOString()],
-          ["Cierre (UTC)", request.closedAt ? request.closedAt.toISOString() : null]
+          ["detail.registered", request.registeredAt.toISOString()],
+          ["detail.closed", request.closedAt ? request.closedAt.toISOString() : null]
         ]
       : []
   })
-  readonly errorMessage = computed(() => {
-    switch (this.error()?.code) {
-      case "NOT_FOUND":
-        return "No se encontró la atención."
-      case "FORBIDDEN":
-        return "No tienes permiso para consultar esta atención."
-      case "INVALID_RESPONSE":
-        return "La respuesta del servicio no es válida. Reintenta la consulta."
-      case "UNAUTHENTICATED":
-        return "La sesión no está disponible. Vuelve a iniciar sesión."
-      case "VALIDATION":
-        return "El identificador de la atención no es válido."
-      case "UNAVAILABLE":
-        return "El servicio de soporte no está disponible en este momento."
-      default:
-        return "No se pudo cargar la atención. Inténtalo de nuevo."
-    }
-  })
+  /**
+   * A read failure is a copy key mapped by documented code, never the store's own message, and
+   * never the backend text: a later locale change re-renders the alert already painted.
+   */
+  readonly errorMessage = computed(() => this.t(supportAdminDetailErrorKey(this.error()?.code)))
+
+  /** Resolved at paint time, so a confirmed locale change re-renders this page's own copy. */
+  t(key: SupportAdminMessageKey, params?: MessageParams): string {
+    return supportAdminMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -203,11 +202,11 @@ export class SupportRequestDetailPage {
 
   /** The supplied author is shown as it arrived; a null author is stated, never inferred. */
   authorLabel(followUp: SupportFollowUpView): string {
-    return followUp.author ?? redactedAuthor
+    return followUp.author ?? this.t("detail.redactedAuthor")
   }
 
   originLabel(followUp: SupportFollowUpView): string {
-    return followUp.isFromCustomer ? "Del cliente" : "Del personal"
+    return this.t(followUp.isFromCustomer ? "detail.fromCustomer" : "detail.fromStaff")
   }
 
   /** GET-only retry of the observed id: this consumer never replays a write. */
@@ -237,7 +236,7 @@ export class SupportRequestDetailPage {
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
       onSaved: () => {
-        if (current()) this.toast.success("Mensaje agregado correctamente.")
+        if (current()) this.toast.success(this.t("detail.messageSaved"))
       }
     }
     this.dialog = this.dialogs.open(SupportMessageDialog, {
@@ -270,7 +269,7 @@ export class SupportRequestDetailPage {
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
       onSaved: () => {
-        if (current()) this.toast.success("Estado de la atención actualizado correctamente.")
+        if (current()) this.toast.success(this.t("detail.stateSaved"))
       }
     }
     this.dialog = this.dialogs.open(SupportStateDialog, {

@@ -1,11 +1,12 @@
 import { provideHttpClient } from "@angular/common/http"
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing"
-import { Component, PLATFORM_ID } from "@angular/core"
+import { Component, PLATFORM_ID, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -56,15 +57,18 @@ const detailDto = (
 
 async function setup(
   url = "/admin/support/17",
-  options: { server?: boolean; guest?: boolean } = {}
+  options: { server?: boolean; guest?: boolean; locale?: () => "es" | "en" } = {}
 ) {
   const session = new BehaviorSubject<AuthSession | null>(options.guest ? null : identity())
   const observeSession = vi.fn(() => session.asObservable())
+  const scope = options.locale
+    ? { providers: [...provideLocaleScope(() => () => options.locale!())] }
+    : {}
   TestBed.configureTestingModule({
     providers: [
       provideRouter([
         { path: "admin/support", component: SupportInboxDestination },
-        { path: "admin/support/:id", component: SupportRequestDetailPage }
+        { path: "admin/support/:id", component: SupportRequestDetailPage, ...scope }
       ]),
       provideCustomerSupportReads(),
       provideHttpClient(),
@@ -97,9 +101,9 @@ async function setup(
     await router.navigateByUrl(target)
     await settle()
   }
-  const retry = async () => {
+  const retry = async (pattern: RegExp = /reintentar/i) => {
     const button = Array.from(element().querySelectorAll<HTMLButtonElement>("button")).find(item =>
-      /reintentar/i.test(item.textContent ?? "")
+      pattern.test(item.textContent ?? "")
     )
     expect(button, "Visible explicit retry action").toBeDefined()
     expect(button!.disabled).toBe(false)
@@ -519,5 +523,97 @@ describe("SupportRequestDetailPage", () => {
       expect(back()?.search, url).toBe(search)
       app.http.expectNone(() => true)
     }
+  })
+
+  /**
+   * T8/S1 — the staff detail keeps its copy in the support-owned catalog, so it follows the
+   * `/admin` locale scope. Every backend value (subject, names, codes, instants, message, ids)
+   * stays literal, and the read/write contract does not change.
+   */
+  describe("SupportRequestDetailPage in the English locale", () => {
+    it("renders its structural copy in English and keeps the supplied record literal", async () => {
+      const app = await setup("/admin/support/17", { locale: () => "en" })
+      expect(app.text()).toMatch(/Loading case/)
+      expect(app.text()).not.toContain("Cliente autorizado")
+
+      app.pending().flush(detailDto())
+      await app.settle()
+
+      const text = app.text()
+      expect(app.element().querySelector("app-catalog-frame h1")?.textContent).toContain(
+        "Case detail"
+      )
+      expect(text).toContain("Registered support case with its follow-up")
+      // Supplied values stay exactly as the backend sent them.
+      expect(text).toContain("No puedo ver mi factura")
+      expect(text).toContain("Cliente autorizado")
+      expect(text).toContain("RECIBIDA · Recibida")
+      expect(text).toContain("Yes, a reply is required")
+      expect(text).toContain("2026-03-02T09:30:00.000Z")
+      expect(text).toContain("Not registered")
+      expect(text).toContain("Descripción literal de la atención")
+      expect(text).toContain("Related order")
+      expect(text).toContain("ORD-41")
+      expect(text).toContain("Follow-up")
+      expect(text).toContain("From staff")
+      expect(text).toContain("Agente de soporte")
+      expect(text).toContain("Revisando el caso")
+      // Neither the back link nor the two write affordances keep page-authored Spanish.
+      expect(app.links().find(link => link.path === "/admin/support")?.label).toBe(
+        "Back to support"
+      )
+      expect(
+        [...app.element().querySelectorAll("app-catalog-frame header button")].map(button =>
+          button.textContent?.trim()
+        )
+      ).toEqual(["Add message", "Change status"])
+      expect(text).not.toMatch(
+        /Detalle de atención|Volver a soporte|Cargando atención|No registrado|Seguimiento|Autor no mostrado|Del personal/
+      )
+      app.http.expectNone(() => true)
+    })
+
+    it("reports a denied read and the retry, and lists no follow-ups, in English", async () => {
+      const app = await setup("/admin/support/17", { locale: () => "en" })
+      app
+        .pending()
+        .flush({ mensaje: "Private backend failure" }, { status: 403, statusText: "Forbidden" })
+      await app.settle()
+      expect(app.text()).toMatch(/You do not have permission to view this support case/)
+      expect(app.text()).not.toContain("Private backend failure")
+      expect(app.text()).not.toContain("Cliente autorizado")
+
+      await app.retry(/retry/i)
+      app.pending().flush(detailDto(17, {}, []))
+      await app.settle()
+      expect(app.text()).toContain("No follow-ups recorded")
+      expect(app.text()).toContain("The server returned no follow-up messages for this case.")
+      expect(app.text()).not.toMatch(/Sin seguimientos|no tienes permiso/i)
+      app.http.expectNone(() => true)
+    })
+
+    it("re-renders the verified record in another locale without another read", async () => {
+      const locale = signal<"es" | "en">("es")
+      const app = await setup("/admin/support/17", { locale: () => locale() })
+      app.pending().flush(detailDto())
+      await app.settle()
+      expect(app.element().querySelector("app-catalog-frame h1")?.textContent).toContain(
+        "Detalle de atención"
+      )
+      locale.set("en")
+      await app.settle()
+      // Labels, the derived reply text and the timeline all follow the confirmed locale.
+      const text = app.text()
+      expect(app.element().querySelector("app-catalog-frame h1")?.textContent).toContain(
+        "Case detail"
+      )
+      expect(text).toContain("Yes, a reply is required")
+      expect(text).toContain("From staff")
+      expect(text).toContain("Registered support case with its follow-up")
+      // The verified record and its instants survive the change: no new read is dispatched.
+      expect(text).toContain("No puedo ver mi factura")
+      expect(text).toContain("2026-03-02T09:30:00.000Z")
+      app.http.expectNone(() => true)
+    })
   })
 })
