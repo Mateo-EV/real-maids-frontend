@@ -1,16 +1,18 @@
 import { provideHttpClient } from "@angular/common/http"
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing"
-import { Component, PLATFORM_ID } from "@angular/core"
+import { Component, PLATFORM_ID, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, of } from "rxjs"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ADMIN_ROUTES } from "@/app/experiences/admin/admin.routes"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
+import { AuthError } from "@/app/features/auth/domain/errors/auth.error"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { Result } from "@/app/shared/utils/result"
 import { DASHBOARD_ROUTES } from "../../../dashboard.routes"
 import { provideDashboardReads } from "../../../dashboard.providers"
 
@@ -61,7 +63,10 @@ async function setup() {
         useValue: {
           session: () => session.value,
           restoreSession: () => of(session.value),
-          logout: () => undefined
+          logout: () => undefined,
+          // The admin shell reads its own-preference write state while rendering (T3/S1,S3).
+          languageUpdating: signal(false),
+          updateLanguage: vi.fn(() => of(Result.failure(new AuthError("UNEXPECTED"))))
         }
       },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session.asObservable() } }

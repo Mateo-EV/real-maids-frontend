@@ -4,20 +4,20 @@
   <header class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 id="dashboard-title" class="text-2xl font-bold tracking-tight text-primary">
-        Panel operativo
+        {{ t("page.title") }}
       </h1>
-      <p class="mt-1 text-sm text-muted-foreground">Resumen de servicios, órdenes y solicitudes.</p>
+      <p class="mt-1 text-sm text-muted-foreground">{{ t("page.description") }}</p>
     </div>
     <button hlmBtn type="button" size="sm" (click)="refresh()" [disabled]="busy()">
-      Actualizar panel
+      {{ t("page.refresh") }}
     </button>
   </header>
 
   @if (loading()) {
-    <p role="status" class="text-sm text-muted-foreground">Cargando panel operativo…</p>
+    <p role="status" class="text-sm text-muted-foreground">{{ t("page.loading") }}</p>
   }
   @if (refreshing()) {
-    <p role="status" class="text-sm text-muted-foreground">Actualizando panel…</p>
+    <p role="status" class="text-sm text-muted-foreground">{{ t("page.refreshing") }}</p>
   }
   @if (errorMessage(); as message) {
     <div
@@ -26,12 +26,12 @@
     >
       <div class="text-sm text-destructive">
         @if (view()) {
-          <p class="font-medium">El panel puede estar desactualizado.</p>
+          <p class="font-medium">{{ t("page.stale") }}</p>
         }
         <p>{{ message }}</p>
       </div>
       <button hlmBtn type="button" variant="outline" size="sm" (click)="refresh()">
-        Reintentar
+        {{ t("page.retry") }}
       </button>
     </div>
   }
@@ -39,8 +39,8 @@
   @if (view()) {
     <section hlmCard aria-labelledby="dashboard-current-title" class="min-w-0">
       <header hlmCardHeader>
-        <h2 id="dashboard-current-title" hlmCardTitle>Situación actual</h2>
-        <p hlmCardDescription>Estado de la operación, independiente del filtro de fechas.</p>
+        <h2 id="dashboard-current-title" hlmCardTitle>{{ t("current.title") }}</h2>
+        <p hlmCardDescription>{{ t("current.description") }}</p>
       </header>
       <div hlmCardContent>
         <dl class="metrics metrics--current">
@@ -50,7 +50,7 @@
                 <ng-icon [name]="metric.icon" size="18" />
               </span>
               <div class="min-w-0">
-                <dt class="metric-label">{{ metric.label }}</dt>
+                <dt class="metric-label">{{ t(metric.labelKey) }}</dt>
                 <dd class="metric-value" [attr.data-kpi]="metric.key">{{ metric.value }}</dd>
               </div>
             </div>
@@ -63,9 +63,9 @@
   <div class="dashboard-grid">
     <section hlmCard aria-labelledby="dashboard-period-title" class="min-w-0">
       <header hlmCardHeader>
-        <h2 id="dashboard-period-title" hlmCardTitle>Actividad del período</h2>
+        <h2 id="dashboard-period-title" hlmCardTitle>{{ t("period.title") }}</h2>
         <p hlmCardDescription>
-          Rango del período mostrado. Al entrar se completa con la ventana que devuelve el servidor.
+          {{ t("period.description") }}
         </p>
       </header>
       <div hlmCardContent class="flex flex-col gap-3">
@@ -74,12 +74,12 @@
           [dates]="filterDates()"
           (dateChange)="setDate($event)"
         />
-        @if (windowError(); as message) {
-          <p role="alert" class="text-sm text-destructive">{{ message }}</p>
+        @if (windowInvalid()) {
+          <p role="alert" class="text-sm text-destructive">{{ t("error.invalidWindow") }}</p>
         }
         @if (view(); as board) {
           <p class="text-xs text-muted-foreground">
-            Período mostrado:
+            {{ t("period.label") }}
             <time [attr.datetime]="board.period.fromDate" data-period-from>{{
               board.period.fromDate
             }}</time>
@@ -91,10 +91,10 @@
           <dl class="metrics metrics--period">
             @for (metric of periodMetrics(); track metric.key) {
               <div class="metric metric--period">
-                <dt class="metric-label">{{ metric.label }}</dt>
+                <dt class="metric-label">{{ t(metric.labelKey) }}</dt>
                 <dd class="metric-value" [attr.data-kpi]="metric.key">{{ metric.value }}</dd>
-                @if (metric.detail) {
-                  <dd class="text-xs text-muted-foreground">{{ metric.detail }}</dd>
+                @if (metric.detailKey) {
+                  <dd class="text-xs text-muted-foreground">{{ t(metric.detailKey) }}</dd>
                 }
               </div>
             }
@@ -106,54 +106,47 @@
     @if (view()) {
       <section hlmCard aria-labelledby="dashboard-daily-title" class="min-w-0">
         <header hlmCardHeader>
-          <h2 id="dashboard-daily-title" hlmCardTitle>Servicios por día</h2>
-          <p hlmCardDescription>Servicios registrados en el período mostrado.</p>
+          <h2 id="dashboard-daily-title" hlmCardTitle>{{ t("daily.title") }}</h2>
+          <p hlmCardDescription>{{ t("daily.description") }}</p>
         </header>
         <div hlmCardContent class="chart-body">
           @if (dailyColumns().length) {
-            <app-dashboard-columns
-              [columns]="dailyColumns()"
-              label="Servicios por día en el período devuelto"
-            />
+            <app-dashboard-columns [columns]="dailyColumns()" [label]="t('daily.chartLabel')" />
           } @else {
-            <p class="chart-empty">No se reportaron servicios por día para este período.</p>
+            <p class="chart-empty">{{ t("daily.empty") }}</p>
           }
         </div>
       </section>
 
       <section hlmCard aria-labelledby="dashboard-states-title" class="min-w-0">
         <header hlmCardHeader>
-          <h2 id="dashboard-states-title" hlmCardTitle>Órdenes por estado</h2>
-          <p hlmCardDescription>Distribución de las órdenes reportadas.</p>
+          <h2 id="dashboard-states-title" hlmCardTitle>{{ t("states.title") }}</h2>
+          <p hlmCardDescription>{{ t("states.description") }}</p>
         </header>
         <div hlmCardContent>
           @if (orderStateBars().length) {
             <app-dashboard-bars
               [bars]="orderStateBars()"
-              label="Órdenes por estado"
+              [label]="t('states.chartLabel')"
               tone="primary"
             />
           } @else {
-            <p class="chart-empty">No se reportaron órdenes por estado.</p>
+            <p class="chart-empty">{{ t("states.empty") }}</p>
           }
         </div>
       </section>
 
       <section hlmCard aria-labelledby="dashboard-load-title" class="min-w-0">
         <header hlmCardHeader>
-          <h2 id="dashboard-load-title" hlmCardTitle>Carga de colaboradores</h2>
-          <p hlmCardDescription>Servicios y horas en los próximos 7 días.</p>
+          <h2 id="dashboard-load-title" hlmCardTitle>{{ t("load.title") }}</h2>
+          <p hlmCardDescription>{{ t("load.description") }}</p>
         </header>
         <div hlmCardContent>
           @if (staffBars().length) {
-            <app-dashboard-bars
-              [bars]="staffBars()"
-              label="Carga de colaboradores en los próximos 7 días"
-              tone="gold"
-            />
+            <app-dashboard-bars [bars]="staffBars()" [label]="t('load.chartLabel')" tone="gold" />
           } @else {
             <p class="chart-empty">
-              No se reportó carga de colaboradores para los próximos 7 días.
+              {{ t("load.empty") }}
             </p>
           }
         </div>
@@ -163,12 +156,12 @@
 
   @if (view()) {
     <p class="text-xs text-muted-foreground">
-      Datos generados el
+      {{ t("page.generated") }}
       <time [attr.datetime]="generatedText()"
         >{{ generatedText().slice(0, 10) }} · {{ generatedText().slice(11, 16) }} UTC</time
       >
     </p>
   } @else {
-    <p class="text-xs text-muted-foreground">Panel sin verificar.</p>
+    <p class="text-xs text-muted-foreground">{{ t("page.unverified") }}</p>
   }
 </main>

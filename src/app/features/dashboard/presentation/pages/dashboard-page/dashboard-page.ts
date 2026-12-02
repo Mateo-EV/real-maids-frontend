@@ -17,10 +17,12 @@ import {
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmCardImports } from "@spartan-ng/helm/card"
 import { Subject, switchMap, tap } from "rxjs"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import {
   CatalogFilterDate,
   CatalogFilters
 } from "@/app/shared/components/catalog-filters/catalog-filters"
+import { DashboardMessageKey, dashboardMessage } from "../../i18n/dashboard.messages"
 import { DashboardBar, DashboardBars } from "../../components/dashboard-bars/dashboard-bars"
 import {
   DashboardColumn,
@@ -34,9 +36,9 @@ import { DashboardStore } from "../../state/dashboard.store"
 /** One supplied figure, printed literally: counts are formatted by nobody. */
 interface DashboardMetric {
   readonly key: string
-  readonly label: string
+  readonly labelKey: DashboardMessageKey
   readonly value: string
-  readonly detail: string
+  readonly detailKey?: DashboardMessageKey
   readonly tone: "navy" | "amber" | "blue" | "green"
   readonly icon: string
 }
@@ -51,19 +53,15 @@ interface ReadRequest {
   readonly force: boolean
 }
 
-/** One message per closed error code: a 403 is a permission error, never an empty board. */
-const errorMessages: Record<DashboardErrorCode, string> = {
-  VALIDATION: "La ventana de fechas no es válida. Revisá las fechas y volvé a intentar.",
-  UNAUTHENTICATED: "Tu sesión no está disponible. Iniciá sesión de nuevo para ver el panel.",
-  FORBIDDEN:
-    "No tenés permiso para ver el panel operativo. El backend exige la autoridad DASHBOARD_LEER.",
-  UNAVAILABLE: "No se pudo contactar al servidor. Volvé a intentar cuando esté disponible.",
-  INVALID_RESPONSE: "El servidor devolvió una respuesta inesperada para el panel.",
-  UNEXPECTED: "Ocurrió un error inesperado al leer el panel."
+/** One message key per closed error code: a 403 is a permission error, never an empty board. */
+const errorMessageKeys: Record<DashboardErrorCode, DashboardMessageKey> = {
+  VALIDATION: "error.validation",
+  UNAUTHENTICATED: "error.unauthenticated",
+  FORBIDDEN: "error.forbidden",
+  UNAVAILABLE: "error.unavailable",
+  INVALID_RESPONSE: "error.invalidResponse",
+  UNEXPECTED: "error.unexpected"
 }
-
-const invalidWindowMessage =
-  "La ventana elegida no es válida: usá fechas reales y una fecha desde que no sea posterior a la hasta."
 
 /**
  * P02 dashboard consumer (W4, S2, S7, S8). Read-only: it renders the supplied server
@@ -96,6 +94,8 @@ const invalidWindowMessage =
 export class DashboardPage {
   private readonly store = inject(DashboardStore)
   private readonly destroyRef = inject(DestroyRef)
+  /** Inherited from the `/admin` shell: this page never installs its own scope. */
+  private readonly i18n = inject(LocaleScope)
   /** The single subscription owner: every read of this page flows through it. */
   private readonly reads = new Subject<ReadRequest>()
 
@@ -111,19 +111,20 @@ export class DashboardPage {
    * typed values belong to the user, and only the server period label follows the response.
    */
   private readonly windowEdited = signal(false)
-  readonly windowError = signal("")
+  /** A refused typed window is a state, so its copy is resolved in the template's locale. */
+  readonly windowInvalid = signal(false)
   readonly view = computed(() => this.store.result())
   readonly loading = computed(() => this.store.loading())
   readonly refreshing = computed(() => this.store.refreshing())
   readonly busy = computed(() => this.loading() || this.refreshing())
   readonly errorMessage = computed(() => {
     const code = this.store.error()?.code
-    return code ? errorMessages[code] : ""
+    return code ? this.t(errorMessageKeys[code]) : ""
   })
   readonly generatedText = computed(() => this.view()?.generatedAt.toISOString() ?? "")
   readonly filterDates = computed<readonly CatalogFilterDate[]>(() => [
-    { id: "dashboard-from", label: "Desde", value: this.model().fromDate ?? "" },
-    { id: "dashboard-to", label: "Hasta", value: this.model().toDate ?? "" }
+    { id: "dashboard-from", label: this.t("dates.from"), value: this.model().fromDate ?? "" },
+    { id: "dashboard-to", label: this.t("dates.to"), value: this.model().toDate ?? "" }
   ])
   /** Only the states the backend reported; absent states are never invented as zero. */
   readonly orderStates = computed<readonly OrderStateCount[]>(() => {
@@ -148,7 +149,10 @@ export class DashboardPage {
     (this.view()?.current.servicesPerDay ?? []).map(point => ({
       key: point.date,
       axisLabel: axisDay(point.date),
-      accessibleLabel: `${point.date}: ${point.services} servicios`,
+      accessibleLabel: this.t("charts.dayPoint", {
+        date: point.date,
+        count: point.services
+      }),
       value: point.services,
       valueText: String(point.services)
     }))
@@ -168,41 +172,41 @@ export class DashboardPage {
     return [
       {
         key: "services-today",
-        label: "Servicios hoy",
+        labelKey: "metrics.servicesToday",
         value: String(current.servicesToday),
-        detail: "Agenda del día",
+        detailKey: "metrics.servicesTodayDetail",
         tone: "navy",
         icon: "lucideCalendarDays"
       },
       {
         key: "services-next-7",
-        label: "Servicios próximos 7 días",
+        labelKey: "metrics.servicesNext7",
         value: String(current.servicesNext7Days),
-        detail: "Ventana de siete días",
+        detailKey: "metrics.servicesNext7Detail",
         tone: "blue",
         icon: "lucideCalendarDays"
       },
       {
         key: "unscheduled-orders",
-        label: "Órdenes sin programar",
+        labelKey: "metrics.unscheduled",
         value: String(current.unscheduledOrders),
-        detail: "Todavía sin turno",
+        detailKey: "metrics.unscheduledDetail",
         tone: "amber",
         icon: "lucideClock"
       },
       {
         key: "requests-pending",
-        label: "Solicitudes por atender",
+        labelKey: "metrics.requestsPending",
         value: String(current.requestsPending),
-        detail: "Registradas",
+        detailKey: "metrics.requestsPendingDetail",
         tone: "navy",
         icon: "lucideClipboardList"
       },
       {
         key: "open-support",
-        label: "Atenciones abiertas",
+        labelKey: "metrics.openSupport",
         value: String(current.openSupportRequests),
-        detail: "Soporte al cliente",
+        detailKey: "metrics.openSupportDetail",
         tone: "green",
         icon: "lucideActivity"
       }
@@ -215,62 +219,64 @@ export class DashboardPage {
     return [
       {
         key: "requests-registered",
-        label: "Solicitudes registradas",
+        labelKey: "metrics.requestsRegistered",
         value: String(period.requestsRegistered),
-        detail: "",
         tone: "navy",
         icon: "lucideClipboardList"
       },
       {
         key: "orders-created",
-        label: "Órdenes creadas",
+        labelKey: "metrics.ordersCreated",
         value: String(period.ordersCreated),
-        detail: "",
         tone: "blue",
         icon: "lucideCalendarDays"
       },
       {
         key: "orders-completed",
-        label: "Órdenes completadas",
+        labelKey: "metrics.ordersCompleted",
         value: String(period.ordersCompleted),
-        detail: "",
         tone: "green",
         icon: "lucideActivity"
       },
       {
         key: "orders-cancelled",
-        label: "Órdenes canceladas",
+        labelKey: "metrics.ordersCancelled",
         value: String(period.ordersCancelled),
-        detail: "",
         tone: "amber",
         icon: "lucideClock"
       },
       {
         key: "compliance-rate",
-        label: "Tasa de cumplimiento",
+        labelKey: "metrics.complianceRate",
         value: period.complianceRate ?? "—",
-        detail: period.complianceRate === null ? "No hubo cierres en el período" : "",
+        detailKey: period.complianceRate === null ? "metrics.noClosures" : undefined,
         tone: "green",
         icon: "lucideActivity"
       },
       {
         key: "completed-amount",
-        label: "Monto completado",
+        labelKey: "metrics.completedAmount",
         value: period.completedAmount,
-        detail: "",
         tone: "navy",
         icon: "lucideActivity"
       },
       {
         key: "complaints",
-        label: "Quejas",
+        labelKey: "metrics.complaints",
         value: String(period.complaints),
-        detail: "",
         tone: "amber",
         icon: "lucideClipboardList"
       }
     ]
   })
+
+  /** Copy of this page in the locale the admin shell applies; server figures never go through it. */
+  t(
+    key: DashboardMessageKey,
+    params?: { readonly date?: string; readonly count?: number }
+  ): string {
+    return dashboardMessage(this.i18n.language(), key, params)
+  }
 
   constructor() {
     // One subscription for the whole page lifetime: `switchMap` keeps one read in flight and
@@ -313,10 +319,10 @@ export class DashboardPage {
     const window = normalizeDashboardParams(next)
     if (window === undefined) {
       this.model.set(next)
-      this.windowError.set(invalidWindowMessage)
+      this.windowInvalid.set(true)
       return
     }
-    this.windowError.set("")
+    this.windowInvalid.set(false)
     this.model.set(window)
     this.requested.set(window)
     this.reads.next({ params: window, force: false })
