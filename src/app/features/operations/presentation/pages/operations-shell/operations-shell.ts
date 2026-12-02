@@ -21,7 +21,12 @@ import {
   lucideActivity
 } from "@ng-icons/lucide"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import { OperationsSectionNavigation } from "../../components/operations-section-navigation/operations-section-navigation"
+import {
+  operationsShellMessage,
+  OperationsShellMessageKey
+} from "../../i18n/operations-shell.messages"
 import { ServiceRequestsStore } from "../../state/service-requests.store"
 import { ServiceOrdersStore } from "../../state/service-orders.store"
 
@@ -33,12 +38,34 @@ interface MetricEntry {
   readonly error?: unknown
 }
 interface MetricCard {
-  readonly label: string
+  readonly labelKey: OperationsShellMessageKey
   readonly tone: string
   readonly icon: string
   readonly state: Signal<MetricEntry>
   readonly observe: (force: boolean) => Observable<unknown>
 }
+/** Identity of one card; the reactive state and its read are attached per shell instance. */
+type MetricDefinition = Pick<MetricCard, "labelKey" | "tone" | "icon">
+const REQUEST_METRIC: MetricDefinition = {
+  labelKey: "metrics.requestsPending",
+  tone: "navy",
+  icon: "lucideClipboardList"
+}
+const ORDER_METRICS: readonly (MetricDefinition & { readonly status: string })[] = [
+  { labelKey: "metrics.ordersToSchedule", tone: "amber", icon: "lucideClock", status: "PENDIENTE" },
+  {
+    labelKey: "metrics.ordersScheduled",
+    tone: "green",
+    icon: "lucideCalendarDays",
+    status: "PROGRAMADA"
+  },
+  {
+    labelKey: "metrics.ordersInProgress",
+    tone: "blue",
+    icon: "lucideActivity",
+    status: "EN_PROCESO"
+  }
+]
 @Component({
   selector: "app-operations-shell",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -52,6 +79,8 @@ export class OperationsShell implements OnInit {
   private readonly requests = inject(ServiceRequestsStore)
   private readonly orders = inject(ServiceOrdersStore)
   private readonly destroyRef = inject(DestroyRef)
+  /** Inherited from the `/admin` shell: this shell never installs its own scope. */
+  private readonly i18n = inject(LocaleScope)
   private readonly scope = createSessionReadScope(() => undefined)
   private readonly requestQuery = { offset: 0, limit: 1, status: "registrada" }
   /** A card keeps offering its retry while that retry is still in flight. */
@@ -59,25 +88,14 @@ export class OperationsShell implements OnInit {
 
   readonly cards: readonly (MetricCard & { retrying: Signal<boolean> })[] = [
     {
-      label: "Solicitudes por atender",
-      tone: "navy",
-      icon: "lucideClipboardList",
+      ...REQUEST_METRIC,
       state: computed(() => this.requests.selectRequests(this.requestQuery)),
       observe: (force: boolean) => this.requests.observeRequests(this.requestQuery, force)
     },
-    ...[
-      { label: "Órdenes por programar", tone: "amber", icon: "lucideClock", status: "PENDIENTE" },
-      {
-        label: "Órdenes programadas",
-        tone: "green",
-        icon: "lucideCalendarDays",
-        status: "PROGRAMADA"
-      },
-      { label: "Órdenes en proceso", tone: "blue", icon: "lucideActivity", status: "EN_PROCESO" }
-    ].map(({ label, tone, icon, status }) => {
+    ...ORDER_METRICS.map(({ labelKey, tone, icon, status }) => {
       const query = { offset: 0, limit: 1, status }
       return {
-        label,
+        labelKey,
         tone,
         icon,
         state: computed(() => this.orders.selectOrders(query)),
@@ -88,6 +106,11 @@ export class OperationsShell implements OnInit {
     ...card,
     retrying: computed(() => this.retrying().has(index))
   }))
+
+  /** Copy of this frame in the locale the admin shell applies; the totals never go through it. */
+  t(key: OperationsShellMessageKey, params?: { readonly label: string }): string {
+    return operationsShellMessage(this.i18n.language(), key, params)
+  }
 
   private read(read: (force: boolean) => Observable<unknown>, force = false): void {
     if (this.destroyRef.destroyed || !this.scope.check()) return

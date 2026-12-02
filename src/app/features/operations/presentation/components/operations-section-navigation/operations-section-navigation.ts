@@ -1,5 +1,10 @@
-import { ChangeDetectionStrategy, Component } from "@angular/core"
+import { ChangeDetectionStrategy, Component, inject } from "@angular/core"
 import { RouterLink, RouterLinkActive } from "@angular/router"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import {
+  operationsShellMessage,
+  OperationsShellMessageKey
+} from "../../i18n/operations-shell.messages"
 
 /**
  * Route tabs of the Operaciones frame, mirroring the CRM catalog navigation so both shells
@@ -10,7 +15,7 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, RouterLinkActive],
   template: `
-    <nav class="border-b bg-card px-4 sm:px-6" aria-label="Secciones de operaciones">
+    <nav class="border-b bg-card px-4 sm:px-6" [attr.aria-label]="t('navigation.label')">
       <div class="flex flex-wrap items-center gap-x-4">
         <a
           routerLink="/admin/operations/requests"
@@ -22,7 +27,7 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
             fragment: 'ignored'
           }"
           ariaCurrentWhenActive="page"
-          >Solicitudes</a
+          >{{ t("navigation.requests") }}</a
         >
         <a
           routerLink="/admin/operations/orders"
@@ -34,7 +39,7 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
             fragment: 'ignored'
           }"
           ariaCurrentWhenActive="page"
-          >Órdenes</a
+          >{{ t("navigation.orders") }}</a
         >
         <a
           routerLink="/admin/operations/agenda"
@@ -46,7 +51,7 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
             fragment: 'ignored'
           }"
           ariaCurrentWhenActive="page"
-          >Agenda</a
+          >{{ t("navigation.agenda") }}</a
         >
       </div>
     </nav>
@@ -73,4 +78,12 @@ import { RouterLink, RouterLinkActive } from "@angular/router"
     }
   `
 })
-export class OperationsSectionNavigation {}
+export class OperationsSectionNavigation {
+  /** Inherited from the `/admin` shell: this component never installs its own scope. */
+  private readonly i18n = inject(LocaleScope)
+
+  /** Copy of these destinations in the locale the admin shell applies. */
+  t(key: OperationsShellMessageKey): string {
+    return operationsShellMessage(this.i18n.language(), key)
+  }
+}

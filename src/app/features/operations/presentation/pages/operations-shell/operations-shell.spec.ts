@@ -1,9 +1,10 @@
-import { Component, PLATFORM_ID } from "@angular/core"
+import { Component, PLATFORM_ID, signal } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
 import { provideRouter } from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { BehaviorSubject, Subject } from "rxjs"
 import { describe, expect, it, vi } from "vitest"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -39,7 +40,7 @@ const labels = [
   "Órdenes en proceso"
 ]
 
-function configure(server = false) {
+function configure(server = false, language: () => "es" | "en" = () => "es") {
   function reader<T, Q>() {
     const calls: { query: Q; response: Subject<Result<PaginationResponse<T>, OperationsError>> }[] =
       []
@@ -71,6 +72,7 @@ function configure(server = false) {
       { provide: ListServiceOrdersUseCase, useValue: orders },
       { provide: AuthStore, useValue: { session: () => session.value } },
       { provide: ObserveAuthSessionUseCase, useValue: { execute: () => session } },
+      ...provideLocaleScope(() => language),
       ...(server ? [{ provide: PLATFORM_ID, useValue: "server" }] : [])
     ]
   })
@@ -89,8 +91,8 @@ function configure(server = false) {
   }
   return { requests, orders, session, pending, succeed, fail }
 }
-async function mount() {
-  const state = configure()
+async function mount(language?: () => "es" | "en") {
+  const state = configure(false, language)
   const harness = await RouterTestingHarness.create("/admin/operations/requests")
   const element = harness.routeNativeElement as HTMLElement
   const settle = async () => {
@@ -226,5 +228,74 @@ describe("OperationsShell KPIs (T5/S7)", () => {
       )
     ).toEqual(["—", "—", "—", "—"])
     fixture.destroy()
+  })
+
+  // T7a/S1: the KPI block is authored copy and follows the session language; the server totals and
+  // the exact four queries stay untouched.
+  it("renders its summary, card labels and states in the session language", async () => {
+    const s = await mount(() => "en")
+    expect(s.cards().map(card => card.querySelector(".kpi-label")?.textContent?.trim())).toEqual([
+      "Requests to handle",
+      "Orders to schedule",
+      "Scheduled orders",
+      "Orders in progress"
+    ])
+    expect(s.element.querySelector(".catalog-metrics")?.getAttribute("aria-label")).toBe(
+      "Operations summary"
+    )
+    expect(s.element.textContent).toContain("Loading statistics…")
+    expect(s.element.textContent).not.toContain("Cargando estadísticas…")
+    expect(s.requests.execute.mock.calls).toEqual([[queries[0]]])
+    expect(s.orders.execute.mock.calls).toEqual(queries.slice(1).map(query => [query]))
+    for (let index = 0; index < 4; index++) s.succeed(index, index + 5)
+    await s.settle()
+    expect(s.values()).toEqual(["5", "6", "7", "8"])
+    for (const card of s.cards()) expect(card.textContent).toContain("Of the server total")
+    expect(s.element.textContent).not.toContain("Del total del servidor")
+  })
+
+  it("renders refreshing, stale and retry copy in the session language", async () => {
+    const s = await mount(() => "en")
+    s.succeed(0, 9)
+    await s.settle()
+    const card = () => s.cards()[0]
+    TestBed.inject(ServiceRequestsStore).observeRequests(queries[0], true).subscribe()
+    await s.settle()
+    expect(card().textContent).toContain("Refreshing…")
+    s.fail(0)
+    await s.settle()
+    expect(s.values()[0]).toBe("9")
+    expect(card().textContent).toContain("The statistics may be out of date.")
+    const retry = card().querySelector<HTMLButtonElement>("button")!
+    expect(retry.textContent).toContain("Retry Requests to handle")
+    s.fail(1)
+    await s.settle()
+    expect(s.cards()[1].textContent).toContain(
+      "The total for Orders to schedule could not be loaded."
+    )
+    expect(s.cards()[1].textContent).toContain("Unverified statistics")
+    expect(s.element.textContent).not.toContain("No se pudo cargar")
+  })
+
+  it("re-renders the KPI copy when the confirmed session language changes", async () => {
+    const language = signal<"es" | "en">("es")
+    const s = await mount(() => language())
+    const labelsOf = () =>
+      s.cards().map(card => card.querySelector(".kpi-label")?.textContent?.trim())
+    expect(labelsOf()).toEqual(labels)
+    language.set("en")
+    await s.settle()
+    expect(labelsOf()).toEqual([
+      "Requests to handle",
+      "Orders to schedule",
+      "Scheduled orders",
+      "Orders in progress"
+    ])
+    // A locale change re-renders the copy; it never opens another read.
+    expect(s.requests.execute).toHaveBeenCalledOnce()
+    expect(s.orders.execute).toHaveBeenCalledTimes(3)
+    language.set("es")
+    await s.settle()
+    expect(labelsOf()).toEqual(labels)
   })
 })
