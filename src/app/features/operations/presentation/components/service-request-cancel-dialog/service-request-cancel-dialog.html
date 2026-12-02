@@ -1,22 +1,27 @@
 <hlm-dialog-header>
-  <h2 hlmDialogTitle>Cancelar solicitud</h2>
+  <h2 hlmDialogTitle>{{ t("cancel.title") }}</h2>
   <p hlmDialogDescription>
-    Solicitud {{ context.request.id }} · {{ context.request.customerName }} · Cliente ID
-    {{ context.request.customerId }}
+    {{
+      t("cancel.description", {
+        id: context.request.id,
+        customer: context.request.customerName,
+        customerId: context.request.customerId
+      })
+    }}
   </p>
 </hlm-dialog-header>
-<p class="mt-3 text-sm">Esta acción es irreversible. La solicitud pasará a cancelada.</p>
+<p class="mt-3 text-sm">{{ t("cancel.irreversible") }}</p>
 <form class="mt-4 flex flex-col gap-3" [formRoot]="profile" (submit)="save()">
-  @if (error()) {
+  @if (errorKey(); as failure) {
     <div hlmAlert variant="destructive" role="alert">
-      <p hlmAlertTitle>No se confirmó la cancelación</p>
-      <p hlmAlertDescription>{{ error() }}</p>
+      <p hlmAlertTitle>{{ t("cancel.errorTitle") }}</p>
+      <p hlmAlertDescription>{{ t(failure) }}</p>
     </div>
   }
   <fieldset hlmFieldSet class="min-w-0" [disabled]="pending()">
-    <legend hlmFieldLegend class="sr-only">Confirmación de cancelación</legend>
+    <legend hlmFieldLegend class="sr-only">{{ t("cancel.legend") }}</legend>
     <div hlmField class="gap-1.5">
-      <label hlmFieldLabel for="request-cancel-reason">Motivo (obligatorio)</label>
+      <label hlmFieldLabel for="request-cancel-reason">{{ t("cancel.reasonLabel") }}</label>
       <textarea
         hlmTextarea
         id="request-cancel-reason"
@@ -25,13 +30,14 @@
         rows="4"
       ></textarea>
       <p hlmFieldDescription id="request-cancel-help">
-        Entre 1 y 250 caracteres. Se omiten espacios al inicio y al final. Si se pierde la
-        respuesta, consulta el estado antes de volver a intentar.
+        {{ t("cancel.reasonHelp") }}
       </p>
       <div id="request-cancel-errors">
         @if (profile.reason().touched()) {
           @for (failure of profile.reason().errors(); track failure.kind) {
-            <hlm-field-error [validator]="failure.kind">{{ failure.message }}</hlm-field-error>
+            <hlm-field-error [validator]="failure.kind">{{
+              t("cancel.validation")
+            }}</hlm-field-error>
           }
         }
       </div>
@@ -39,7 +45,7 @@
   </fieldset>
   <hlm-dialog-footer class="border-t pt-3">
     <button hlmBtn type="button" variant="outline" [disabled]="pending()" (click)="cancel()">
-      Cancelar
+      {{ t("common.cancel") }}
     </button>
     <button
       hlmBtn
@@ -49,9 +55,9 @@
       [attr.aria-busy]="pending()"
     >
       @if (pending()) {
-        <hlm-spinner aria-label="Cancelando solicitud" />
+        <hlm-spinner [attr.aria-label]="t('cancel.spinner')" />
       }
-      {{ pending() ? "Cancelando…" : "Confirmar cancelación" }}
+      {{ pending() ? t("cancel.pending") : t("cancel.confirm") }}
     </button>
   </hlm-dialog-footer>
 </form>
