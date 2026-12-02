@@ -22,6 +22,8 @@ import {
   lucideUsers
 } from "@ng-icons/lucide"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { HrShellMessageKey, hrShellMessage } from "../../i18n/hr-shell.messages"
 import { StaffAbsencesStore } from "../../state/staff-absences.store"
 import { FieldStaffStore } from "../../state/field-staff.store"
 import { RrhhSectionNavigation } from "./rrhh-section-navigation"
@@ -37,7 +39,7 @@ interface MetricView {
 interface MetricCard {
   readonly key: string
   readonly family: "staff" | "absence"
-  readonly label: string
+  readonly labelKey: HrShellMessageKey
   readonly tone: "navy" | "green" | "amber" | "blue"
   readonly icon: string
   readonly state: Signal<MetricView>
@@ -61,6 +63,11 @@ const approvedAbsencesQuery = { offset: 0, limit: 1, status: "APROBADA" } as con
  * absence totals reuse `StaffAbsencesStore` as documented: a `403` drops the verified payload, so a
  * denied card publishes no count; confirmed decisions expire the observed keys and they re-read
  * once through the existing invalidation, never through an extra refresh here.
+ *
+ * T8/S1: the frame's own copy (section label, card labels and the four card states) comes from
+ * `hr-shell.messages` through the `LocaleScope` the `/admin` shell installs. Only the text travels
+ * through the catalog: the four queries, their keys, the totals and their metadata are untouched,
+ * and a confirmed language change re-renders the copy without a remount or another read.
  */
 @Component({
   selector: "app-rrhh-shell",
@@ -77,6 +84,7 @@ const approvedAbsencesQuery = { offset: 0, limit: 1, status: "APROBADA" } as con
 export class RrhhShell implements OnInit, RrhhMetricsRefresh {
   private readonly staff = inject(FieldStaffStore)
   private readonly absences = inject(StaffAbsencesStore)
+  private readonly i18n = inject(LocaleScope)
   private readonly destroyRef = inject(DestroyRef)
   /** The four mounted observations; replaced on session changes, never stacked. */
   private view: Subscription | undefined
@@ -97,7 +105,7 @@ export class RrhhShell implements OnInit, RrhhMetricsRefresh {
     {
       key: "total",
       family: "staff",
-      label: "Personal",
+      labelKey: "metrics.staff",
       tone: "navy",
       icon: "lucideUsers",
       state: computed(() => this.staff.selectStaff(staffTotalsQuery)),
@@ -106,7 +114,7 @@ export class RrhhShell implements OnInit, RrhhMetricsRefresh {
     {
       key: "active",
       family: "staff",
-      label: "Activos",
+      labelKey: "metrics.activeStaff",
       tone: "green",
       icon: "lucideUserCheck",
       state: computed(() => this.staff.selectStaff(activeStaffTotalsQuery)),
@@ -115,7 +123,7 @@ export class RrhhShell implements OnInit, RrhhMetricsRefresh {
     {
       key: "pending",
       family: "absence",
-      label: "Ausencias pendientes",
+      labelKey: "metrics.pendingAbsences",
       tone: "amber",
       icon: "lucideCalendarClock",
       state: computed(() => this.absences.selectAbsences(pendingAbsencesQuery)),
@@ -124,7 +132,7 @@ export class RrhhShell implements OnInit, RrhhMetricsRefresh {
     {
       key: "approved",
       family: "absence",
-      label: "Ausencias aprobadas",
+      labelKey: "metrics.approvedAbsences",
       tone: "blue",
       icon: "lucideCalendarCheck",
       state: computed(() => this.absences.selectAbsences(approvedAbsencesQuery)),
@@ -138,6 +146,11 @@ export class RrhhShell implements OnInit, RrhhMetricsRefresh {
   ngOnInit(): void {
     if (!this.scope.check()) return
     this.mount()
+  }
+
+  /** Reads `language()`, so a confirmed locale change re-renders the frame's own copy. */
+  t(key: HrShellMessageKey, params?: { readonly label: string }): string {
+    return hrShellMessage(this.i18n.language(), key, params)
   }
 
   /**

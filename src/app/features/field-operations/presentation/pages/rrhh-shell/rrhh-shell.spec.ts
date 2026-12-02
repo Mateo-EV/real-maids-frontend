@@ -1,4 +1,4 @@
-import { Component, PLATFORM_ID } from "@angular/core"
+import { Component, PLATFORM_ID, signal } from "@angular/core"
 import { provideHttpClient } from "@angular/common/http"
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing"
 import { TestBed } from "@angular/core/testing"
@@ -8,6 +8,8 @@ import { RouterTestingHarness } from "@angular/router/testing"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { BehaviorSubject } from "rxjs"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { provideLocaleScope } from "@/app/core/i18n/locale-scope"
 import { API_URL } from "@/app/core/tokens/api-url.token"
 import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-cases/observe-auth-session.use-case"
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
@@ -96,7 +98,9 @@ interface Totals {
   approved: number
 }
 
-async function setup(options: { server?: boolean; url?: string; holdTotals?: boolean } = {}) {
+async function setup(
+  options: { server?: boolean; url?: string; holdTotals?: boolean; locale?: () => AppLocale } = {}
+) {
   const session = new BehaviorSubject<AuthSession | null>(
     AuthSession.create("Caller", "caller@example.test", null, deadline, 19)
   )
@@ -109,6 +113,7 @@ async function setup(options: { server?: boolean; url?: string; holdTotals?: boo
         {
           path: "admin/staff",
           component: RrhhShell,
+          providers: options.locale ? provideLocaleScope(() => () => options.locale!()) : [],
           children: [
             { path: "", component: StaffPage },
             { path: "absences", component: AbsencesSection }
@@ -184,8 +189,8 @@ async function setup(options: { server?: boolean; url?: string; holdTotals?: boo
   }
   const metric = (key: string, kind: "staff" | "absence" = "staff") =>
     element.querySelector(`[data-${kind}-metric="${key}"]`)?.textContent?.trim()
-  const cards = () =>
-    Array.from(element.querySelectorAll<HTMLElement>('[aria-label="Resumen de RRHH"] article'))
+  const cards = (label = "Resumen de RRHH") =>
+    Array.from(element.querySelectorAll<HTMLElement>(`[aria-label="${label}"] article`))
   const click = async (label: string) => {
     const button = Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find(
       item => item.getAttribute("aria-label") === label || item.textContent?.trim() === label
@@ -488,6 +493,62 @@ describe("RrhhShell module totals", () => {
     expect(s.cards()).toHaveLength(4)
     for (const key of ["total", "active"] as const) expect(s.metric(key)).toBe("—")
     for (const key of ["pending", "approved"] as const) expect(s.metric(key, "absence")).toBe("—")
+  })
+
+  it("renders the frame copy in the verified English session", async () => {
+    const s = await setup({ holdTotals: true, locale: () => "en" })
+    s.directory(0)
+    await s.totals({ total: 12, active: 9, pending: 3, approved: 5 })
+    const summary = s.element.querySelector('[aria-label="HR summary"]')!
+    expect(summary).not.toBeNull()
+    expect(
+      s.cards("HR summary").map(card => card.querySelector(".kpi-label")?.textContent?.trim())
+    ).toEqual(["Staff", "Active staff", "Pending absences", "Approved absences"])
+    expect(summary.textContent).toContain("Of the server total")
+    expect(s.element.textContent).not.toMatch(/Resumen de RRHH|Del total del servidor/)
+    // The four one-row keys, their totals and their metadata stay exactly the same reads.
+    expect(s.metric("total")).toBe("12")
+    expect(s.metric("pending", "absence")).toBe("3")
+    s.http.expectNone(() => true)
+  })
+
+  it("re-renders the frame on a confirmed language change without another read", async () => {
+    const locale = signal<AppLocale>("en")
+    const s = await setup({ locale: () => locale() })
+    expect(s.element.querySelector('[aria-label="HR summary"]')).not.toBeNull()
+    locale.set("es")
+    s.harness.detectChanges()
+    expect(s.element.querySelector('[aria-label="Resumen de RRHH"]')).not.toBeNull()
+    locale.set("en")
+    s.harness.detectChanges()
+    expect(s.element.querySelector('[aria-label="HR summary"]')).not.toBeNull()
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the English loading, stale, per-card error and retry copy", async () => {
+    const s = await setup({ holdTotals: true, locale: () => "en" })
+    s.directory(0)
+    expect(s.element.textContent).toContain("Loading statistics…")
+    await s.totals({ total: 12, active: 9, pending: 3, approved: 5 })
+    s.seam().requestStaffTotalsRefresh()
+    await s.settle()
+    s.http
+      .expectOne(
+        r =>
+          r.url === staffApi && r.params.get("tamanio") === "1" && r.params.get("activo") === null
+      )
+      .error(new ProgressEvent("error"))
+    s.staffTotal(true, 10)
+    await s.settle()
+    const summary = s.element.querySelector('[aria-label="HR summary"]')!
+    expect(summary.textContent).toContain("The totals may be out of date.")
+    expect(summary.textContent).toContain("The total for Staff could not be loaded.")
+    await s.click("Retry Staff")
+    s.staffTotal(undefined, 14)
+    await s.settle()
+    expect(s.metric("total")).toBe("14")
+    expect(summary.textContent).not.toContain("The totals may be out of date.")
+    s.http.expectNone(() => true)
   })
 
   it("keeps one active section tab while the totals stay siblings of the outlet", async () => {
