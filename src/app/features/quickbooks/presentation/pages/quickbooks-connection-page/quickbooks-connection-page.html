@@ -5,20 +5,20 @@
     <div class="min-w-0">
       <h1 class="text-2xl font-bold tracking-tight text-primary">QuickBooks</h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        Estado de la conexión de la empresa con QuickBooks.
+        {{ t("page.description") }}
       </p>
     </div>
   </header>
 
   @if (loading()) {
     <p role="status" data-quickbooks-loading class="text-sm text-muted-foreground">
-      Cargando el estado de la conexión…
+      {{ t("page.loading") }}
     </p>
   }
 
   @if (refreshing()) {
     <p role="status" data-quickbooks-refreshing class="text-sm text-muted-foreground">
-      Actualizando el estado de la conexión…
+      {{ t("page.refreshing") }}
     </p>
   }
 
@@ -30,7 +30,7 @@
     >
       <div class="text-sm text-destructive">
         @if (verified()) {
-          <p class="font-medium">La conexión mostrada puede estar desactualizada.</p>
+          <p class="font-medium">{{ t("page.stale") }}</p>
         }
         <p>{{ message }}</p>
       </div>
@@ -44,7 +44,7 @@
         (click)="refresh()"
       >
         <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
-        Reintentar
+        {{ t("page.retry") }}
       </button>
     </div>
   }
@@ -63,7 +63,7 @@
     >
       <p class="font-medium">{{ message }}</p>
       <p class="text-muted-foreground">
-        La conexión sigue en el estado mostrado; podés volver a intentarlo cuando quieras.
+        {{ t("page.actionNotice") }}
       </p>
     </div>
   }
@@ -77,49 +77,49 @@
       >
         <header hlmCardHeader class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
-            <h2 id="quickbooks-connection-title" hlmCardTitle>Conexión de QuickBooks</h2>
-            <p hlmCardDescription>Cuenta de QuickBooks vinculada a la operación.</p>
+            <h2 id="quickbooks-connection-title" hlmCardTitle>{{ t("card.title") }}</h2>
+            <p hlmCardDescription>{{ t("card.connectedDescription") }}</p>
           </div>
           <span hlmBadge variant="secondary">{{ stateLabel() }}</span>
         </header>
         <div hlmCardContent class="flex flex-col gap-4">
           <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Empresa</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.company") }}</dt>
               <dd class="truncate text-sm font-medium" data-quickbooks-company>
                 {{ connection.companyName }}
               </dd>
             </div>
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Entorno</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.environment") }}</dt>
               <dd class="text-sm font-medium" data-quickbooks-environment>
                 {{ connection.environment }}
               </dd>
             </div>
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Identificador de la empresa</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.realm") }}</dt>
               <dd class="truncate text-sm" data-quickbooks-realm>{{ connection.realmId }}</dd>
             </div>
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Autorizado por</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.authorizedBy") }}</dt>
               <dd class="truncate text-sm" data-quickbooks-authorized-by>
                 {{ connection.authorizedByName }}
               </dd>
             </div>
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Última conexión (UTC)</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.lastConnected") }}</dt>
               <dd class="text-sm" data-quickbooks-last-connected>{{ lastConnectedText() }}</dd>
             </div>
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Última sincronización (UTC)</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.lastSynchronized") }}</dt>
               <dd class="text-sm" data-quickbooks-last-synchronized>
-                {{ lastSynchronizedText() || "Sin registro" }}
+                {{ lastSynchronizedText() || t("field.notRecorded") }}
               </dd>
             </div>
             <div class="flex min-w-0 flex-col gap-0.5">
-              <dt class="text-xs text-muted-foreground">Vigencia del acceso (UTC)</dt>
+              <dt class="text-xs text-muted-foreground">{{ t("field.accessExpires") }}</dt>
               <dd class="text-sm" data-quickbooks-access-expires>
-                {{ accessExpiresText() || "Sin registro" }}
+                {{ accessExpiresText() || t("field.notRecorded") }}
               </dd>
             </div>
           </dl>
@@ -135,7 +135,7 @@
             (click)="refresh()"
           >
             <ng-icon name="lucideRefreshCw" aria-hidden="true" size="16" />
-            Actualizar estado
+            {{ t("action.refresh") }}
           </button>
           <button
             hlmBtn
@@ -147,7 +147,7 @@
             (click)="disconnect()"
           >
             <ng-icon name="lucideUnplug" aria-hidden="true" size="16" />
-            Desconectar QuickBooks
+            {{ t("action.disconnect") }}
           </button>
         </footer>
       </section>
@@ -159,14 +159,14 @@
       >
         <header hlmCardHeader class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
-            <h2 id="quickbooks-connection-title" hlmCardTitle>Conexión de QuickBooks</h2>
-            <p hlmCardDescription>No hay una conexión activa con QuickBooks.</p>
+            <h2 id="quickbooks-connection-title" hlmCardTitle>{{ t("card.title") }}</h2>
+            <p hlmCardDescription>{{ t("card.disconnectedDescription") }}</p>
           </div>
           <span hlmBadge variant="destructive">{{ stateLabel() }}</span>
         </header>
         <div hlmCardContent>
           <p class="text-sm text-muted-foreground">
-            Conectá la cuenta de la empresa para volver a usar la integración.
+            {{ t("card.disconnectedHint") }}
           </p>
         </div>
         <footer hlmCardFooter class="flex flex-wrap items-center justify-end gap-2">
@@ -179,7 +179,7 @@
             (click)="connect()"
           >
             <ng-icon name="lucidePlugZap" aria-hidden="true" size="16" />
-            Conectar QuickBooks
+            {{ t("action.connect") }}
           </button>
         </footer>
       </section>

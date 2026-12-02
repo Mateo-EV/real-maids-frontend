@@ -1,6 +1,9 @@
+import { signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { Subject, of } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AppLocale } from "@/app/core/i18n/locale"
+import { SESSION_LANGUAGE_SOURCE, SessionLanguageReader } from "@/app/core/i18n/locale-scope"
 import { Result } from "@/app/shared/utils/result"
 import {
   ConnectQuickbooksUseCase,
@@ -53,6 +56,8 @@ const compose = (options: {
   disconnect?: () => unknown
   customers?: () => unknown
   orders?: () => unknown
+  /** Verified session language; without it the page renders the Spanish source, as authored. */
+  locale?: SessionLanguageReader
 }) => {
   TestBed.configureTestingModule({
     imports: [QuickbooksConnectionPage],
@@ -113,7 +118,8 @@ const compose = (options: {
       {
         provide: RetryQuickbooksSynchronizationUseCase,
         useValue: { execute: () => of(Result.failure(new QuickbooksError("UNEXPECTED"))) }
-      }
+      },
+      ...(options.locale ? [{ provide: SESSION_LANGUAGE_SOURCE, useValue: options.locale }] : [])
     ]
   })
   const fixture = TestBed.createComponent(QuickbooksConnectionPage)
@@ -408,6 +414,103 @@ describe("QuickBooks connection page", () => {
     // A retry is not an invoice read: no invoice card is opened and no payment is consulted.
     expect(root.querySelector("[data-quickbooks-invoice]")).toBeNull()
     expect(root.querySelector("[data-quickbooks-invoice-payment-success]")).toBeNull()
+  })
+
+  // S1/T8: the screen renders the copy of an English session from its owned catalog, and a locale
+  // change re-renders the same instance instead of remounting or reading the connection again.
+  it("renders the connection copy of an English session and re-renders on a locale change", async () => {
+    const read = vi.fn(() => of(Result.success<QuickbooksStatus>(connectedStatus())))
+    const language = signal<AppLocale | null>("en")
+    const fixture = compose({ read, locale: () => language() })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+    expect(root.textContent).toContain("The company's QuickBooks connection status.")
+    expect(text(root, "[data-quickbooks-state]")).toContain("Connected")
+    expect(root.textContent).toContain("Access validity (UTC)")
+    expect(root.textContent).toContain("Refresh status")
+    expect(text(root, "[data-quickbooks-disconnect]")).toBe("Disconnect QuickBooks")
+    // The brand and every supplied backend value stay literal in both locales.
+    expect(root.querySelector("h1")?.textContent?.trim()).toBe("QuickBooks")
+    expect(text(root, "[data-quickbooks-company]")).toBe(connectedStatus().companyName)
+    expect(text(root, "[data-quickbooks-realm]")).toBe(connectedStatus().realmId)
+    expect(read).toHaveBeenCalledTimes(1)
+
+    language.set("es")
+    fixture.detectChanges()
+    expect(root.textContent).toContain("Estado de la conexión de la empresa con QuickBooks.")
+    expect(text(root, "[data-quickbooks-state]")).toContain("Conectado")
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it("resolves the closed read failure and the stale notice in English", async () => {
+    const read = vi
+      .fn()
+      .mockReturnValueOnce(of(Result.failure(new QuickbooksError("NETWORK"))))
+      .mockReturnValueOnce(of(Result.failure(new QuickbooksError("FORBIDDEN"))))
+    const fixture = compose({ read, locale: () => "en" })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+    const alert = root.querySelector("[data-quickbooks-read-error]")
+    expect(alert!.textContent).toContain("The QuickBooks service could not be reached. Try again.")
+    expect(alert!.textContent).not.toContain("No se pudo contactar")
+    expect(text(root, "[data-quickbooks-retry]")).toBe("Retry")
+    // The same retry resolves the second code too: the copy is mapped by code, never frozen.
+    root.querySelector<HTMLButtonElement>("[data-quickbooks-retry]")!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(root.querySelector("[data-quickbooks-read-error]")!.textContent).toContain(
+      "You do not have permission to view the QuickBooks connection."
+    )
+  })
+
+  it("renders the disconnected state and its action in English", async () => {
+    const fixture = compose({
+      read: () => of(Result.success<QuickbooksStatus>(disconnectedStatus(connectedStatus()))),
+      locale: () => "en"
+    })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+    const state = root.querySelector('[data-quickbooks-state="disconnected"]')
+    expect(state!.textContent).toContain("Disconnected")
+    expect(state!.textContent).toContain("There is no active QuickBooks connection.")
+    expect(text(root, "[data-quickbooks-connect]")).toBe("Connect QuickBooks")
+  })
+
+  it("renders the pending and failure copy of an explicit action in English", async () => {
+    const connects = new Subject<Result<QuickbooksStatus, QuickbooksError>>()
+    const fixture = compose({
+      read: () => of(Result.success<QuickbooksStatus>(disconnectedStatus(connectedStatus()))),
+      connect: () => connects,
+      locale: () => "en"
+    })
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    const root = mounted(fixture)
+    root.querySelector<HTMLButtonElement>("[data-quickbooks-connect]")!.click()
+    fixture.detectChanges()
+    expect(root.querySelector("[data-quickbooks-pending]")!.textContent).toContain(
+      "Connecting to QuickBooks…"
+    )
+    connects.next(Result.failure(new QuickbooksError("UNAUTHENTICATED")))
+    connects.complete()
+    fixture.detectChanges()
+    const alert = root.querySelector("[data-quickbooks-action-error]")
+    expect(alert!.textContent).toContain("Your session is not available. Sign in again.")
+    expect(alert!.textContent).toContain(
+      "The connection keeps the state shown; you can try again whenever you want."
+    )
+    // The verified disconnected state and the explicit retry action stay untouched.
+    expect(root.querySelector('[data-quickbooks-state="disconnected"]')).not.toBeNull()
+    expect(root.querySelector<HTMLButtonElement>("[data-quickbooks-connect]")!.disabled).toBe(false)
   })
 
   it("stays an ordinary connection screen: no OAuth destination, no simulation wording, accessible feedback", async () => {

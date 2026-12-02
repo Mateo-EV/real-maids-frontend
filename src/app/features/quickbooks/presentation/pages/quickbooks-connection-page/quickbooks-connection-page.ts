@@ -15,43 +15,25 @@ import { HlmBadgeImports } from "@spartan-ng/helm/badge"
 import { HlmButtonImports } from "@spartan-ng/helm/button"
 import { HlmCardImports } from "@spartan-ng/helm/card"
 import { map, mergeMap, Subject, switchMap, take } from "rxjs"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { MessageParams } from "@/app/core/i18n/messages"
 import {
   ConnectQuickbooksUseCase,
   DisconnectQuickbooksUseCase,
   GetQuickbooksStatusUseCase
 } from "../../../application/use-cases/quickbooks-connection.use-cases"
-import { QuickbooksErrorCode } from "../../../domain/errors/quickbooks.error"
 import { QuickbooksStatus } from "../../../domain/models/quickbooks.models"
+import {
+  QuickbooksConnectionMessageKey,
+  quickbooksActionErrorKey,
+  quickbooksConnectionMessage,
+  quickbooksReadErrorKey
+} from "../../i18n/quickbooks-connection.messages"
 import { QuickbooksCustomersPanel } from "../../components/quickbooks-customers/quickbooks-customers"
 import { QuickbooksHistoryPanel } from "../../components/quickbooks-history/quickbooks-history"
 import { QuickbooksOrdersPanel } from "../../components/quickbooks-orders/quickbooks-orders"
 
 type ConnectionAction = "connect" | "disconnect"
-
-/** One message per closed error code; a refusal is a visible outcome, never an empty screen. */
-const readMessages: Record<QuickbooksErrorCode, string> = {
-  UNAUTHENTICATED: "Tu sesión no está disponible. Iniciá sesión de nuevo para ver la conexión.",
-  FORBIDDEN: "No tenés permiso para ver la conexión con QuickBooks.",
-  NETWORK: "No se pudo contactar al servicio de QuickBooks. Volvé a intentar.",
-  UNCONFIGURED: "La conexión con QuickBooks no está disponible en este momento. Volvé a intentar.",
-  NOT_FOUND: "El servicio no encontró la conexión de la empresa.",
-  VALIDATION: "La consulta del estado de la conexión no es válida.",
-  INTEGRATION_REJECTED: "QuickBooks rechazó la consulta del estado de la conexión.",
-  INVALID_RESPONSE: "El servicio devolvió una respuesta inesperada para la conexión.",
-  UNEXPECTED: "Ocurrió un error inesperado al consultar la conexión."
-}
-
-const actionMessage = (action: ConnectionAction, code: QuickbooksErrorCode): string => {
-  if (code === "UNAUTHENTICATED") return "Tu sesión no está disponible. Iniciá sesión de nuevo."
-  if (code === "FORBIDDEN")
-    return action === "connect"
-      ? "No tenés permiso para conectar QuickBooks."
-      : "No tenés permiso para desconectar QuickBooks."
-  if (code === "NETWORK") return "No se pudo contactar al servicio de QuickBooks. Volvé a intentar."
-  return action === "connect"
-    ? "No se pudo conectar con QuickBooks. Volvé a intentar."
-    : "No se pudo desconectar QuickBooks. Volvé a intentar."
-}
 
 /**
  * T2 connection card (S1–S3). The screen reads the connection once on entry and every other
@@ -62,6 +44,11 @@ const actionMessage = (action: ConnectionAction, code: QuickbooksErrorCode): str
  * synchronization section, the T4/T5 order section and the T6 history section; a disconnected
  * document offers none of them. A retry confirmed in the history changes the record the customer
  * section projects, so that section is read again instead of keeping a state the source dropped.
+ *
+ * The app-owned copy lives in this feature's own es/en catalog and is inherited from the
+ * `LocaleScope` that `AdminShell` installs: the failures are stored as keys and resolved in the
+ * template, so a confirmed language change re-renders them instead of freezing the previous locale.
+ * Credentials, links, payloads, permissions, status semantics and server effects are untouched.
  */
 @Component({
   selector: "app-quickbooks-connection-page",
@@ -83,6 +70,8 @@ export class QuickbooksConnectionPage implements OnInit {
   private readonly connectQuickbooks = inject(ConnectQuickbooksUseCase)
   private readonly disconnectQuickbooks = inject(DisconnectQuickbooksUseCase)
   private readonly destroyRef = inject(DestroyRef)
+  /** Copy of this screen in the locale `/admin` applies; inherited from the shell's scope. */
+  private readonly i18n = inject(LocaleScope)
   /** The single subscription owners: every read and every action flows through them. */
   private readonly reads = new Subject<void>()
   private readonly actions = new Subject<ConnectionAction>()
@@ -90,17 +79,22 @@ export class QuickbooksConnectionPage implements OnInit {
   readonly status = signal<QuickbooksStatus | undefined>(undefined)
   readonly loading = signal(false)
   readonly refreshing = signal(false)
-  readonly readError = signal("")
+  private readonly readFailure = signal<QuickbooksConnectionMessageKey | null>(null)
   readonly pending = signal<ConnectionAction | null>(null)
-  readonly actionError = signal("")
+  private readonly actionFailure = signal<QuickbooksConnectionMessageKey | null>(null)
 
   readonly verified = computed(() => this.status() !== undefined)
   readonly connected = computed(() => this.status()?.isConnected === true)
   readonly busy = computed(() => this.pending() !== null)
-  readonly stateLabel = computed(() => (this.connected() ? "Conectado" : "Desconectado"))
-  readonly pendingLabel = computed(() =>
-    this.pending() === "connect" ? "Conectando con QuickBooks…" : "Desconectando de QuickBooks…"
+  readonly stateLabel = computed(() =>
+    this.t(this.connected() ? "state.connected" : "state.disconnected")
   )
+  readonly pendingLabel = computed(() =>
+    this.t(this.pending() === "connect" ? "page.pendingConnect" : "page.pendingDisconnect")
+  )
+  /** Read and action failures are resolved from their key, so they follow the active locale. */
+  readonly readError = computed(() => this.text(this.readFailure()))
+  readonly actionError = computed(() => this.text(this.actionFailure()))
   /** Instants are printed as supplied UTC metadata, never shifted by a local zone. */
   readonly lastConnectedText = computed(() => this.status()?.lastConnectedAt?.toISOString() ?? "")
   readonly lastSynchronizedText = computed(
@@ -121,11 +115,11 @@ export class QuickbooksConnectionPage implements OnInit {
         result.either(
           status => {
             this.status.set(status)
-            this.readError.set("")
+            this.readFailure.set(null)
           },
           error => {
             // A failed revalidation keeps the verified connection and makes the failure visible.
-            this.readError.set(readMessages[error.code])
+            this.readFailure.set(quickbooksReadErrorKey(error.code))
           }
         )
       })
@@ -149,16 +143,26 @@ export class QuickbooksConnectionPage implements OnInit {
         result.either(
           status => {
             this.status.set(status)
-            this.actionError.set("")
+            this.actionFailure.set(null)
           },
           // The previous state stays verified and the action stays available for an explicit retry.
-          error => this.actionError.set(actionMessage(action, error.code))
+          error => this.actionFailure.set(quickbooksActionErrorKey(action, error.code))
         )
       })
   }
 
   ngOnInit(): void {
     this.refresh()
+  }
+
+  /** Copy of this screen in the active locale; the template reads it, so a change re-renders. */
+  t(key: QuickbooksConnectionMessageKey, params?: MessageParams): string {
+    return quickbooksConnectionMessage(this.i18n.language(), key, params)
+  }
+
+  /** A stored failure rendered in the active locale, or the empty string when there is none. */
+  private text(failure: QuickbooksConnectionMessageKey | null): string {
+    return failure === null ? "" : this.t(failure)
   }
 
   /** Reads the connection again; only an explicit user action reaches this. */
@@ -188,7 +192,7 @@ export class QuickbooksConnectionPage implements OnInit {
   private dispatch(action: ConnectionAction): void {
     // A duplicate activation never dispatches: the pending action is the only one in flight.
     if (this.destroyRef.destroyed || this.busy()) return
-    this.actionError.set("")
+    this.actionFailure.set(null)
     this.pending.set(action)
     this.actions.next(action)
   }
