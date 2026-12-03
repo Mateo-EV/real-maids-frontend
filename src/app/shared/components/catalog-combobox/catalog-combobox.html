@@ -20,7 +20,7 @@
     class="w-full min-w-0 justify-between"
   >
     <span class="min-w-0 truncate" [class.text-muted-foreground]="!selectedLabel()">{{
-      selectedLabel() || placeholder()
+      selectedLabel() || placeholderText()
     }}</span>
     <ng-icon name="lucideChevronDown" aria-hidden="true" class="shrink-0 text-muted-foreground" />
   </button>
@@ -37,7 +37,7 @@
           type="search"
           [id]="id() + '-search'"
           [attr.aria-label]="label()"
-          [placeholder]="searchPlaceholder()"
+          [placeholder]="searchPlaceholderText()"
           [attr.aria-activedescendant]="activeOption()"
           class="min-w-0 flex-1"
         />
@@ -47,7 +47,7 @@
         type="button"
         variant="outline"
         size="icon-sm"
-        aria-label="Recargar opciones"
+        aria-label="{{ t('reload') }}"
         (mousedown)="$event.preventDefault()"
         (click)="reload.emit()"
       >
@@ -55,7 +55,7 @@
       </button>
     </div>
     @if (loading()) {
-      <p role="status" class="px-2 py-1 text-sm text-muted-foreground">Cargando opciones…</p>
+      <p role="status" class="px-2 py-1 text-sm text-muted-foreground">{{ t("loading") }}</p>
     }
     @if (errorLabel()) {
       <p role="alert" class="px-2 py-1 text-sm text-destructive">{{ errorLabel() }}</p>
@@ -68,12 +68,12 @@
       }
     </div>
     @if (!options().length && !loading() && !errorLabel()) {
-      <p class="p-2 text-sm text-muted-foreground">{{ emptyLabel() }}</p>
+      <p class="p-2 text-sm text-muted-foreground">{{ emptyText() }}</p>
     }
     @if (hasPagination()) {
       <div
         role="group"
-        aria-label="Páginas de opciones"
+        [attr.aria-label]="t('pagination')"
         class="flex shrink-0 items-center justify-between gap-2 border-t p-2"
       >
         <button
@@ -84,9 +84,9 @@
           [disabled]="!canGoBack()"
           (click)="pageChange.emit(page() - 1)"
         >
-          Anterior
+          {{ t("previous") }}
         </button>
-        <span class="text-xs text-muted-foreground">Página {{ page() }} de {{ pageCount() }}</span>
+        <span class="text-xs text-muted-foreground">{{ pageStatusText() }}</span>
         <button
           hlmBtn
           type="button"
@@ -95,7 +95,7 @@
           [disabled]="!canGoForward()"
           (click)="pageChange.emit(page() + 1)"
         >
-          Siguiente
+          {{ t("next") }}
         </button>
       </div>
     }

@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   effect,
+  inject,
   input,
   output,
   signal,
@@ -20,6 +21,10 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button"
 import { HlmComboboxImports } from "@spartan-ng/helm/combobox"
 import { HlmInput } from "@spartan-ng/helm/input"
+import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { AppLocale, toAppLocale } from "@/app/core/i18n/locale"
+import { MessageParams } from "@/app/core/i18n/messages"
+import { CatalogComboboxMessageKey, catalogComboboxMessage } from "./catalog-combobox.messages"
 
 /** One option of the loaded page: the value is reported on selection, the label is what users see. */
 export interface CatalogComboboxOption {
@@ -30,6 +35,7 @@ export interface CatalogComboboxOption {
 /**
  * Presentational catalog picker. The consumer owns the server search, the loaded page, the
  * selection and the effective page metadata, so nothing here queries, filters or pages locally (S9).
+ * It also owns the copy of its own actions and states, resolved in the session locale (T9/S1-S2).
  */
 @Component({
   selector: "app-catalog-combobox",
@@ -50,9 +56,13 @@ export interface CatalogComboboxOption {
 export class CatalogCombobox {
   readonly id = input.required<string>()
   readonly label = input.required<string>()
-  readonly placeholder = input("Selecciona una opción")
-  readonly emptyLabel = input("Sin opciones en esta página.")
-  readonly searchPlaceholder = input("Buscar…")
+  /**
+   * The three copy inputs below are optional: a consumer that supplies them keeps exactly that text
+   * in every locale, and one that omits them gets this component's own copy in the session locale.
+   */
+  readonly placeholder = input<string>()
+  readonly emptyLabel = input<string>()
+  readonly searchPlaceholder = input<string>()
   /**
    * A catalog whose contract has no search parameter hides the box entirely instead of
    * offering a control that cannot narrow the verified page. The reload action stays.
@@ -62,6 +72,13 @@ export class CatalogCombobox {
   readonly options = input<readonly CatalogComboboxOption[]>([])
   readonly loading = input(false)
   readonly errorLabel = input("")
+  /**
+   * Optional copy locale for a consumer this component cannot inherit it from: an overlay created by
+   * the root dialog service does not reach the private shell's scope, so its consumer hands the same
+   * reactive reading it already uses over here. Omitting it keeps the inherited scope, which is the
+   * authored Spanish outside every private experience (T9/S1-S2).
+   */
+  readonly locale = input<AppLocale>()
   readonly page = input(1)
   readonly pageCount = input<number>()
   readonly searchChange = output<string>()
@@ -86,6 +103,31 @@ export class CatalogCombobox {
 
   /** Always true: a loaded page is a slice, never a catalog to filter in the browser. */
   protected readonly showOption = () => true
+
+  /**
+   * Session locale of this subtree: the private shell's scope inside `/admin` and `/portal`, or the
+   * consumer's handed-over reading when this picker is rendered by a root-created overlay, and the
+   * root scope (no verified session, therefore Spanish) everywhere else. That is why the copy below
+   * is exactly the authored Spanish outside a private experience.
+   */
+  private readonly inheritedScope = inject(LocaleScope)
+  private readonly language = computed(() =>
+    toAppLocale(this.locale() ?? this.inheritedScope.language())
+  )
+
+  protected readonly placeholderText = computed(() => this.placeholder() ?? this.t("placeholder"))
+  protected readonly emptyText = computed(() => this.emptyLabel() ?? this.t("empty"))
+  protected readonly searchPlaceholderText = computed(
+    () => this.searchPlaceholder() ?? this.t("searchPlaceholder")
+  )
+  protected readonly pageStatusText = computed(() =>
+    this.t("pageStatus", { page: this.page(), total: this.pageCount() ?? this.page() })
+  )
+
+  /** Reads the locale signal, so a confirmed locale change re-renders without a remount. */
+  protected t(key: CatalogComboboxMessageKey, params?: MessageParams): string {
+    return catalogComboboxMessage(this.language(), key, params)
+  }
 
   constructor() {
     effect(onCleanup => {

@@ -96,6 +96,7 @@
         <app-catalog-combobox
           [id]="'request-' + catalog.key"
           [label]="catalog.label"
+          [locale]="locale()"
           [placeholder]="catalog.placeholder"
           [emptyLabel]="catalog.emptyLabel"
           [searchPlaceholder]="catalog.searchPlaceholder"

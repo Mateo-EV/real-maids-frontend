@@ -224,4 +224,37 @@ describe("T7 request editor copy", () => {
     )
     expect(text).not.toContain("Create request")
   })
+
+  it("gives the editor pickers' own chrome the handed-over locale", async () => {
+    const s = setup()
+    const locale = signal<AppLocale>("es")
+    await s.open({ locale })
+    const id = "request-customerId"
+    s.dialog().querySelector<HTMLButtonElement>(`button#${id}`)!.click()
+    await s.settle()
+    const panel = document
+      .getElementById(`${id}-options`)!
+      .closest("hlm-combobox-content") as HTMLElement
+    const reload = () =>
+      [...panel.querySelectorAll("button")]
+        .map(button => button.getAttribute("aria-label"))
+        .find(label => label === "Reload options" || label === "Recargar opciones")
+    // The editor is a root overlay: without the handed-over reading the picker keeps Spanish.
+    expect(reload()).toBe("Recargar opciones")
+    expect(panel.textContent).toContain("Página 1 de 1")
+
+    locale.set("en")
+    await s.settle()
+    expect(reload()).toBe("Reload options")
+    expect(panel.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Option pages")
+    expect(panel.textContent).toContain("Page 1 of 1")
+    expect(panel.textContent).toContain("Previous")
+    // The page-owned labels and the supplied page metadata stay exactly as passed.
+    expect(panel.querySelector<HTMLInputElement>('input[type="search"]')!.placeholder).toBe(
+      "Search customer…"
+    )
+    expect(s.dialog().querySelector(`label[for="${id}"]`)?.textContent).toContain(
+      "Customer (required)"
+    )
+  })
 })

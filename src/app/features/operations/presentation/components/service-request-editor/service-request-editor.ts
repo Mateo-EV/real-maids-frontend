@@ -166,7 +166,7 @@ export class ServiceRequestEditor implements OnInit {
   private readonly store = inject(ServiceRequestsStore)
   private readonly inheritedScope = inject(LocaleScope)
   /** Copy locale: the handed-over language, otherwise this dialog's own injected scope. */
-  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  protected readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   private readonly requested = signal<CustomerPageQuery>({ offset: 0, limit: 20 })
   // Only the explicitly selected safe identity/context is retained locally, never
   // a catalog result. Its originating root entry remains the authority at dispatch.

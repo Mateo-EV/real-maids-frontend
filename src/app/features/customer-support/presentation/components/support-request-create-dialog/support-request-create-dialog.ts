@@ -87,7 +87,7 @@ export class SupportRequestCreateDialog implements OnInit {
    * root `HlmDialogService` injector cannot reach the `/admin` scope; handing nothing keeps this
    * dialog's own (root) scope, which reports no verified session and is therefore Spanish.
    */
-  private readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
+  protected readonly locale: Signal<AppLocale> = this.context.locale ?? this.inheritedScope.language
   /** The one observed customer key; typing supersedes it instead of adding keys. */
   private readonly requested = signal<CustomerPageQuery>({ offset: 0, limit: 20 })
   private readonly customerQueries = new Subject<{

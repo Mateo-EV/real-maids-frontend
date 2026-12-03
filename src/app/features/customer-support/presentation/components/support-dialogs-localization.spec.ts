@@ -64,6 +64,8 @@ const customersEntry = {
 /** Write outcomes stay caller-owned so each case observes exactly one documented answer. */
 const replyOutcome = signal<Result<unknown, CustomerSupportError> | null>(null)
 const createWrites: string[] = []
+/** Read counter of the customer page: a confirmed locale change must not add a store read. */
+const customerReads = { count: 0 }
 
 @Component({ selector: "app-support-dialogs-host", template: "" })
 class DialogsHost {
@@ -117,6 +119,7 @@ class DialogsHost {
 function setup() {
   replyOutcome.set(null)
   createWrites.splice(0)
+  customerReads.count = 0
   // The session fence of the shared dialog lifecycle reads the root auth state.
   const session = new BehaviorSubject<AuthSession | null>(
     AuthSession.create("Caller", "caller@example.test", null, 4102444800000, 19)
@@ -147,7 +150,10 @@ function setup() {
         provide: CustomersStore,
         useValue: {
           selectQuery: () => customersEntry,
-          observeQuery: () => new Subject().asObservable()
+          observeQuery: () => {
+            customerReads.count++
+            return new Subject().asObservable()
+          }
         }
       }
     ]
@@ -306,5 +312,41 @@ describe("Support staff dialogs in the English locale", () => {
     expect(element.querySelector("h2")?.textContent?.trim()).toBe("Change status")
     expect(element.textContent).toContain("Target status (required)")
     expect(element.textContent).toContain("Recibida")
+  })
+
+  it("gives the create picker's own chrome the handed-over locale without a new read", async () => {
+    const s = setup()
+    const locale = signal<AppLocale>("es")
+    await s.open("create", locale)
+    const element = s.dialog("app-support-request-create-dialog")
+    const id = "support-create-customerId"
+    element.querySelector<HTMLButtonElement>(`button#${id}`)!.click()
+    await s.settle()
+    const panel = document
+      .getElementById(`${id}-options`)!
+      .closest("hlm-combobox-content") as HTMLElement
+    const reload = () =>
+      [...panel.querySelectorAll("button")]
+        .map(button => button.getAttribute("aria-label"))
+        .find(label => label === "Reload options" || label === "Recargar opciones")
+    // The dialog is created by the root service, so its own scope is Spanish until it is handed
+    // the page's locale; the picker follows the same handed-over reading.
+    expect(reload()).toBe("Recargar opciones")
+    expect(panel.textContent).toContain("Página 1 de 1")
+    const reads = customerReads.count
+
+    locale.set("en")
+    await s.settle()
+    expect(reload()).toBe("Reload options")
+    expect(panel.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Option pages")
+    expect(panel.textContent).toContain("Page 1 of 1")
+    expect(panel.textContent).toContain("Previous")
+    expect(panel.textContent).toContain("Next")
+    // Page-owned copy keeps traveling from the page catalog, not from the picker.
+    expect(panel.querySelector<HTMLInputElement>('input[type="search"]')!.placeholder).toBe(
+      "Search customer…"
+    )
+    // A confirmed locale change re-renders copy; it never dispatches another customer read.
+    expect(customerReads.count).toBe(reads)
   })
 })
