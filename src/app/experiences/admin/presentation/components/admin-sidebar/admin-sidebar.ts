@@ -50,6 +50,7 @@ interface AdminModuleLink {
     <hlm-sidebar
       sidebarContainerClass="group-data-[side=left]:border-r-0"
       [mobileTitle]="i18n.t('admin.navigation')"
+      [mobileDescription]="i18n.t('admin.sheetDescription')"
     >
       <div hlmSidebarHeader class="sidebar-brand">
         <span class="brand-mark" aria-hidden="true">RM</span>

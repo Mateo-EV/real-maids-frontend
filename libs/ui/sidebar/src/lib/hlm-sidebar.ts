@@ -39,7 +39,7 @@ import { injectHlmSidebarConfig } from "./hlm-sidebar.token"
           [style.--sidebar-width]="sidebarWidthMobile()"
         >
           <h2 hlmSheetTitle class="sr-only">{{ mobileTitle() }}</h2>
-          <p hlmSheetDescription class="sr-only">Selecciona un módulo.</p>
+          <p hlmSheetDescription class="sr-only">{{ mobileDescription() }}</p>
           <div class="flex h-full w-full flex-col">
             <ng-container *ngTemplateOutlet="contentContainer" />
           </div>
@@ -74,6 +74,12 @@ export class HlmSidebar {
    * default: an unlocalized consumer renders exactly what it rendered before.
    */
   public readonly mobileTitle = input<string>("Navegación administrativa")
+  /**
+   * Accessible description of the mobile overlay, with the same contract as `mobileTitle`: an
+   * optional input whose default is exactly the text this file always rendered, so a consumer that
+   * does not localize it keeps the previous behavior. This layer owns no app locale.
+   */
+  public readonly mobileDescription = input<string>("Selecciona un módulo.")
 
   public readonly side = input<"left" | "right">("left")
   public readonly variant = input<SidebarVariant>(this._sidebarService.variant())

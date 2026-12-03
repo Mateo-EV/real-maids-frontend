@@ -20,6 +20,7 @@ const SOURCE_MESSAGES = {
   "admin.languageErrorSession":
     "La sesión cambió y el idioma no se actualizó. Vuelve a iniciar sesión para aplicar tu preferencia.",
   "admin.navigation": "Navegación administrativa",
+  "admin.sheetDescription": "Selecciona un módulo.",
   "admin.groupGeneral": "General",
   "admin.groupAdministration": "Administración",
   "admin.brandSubtitle": "Administración",
@@ -115,6 +116,7 @@ const ENGLISH_MESSAGES: MessageCatalog = {
   "admin.languageErrorSession":
     "The session changed and the language was not updated. Sign in again to apply your preference.",
   "admin.navigation": "Admin navigation",
+  "admin.sheetDescription": "Select a module.",
   "admin.groupGeneral": "General",
   "admin.groupAdministration": "Administration",
   "admin.brandSubtitle": "Administration",

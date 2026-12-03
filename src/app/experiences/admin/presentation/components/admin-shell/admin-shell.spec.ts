@@ -1,6 +1,7 @@
-import { signal } from "@angular/core"
+import { Component, signal } from "@angular/core"
 import { ComponentFixture, TestBed } from "@angular/core/testing"
 import { provideRouter, Router } from "@angular/router"
+import { HlmSidebar, HlmSidebarService } from "@spartan-ng/helm/sidebar"
 import { finalize, of, Subject } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { LocaleScope } from "@/app/core/i18n/locale-scope"
@@ -15,6 +16,16 @@ import { ADMIN_ROUTES } from "../../../admin.routes"
 import { AdminShell } from "./admin-shell"
 
 const identity = { name: "Actual Identity", email: "identity@example.test" }
+
+/**
+ * A consumer of the shared sidebar that localizes nothing: `libs/ui` owns no app locale, so it is
+ * the only way to observe the component's own defaults instead of the shell's translations.
+ */
+@Component({
+  imports: [HlmSidebar],
+  template: `<hlm-sidebar><p>Sidebar content</p></hlm-sidebar>`
+})
+class UnlocalizedSidebarHost {}
 
 /**
  * The members `AdminShell` requires from the store. A double that omits one hides a real
@@ -379,7 +390,7 @@ describe("AdminShell", () => {
     expect(shell.sidebar.openMobile()).toBe(false)
   })
 
-  it("translates the mobile overlay title with the rest of the chrome", async () => {
+  it("translates the mobile overlay chrome with the rest of the session", async () => {
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => mediaQuery(true))
@@ -392,14 +403,44 @@ describe("AdminShell", () => {
     element.querySelector<HTMLButtonElement>("button[hlmSidebarTrigger]")!.click()
     fixture.detectChanges()
     await fixture.whenStable()
-    // The accessible name of the open overlay is chrome: it must not stay Spanish.
+    // The accessible name and description of the open overlay are chrome: neither stays Spanish.
     const title = () => document.querySelector("[hlmSheetTitle]")?.textContent?.trim()
+    const description = () => document.querySelector("[hlmSheetDescription]")?.textContent?.trim()
     expect(title()).toBe("Admin navigation")
+    expect(description()).toBe("Select a module.")
     // The source locale keeps the text every existing consumer already rendered.
     session.set(AuthSession.create("Ana", "ana@example.test", null, null, 1, null, "es"))
     fixture.detectChanges()
     await fixture.whenStable()
     expect(title()).toBe("Navegación administrativa")
+    expect(description()).toBe("Selecciona un módulo.")
+  })
+
+  // T9/S1: the description follows the same contract as the title, so a consumer outside `/admin`
+  // (there is no app locale inside `libs/ui`) keeps rendering exactly what it rendered before.
+  it("keeps the previous mobile overlay text for a consumer that localizes nothing", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => mediaQuery(true))
+    )
+    TestBed.resetTestingModule()
+    TestBed.configureTestingModule({
+      imports: [UnlocalizedSidebarHost],
+      providers: [HlmSidebarService]
+    })
+    const fixture = TestBed.createComponent(UnlocalizedSidebarHost)
+    fixture.detectChanges()
+    await fixture.whenStable()
+    TestBed.inject(HlmSidebarService).setOpenMobile(true)
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+    expect(document.querySelector("[hlmSheetTitle]")?.textContent?.trim()).toBe(
+      "Navegación administrativa"
+    )
+    expect(document.querySelector("[hlmSheetDescription]")?.textContent?.trim()).toBe(
+      "Selecciona un módulo."
+    )
   })
 
   it("keeps the Spanish source chrome and annotates the shell when no language is supplied", async () => {
