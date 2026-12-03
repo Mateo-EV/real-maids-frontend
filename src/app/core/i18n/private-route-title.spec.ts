@@ -1,9 +1,16 @@
 import { Component, signal } from "@angular/core"
-import { TestBed } from "@angular/core/testing"
-import { provideRouter, Route, Router, Routes } from "@angular/router"
+import { ComponentFixture, TestBed } from "@angular/core/testing"
+import {
+  provideRouter,
+  Route,
+  Router,
+  Routes,
+  withDisabledInitialNavigation
+} from "@angular/router"
 import { RouterTestingHarness } from "@angular/router/testing"
 import { of } from "rxjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { App, ENTRY_PATH } from "@/app/app"
 import { routes as APP_ROUTES } from "@/app/app.routes"
 import { ADMIN_ROUTES } from "@/app/experiences/admin/admin.routes"
 import { AdminShell } from "@/app/experiences/admin/presentation/components/admin-shell/admin-shell"
@@ -69,6 +76,38 @@ async function open(routes: Routes, auth: unknown, url: string): Promise<RouterT
   const harness = await RouterTestingHarness.create(url)
   await harness.fixture.whenStable()
   return harness
+}
+
+/**
+ * T9/S1–S2 — the shape of a document entry (`/admin` typed in the address bar, or a reload of it).
+ *
+ * The REAL root component owns the outlet, so it keeps the private loading boundary until the
+ * router has completed the initial navigation AND the first browser render happened; the shell is
+ * therefore constructed after that navigation's `NavigationEnd` and after the framework wrote the
+ * route title. Nothing here stubs the outlet, the navigation timing or the title strategy.
+ */
+async function openDocumentEntry(
+  routes: Routes,
+  auth: unknown,
+  url: string,
+  shell = "app-admin-shell"
+): Promise<ComponentFixture<App>> {
+  TestBed.configureTestingModule({
+    imports: [App],
+    providers: [
+      provideRouter(routes),
+      { provide: AuthStore, useValue: auth },
+      { provide: ENTRY_PATH, useValue: url }
+    ]
+  })
+  const fixture = TestBed.createComponent(App)
+  // The initial navigation finishes while the root still renders its neutral view.
+  await TestBed.inject(Router).navigateByUrl(url)
+  fixture.detectChanges()
+  await fixture.whenStable()
+  fixture.detectChanges()
+  expect(fixture.nativeElement.querySelector(shell)).not.toBeNull()
+  return fixture
 }
 
 /** The title of the document as the browser would announce it. */
@@ -180,6 +219,68 @@ describe("private route titles", () => {
       "/admin/users?offset=20&limit=10"
     )
     // Filtering/paging state lives in a few private URLs, so the scope fence reads the path only.
+    expect(documentTitle()).toBe("Users | The Real Maids")
+  })
+
+  it("localizes a document entry whose navigation completed before the shell attached", async () => {
+    await openDocumentEntry(
+      [...privateRoutes("admin", [USERS]), ...OUT_OF_SCOPE_ROUTES],
+      adminAuth("en"),
+      "/admin"
+    )
+    // The shell never saw a NavigationEnd: the private outlet is mounted by the root after the
+    // initial navigation finished. The title of that completed navigation is still localized.
+    expect(documentTitle()).toBe("Users | The Real Maids")
+  })
+
+  it("localizes a document entry when the confirmed locale changes after the shell attached", async () => {
+    const auth = adminAuth("es")
+    const fixture = await openDocumentEntry(
+      [...privateRoutes("admin", [USERS]), ...OUT_OF_SCOPE_ROUTES],
+      auth,
+      "/admin"
+    )
+    expect(documentTitle()).toBe("Usuarios | The Real Maids")
+
+    // The reported case: the chrome switches to English while the document title stays Spanish.
+    auth.session.set(identity("en"))
+    fixture.detectChanges()
+    await fixture.whenStable()
+    expect(documentTitle()).toBe("Users | The Real Maids")
+  })
+
+  it("localizes a deferred entry of the portal through its own shell", async () => {
+    await openDocumentEntry(
+      [
+        ...privateRoutes("portal", [
+          { path: "", title: "Mi perfil | The Real Maids", component: TitleProbePage }
+        ]),
+        ...OUT_OF_SCOPE_ROUTES
+      ],
+      portalAuth("en"),
+      "/portal",
+      "app-portal-shell"
+    )
+    expect(documentTitle()).toBe("My profile | The Real Maids")
+  })
+
+  it("writes nothing before the router completes a navigation", async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        // A router that has not navigated at all: no completed navigation to translate yet.
+        provideRouter(privateRoutes("admin", [USERS]), withDisabledInitialNavigation()),
+        { provide: AuthStore, useValue: adminAuth("en") }
+      ]
+    })
+    const fixture = TestBed.createComponent(AdminShell)
+    fixture.detectChanges()
+    await fixture.whenStable()
+    // The authored document title survives; the helper waits instead of guessing the target route.
+    expect(documentTitle()).toBe("documento anterior")
+
+    await TestBed.inject(Router).navigateByUrl("/admin")
+    fixture.detectChanges()
+    await fixture.whenStable()
     expect(documentTitle()).toBe("Users | The Real Maids")
   })
 
