@@ -385,6 +385,57 @@ describe("T6J full team replacement through public repository DI/HTTP", () => {
       subscription.unsubscribe()
     }
   })
+
+  // T2/S1,S4,S7 — team assignment reads the same documented discriminator as scheduling; the
+  // numeric `codigo` and the status mapping stay untouched and only the marker is added.
+  describe("documented agenda refusals", () => {
+    const refusal = (status: number, agenda: unknown) => ({
+      codigo: status,
+      mensaje: `RAW-SENSITIVE ${raw}`,
+      errores: { agenda }
+    })
+
+    it.each([
+      [409, "AUSENCIA_APROBADA", "CONFLICT"],
+      [400, "FUERA_DE_DISPONIBILIDAD", "INVALID_DATA"],
+      [400, "CHOQUE_DE_HORARIO", "INVALID_DATA"]
+    ] as const)(
+      "keeps HTTP %s/%s as %s and carries only the stable marker",
+      async (status, tag, code) => {
+        const s = setupAssignments(),
+          pending = firstValueFrom(s.repository.replaceAssignments(17, assignmentsInput()))
+        s.http.expectOne(assignmentsUrl).flush(refusal(status, tag), {
+          status,
+          statusText: "Failure"
+        })
+        const result = await pending
+        expect(result).toMatchObject({ success: false, error: { code, agendaRefusal: tag } })
+        if (!result.success) expect(result.error.message).not.toContain(raw)
+        s.http.expectNone(() => true)
+      }
+    )
+
+    it.each([
+      [409, { codigo: 409, mensaje: raw }],
+      [400, { codigo: 400, mensaje: raw, errores: { agenda: "DESCONOCIDO" } }],
+      [400, { codigo: 400, mensaje: raw, errores: { agenda: "constructor" } }],
+      [409, { codigo: 409, mensaje: raw, errores: { agenda: "CHOQUE_DE_HORARIO" } }]
+    ] as const)(
+      "keeps the original mapping for an absent or mismatched marker on HTTP %s",
+      async (status, body) => {
+        const s = setupAssignments(),
+          pending = firstValueFrom(s.repository.replaceAssignments(17, assignmentsInput()))
+        s.http.expectOne(assignmentsUrl).flush(body, { status, statusText: "Failure" })
+        const result = await pending
+        expect(result).toMatchObject({
+          success: false,
+          error: { code: status === 400 ? "INVALID_DATA" : "CONFLICT", agendaRefusal: null }
+        })
+        if (!result.success) expect(result.error.message).not.toContain(raw)
+        s.http.expectNone(() => true)
+      }
+    )
+  })
 })
 
 describe("T6J stateless application delegate and unchanged root alias", () => {

@@ -283,7 +283,12 @@ export class ServiceOrderTeamDialog {
           { defaultValue: undefined }
         )
         if (!this.current() || !result) return
-        if (!result.success) this.errorKey.set(operationsOrderWriteErrorKey(result.error.code))
+        // T2/S7: the documented agenda marker travels with the typed failure, so an assignment
+        // refusal states the rule the server applied instead of the generic availability sentence.
+        if (!result.success)
+          this.errorKey.set(
+            operationsOrderWriteErrorKey(result.error.code, result.error.agendaRefusal)
+          )
         else {
           this.context.onSaved()
           if (this.current()) this.dialog.close()

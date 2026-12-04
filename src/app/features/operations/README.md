@@ -360,3 +360,66 @@ ready preview's object URL is revoked, a pending bytes read is cancelled and no 
 logout) — both asserting that no non-`GET` request is ever dispatched. Every pre-existing detail case
 still passes. Technical only: no live backend/CORS run, no Railway volume, no cross-profile permission
 or redaction proof, and no Chrome/Edge/Firefox keyboard or responsive acceptance.
+
+## T2 order agenda refusals — the stable `errores.agenda` marker
+
+M05/RF05–RF06/HU05–HU06/P06 with M06/RF07/HU07/P07 as staff context (RNF09, RNF10, RNF12). Backend
+commit `d0512f7` publishes a stable discriminator beside the unchanged numeric `codigo` when
+scheduling or team assignment is refused by an agenda rule, so the client never has to read the human
+`mensaje` (which is exactly what the observed refusal «El horario 17:00-20:00 del VIERNES está fuera
+de la disponibilidad de Adriana Vega» made necessary):
+
+| Status | `errores.agenda`          | Rule                                                   |
+| ------ | ------------------------- | ------------------------------------------------------ |
+| `400`  | `FUERA_DE_DISPONIBILIDAD` | The schedule falls outside the configured weekly hours |
+| `400`  | `CHOQUE_DE_HORARIO`       | Another active service already overlaps that schedule  |
+| `409`  | `AUSENCIA_APROBADA`       | An approved absence covers the programmed date         |
+
+- [OrderAgendaRefusal](domain/errors/operations.error.ts) is the closed marker set, carried as an
+  additive optional field of `OperationsError` (`agendaRefusal`, `null` everywhere else) so the root
+  store, the repository signatures, the shared `requestError` mapping and `OPERATIONS_REPOSITORY`
+  stay untouched: `manualWrite` already forwards a failed `Result` unchanged, so the marker reaches
+  the consumer without any store change.
+- [service-orders-agenda-rejection.ts](infrastructure/source/service-orders-agenda-rejection.ts)
+  reads only `errores.agenda` from the uniform error body, and only when the numeric `codigo` mirrors
+  the HTTP status and the marker is documented for **that** status. Absent, non-object, non-string,
+  array, unknown (`OTRO_RECHAZO`, `constructor`) or status-mismatched markers are dropped, so the
+  write keeps its original `400 → INVALID_DATA` / `409 → CONFLICT` mapping instead of claiming a
+  reason the server did not state. The marker is captured per subscription: a later refusal cannot
+  reuse a previous one. Nothing of the body is projected — no `mensaje`, `timestamp`, staff name,
+  order code or absence id — and no request is retried, so the uncertain-outcome copy is unchanged.
+- Only `scheduleOrder` and `replaceAssignments` read the marker; every other write and every read
+  keeps its own mapping and `agendaRefusal: null`.
+- [Order-dialog copy](presentation/i18n/operations-order-dialogs.messages.ts) gains
+  `error.agendaAvailability` / `error.agendaOverlap` / `error.agendaAbsence` in both authored locales,
+  each an actionable sentence (pick another time, change that person, reassign or pick another date)
+  that names no one. `operationsOrderWriteErrorKey(code, agendaRefusal)` is the reusable mapping: it
+  resolves the marker only for the two codes those refusals use (`INVALID_DATA`/`CONFLICT`) and
+  otherwise returns the unchanged code copy, so any later page can render the same localized text
+  without re-deriving it.
+- **Current wiring (visible today).** The two order write dialogs that already consume these writes
+  pass the marker: [`ServiceOrderScheduleDialog`](presentation/components/service-order-schedule-dialog/service-order-schedule-dialog.ts)
+  and [`ServiceOrderTeamDialog`](presentation/components/service-order-team-dialog/service-order-team-dialog.ts)
+  call `operationsOrderWriteErrorKey(result.error.code, result.error.agendaRefusal)`. They keep storing
+  only the copy key in `errorKey`, so an applied locale change re-renders the refusal instead of
+  freezing text, the dialog keeps its draft, its pending gate, its dismissal rules and its
+  no-retry/no-rollback behaviour, and a confirmed success still closes it and calls `onSaved`. A
+  refusal without a documented marker keeps its previous sentence.
+- **Future page, not this slice.** The separate assignment page (T3) reuses the same mapping and the
+  same `agendaRefusal` field verbatim, and it is the piece that still owes the calendar, the
+  order-scoped availability read, the catalog picker and the route. No route, ACL, picker, timezone or
+  booking guarantee is added here.
+
+PRESERVE: every pre-existing assertion of the two adapter specs still passes, including the
+parametrized `400/409` cases that flush a body without `errores` and still expect `INVALID_DATA`/
+`CONFLICT` plus no raw text; the dialogs' payloads, confirmation rule, pending fencing and success
+handling are untouched. Observed evidence: the first marker RED run stopped on the absent
+`agendaRefusal` field and the one-argument mapping (16 TypeScript errors across the three focused
+specs), then with the domain type, reader and copy in place but the adapter unwired the same three
+specs reported **7 failed/151 passed** on exactly the marker assertions and GREEN at **158/158 across
+3 files**; the rendered-copy RED run failed **5/18** in the two dialog specs and reached GREEN
+**18/18** once both dialogs passed the marker, with the markerless PRESERVE cases green in both runs.
+The detail-page specs stay at **69/69 across 3 files**, the whole
+`npx --no-install ng test --watch=false --include='src/app/features/operations'` run is at
+**1508/1508 across 61 files**, and `tsc` app and spec both exit 0. Technical only: no live
+backend/CORS refusal was observed and no browser/keyboard acceptance is claimed.

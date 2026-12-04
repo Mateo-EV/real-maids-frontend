@@ -285,4 +285,88 @@ describe("T6H cold scheduling source public DI/HTTP", () => {
       s.http.expectNone(() => true)
     }
   )
+
+  // T2/S1,S7 — the documented additive discriminator: the backend publishes `errores.agenda`
+  // beside the unchanged numeric `codigo`, so the marker is captured as data and the human
+  // `mensaje` is never projected.
+  describe("documented agenda refusals", () => {
+    const refusal = (status: number, agenda: unknown) => ({
+      codigo: status,
+      mensaje: "RAW-SENSITIVE 17 Adriana Vega",
+      errores: { agenda },
+      timestamp: "2026-10-07T10:15:00Z"
+    })
+
+    it.each([
+      [400, "FUERA_DE_DISPONIBILIDAD", "INVALID_DATA"],
+      [400, "CHOQUE_DE_HORARIO", "INVALID_DATA"],
+      [409, "AUSENCIA_APROBADA", "CONFLICT"]
+    ] as const)(
+      "keeps HTTP %s/%s as %s and carries only the stable marker",
+      async (status, tag, code) => {
+        const s = setupScheduling(),
+          pending = firstValueFrom(s.source.scheduleOrder(17, scheduleInput()))
+        s.http.expectOne(scheduleUrl).flush(refusal(status, tag), { status, statusText: "Failure" })
+        const result = await pending
+        expect(result).toMatchObject({ success: false, error: { code, agendaRefusal: tag } })
+        if (!result.success) expect(result.error.message).not.toContain("RAW-SENSITIVE")
+        s.http.expectNone(() => true)
+      }
+    )
+
+    const ignoredBodies: [number, Record<string, unknown>][] = [
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE" }],
+      [409, { codigo: 409, mensaje: "RAW-SENSITIVE" }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: null }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: "RAW-SENSITIVE" }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: ["FUERA_DE_DISPONIBILIDAD"] }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: {} }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: { correo: "EMAIL_RESERVED" } }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: { agenda: 400 } }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: { agenda: null } }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: { agenda: "OTRO_RECHAZO" } }],
+      [400, { codigo: 400, mensaje: "RAW-SENSITIVE", errores: { agenda: "toString" } }],
+      [400, refusal(300, "FUERA_DE_DISPONIBILIDAD")],
+      // A marker documented for another status is not believed: the pair stays mismatched.
+      [409, refusal(409, "FUERA_DE_DISPONIBILIDAD")],
+      [400, refusal(409, "AUSENCIA_APROBADA")]
+    ]
+    it.each(ignoredBodies)(
+      "ignores absent, unknown or mismatched markers for HTTP %s and keeps the original mapping",
+      async (status, body) => {
+        const s = setupScheduling(),
+          pending = firstValueFrom(s.source.scheduleOrder(17, scheduleInput()))
+        s.http.expectOne(scheduleUrl).flush(body, { status, statusText: "Failure" })
+        const result = await pending
+        expect(result).toMatchObject({ success: false, error: { agendaRefusal: null } })
+        expect(result.success ? null : result.error.code).toBe(
+          status === 400 ? "INVALID_DATA" : "CONFLICT"
+        )
+        if (!result.success) expect(result.error.message).not.toContain("RAW-SENSITIVE")
+        s.http.expectNone(() => true)
+      }
+    )
+
+    it("keeps the marker per subscription instead of leaking it to an unrelated refusal", async () => {
+      const s = setupScheduling()
+      const first = firstValueFrom(s.source.scheduleOrder(17, scheduleInput()))
+      s.http
+        .expectOne(scheduleUrl)
+        .flush(refusal(400, "FUERA_DE_DISPONIBILIDAD"), { status: 400, statusText: "Failure" })
+      expect(await first).toMatchObject({
+        success: false,
+        error: { agendaRefusal: "FUERA_DE_DISPONIBILIDAD" }
+      })
+      const second = firstValueFrom(s.source.scheduleOrder(17, scheduleInput()))
+      s.http.expectOne(scheduleUrl).flush(
+        { codigo: 400, mensaje: "RAW-SENSITIVE" },
+        {
+          status: 400,
+          statusText: "Failure"
+        }
+      )
+      expect(await second).toMatchObject({ success: false, error: { agendaRefusal: null } })
+      s.http.expectNone(() => true)
+    })
+  })
 })

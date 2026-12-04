@@ -293,4 +293,94 @@ describe("T7d order team replacement dialog copy", () => {
       "Up to 20 unique people; choose exactly one RESPONSABLE and APOYO for the rest."
     )
   })
+
+  // T2/S1,S4,S7 — the same documented marker scheduling reads also explains an assignment refusal,
+  // rendered here in the applied locale as project copy and never as the backend sentence.
+  describe("documented agenda refusals", () => {
+    const captured = () => [
+      { staffId: 21, name: "Ana Suministrada", phone: null, role: "RESPONSABLE" }
+    ]
+
+    /** Dispatches the unchanged replace-everything write and answers it with `error`. */
+    async function refuse(s: ReturnType<typeof setup>, error: OperationsError, backend: string) {
+      const confirm = s.dialog()!.querySelector<HTMLInputElement>("#order-team-confirm")!
+      confirm.click()
+      await s.settle()
+      await s.submit()
+      expect(s.replaceAssignments).toHaveBeenCalledExactlyOnceWith(
+        17,
+        { assignments: [{ staffId: 21, role: "RESPONSABLE" }] },
+        8
+      )
+      s.replaceResponse.next(Result.failure(error))
+      await s.settle()
+      expect(s.text()).toContain("The replacement was not confirmed")
+      // The backend sentence is never rendered, whatever the locale.
+      expect(s.text()).not.toContain(backend)
+      expect(s.saved).not.toHaveBeenCalled()
+    }
+
+    it("renders the approved-absence refusal instead of the generic conflict copy", async () => {
+      const s = setup("en")
+      await s.open(signal<AppLocale>("en"), captured())
+      const backend =
+        "El colaborador Ana Suministrada tiene una ausencia aprobada del 2026-04-01 al 2026-04-01"
+      await refuse(s, new OperationsError("CONFLICT", backend, "AUSENCIA_APROBADA"), backend)
+      expect(s.text()).toContain(
+        "Someone on the team has an approved absence on that date. Reassign the service to someone else or schedule another date."
+      )
+      expect(s.text()).not.toContain("The order or availability changed.")
+      // The draft survives the refusal and nothing was replayed.
+      expect(s.replaceAssignments).toHaveBeenCalledOnce()
+      expect(s.dialog()!.querySelector<HTMLInputElement>("#order-team-confirm")!.checked).toBe(true)
+    })
+
+    it("renders the overlapping-service refusal in the applied locale", async () => {
+      const s = setup("en")
+      await s.open(signal<AppLocale>("en"), captured())
+      const backend =
+        "Choque de horario: Ana Suministrada ya tiene la orden OS-9 el 2026-04-01 en ese horario"
+      await refuse(s, new OperationsError("INVALID_DATA", backend, "CHOQUE_DE_HORARIO"), backend)
+      expect(s.text()).toContain(
+        "Someone on the team already has another active service at that time. Pick another time or change that person before confirming."
+      )
+      expect(s.text()).not.toContain("Check the data and the current state of the order.")
+      expect(s.text()).not.toContain("OS-9")
+    })
+
+    it("renders the weekly-hours refusal in the authored Spanish", async () => {
+      const s = setup()
+      await s.open(undefined, captured())
+      s.dialog()!.querySelector<HTMLInputElement>("#order-team-confirm")!.click()
+      await s.settle()
+      await s.submit()
+      expect(s.replaceAssignments).toHaveBeenCalledOnce()
+      s.replaceResponse.next(
+        Result.failure(
+          new OperationsError(
+            "INVALID_DATA",
+            "El horario 17:00-20:00 del VIERNES está fuera de la disponibilidad de Adriana Vega",
+            "FUERA_DE_DISPONIBILIDAD"
+          )
+        )
+      )
+      await s.settle()
+      expect(s.text()).toContain("No se confirmó el reemplazo")
+      expect(s.text()).toContain(
+        "El horario elegido queda fuera del horario laboral de parte del equipo. Elige otro horario o cambia a esa persona antes de confirmar."
+      )
+      expect(s.text()).not.toContain("Revisa los datos y el estado actual de la orden.")
+      expect(s.text()).not.toContain("Adriana Vega")
+    })
+
+    it("keeps the unchanged copy when the refusal carries no documented marker", async () => {
+      const s = setup("en")
+      await s.open(signal<AppLocale>("en"), captured())
+      await refuse(s, new OperationsError("CONFLICT", "Conflict backend"), "Conflict backend")
+      expect(s.text()).toContain(
+        "The order or availability changed. Check its state before retrying."
+      )
+      expect(s.text()).not.toContain("has an approved absence")
+    })
+  })
 })

@@ -13,6 +13,7 @@ import {
   OrderEvidenceSummary
 } from "../../domain/entities/order-evidence.entity"
 import { OperationsError } from "../../domain/errors/operations.error"
+import type { OrderAgendaRefusal } from "../../domain/errors/operations.error"
 import {
   ReschedulingReasonSummary,
   ServiceOrderDetail,
@@ -35,6 +36,7 @@ import {
   orderEvidenceStage
 } from "./service-order-evidence.validation"
 import { assignmentsBody, captureAssignments } from "./service-orders-assignments.validation"
+import { agendaRefusalFromError } from "./service-orders-agenda-rejection"
 import {
   changeOrderStatusBody,
   changedOrderDetail,
@@ -119,22 +121,39 @@ export class ServiceOrdersHttpSource {
     } catch {
       snapshot = null
     }
-    return this.read(() => {
-      if (!positiveId(id))
-        throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
-      const body = scheduleOrderBody(snapshot)
-      return this.http
-        .put<unknown>(`${this.url}/${id}/programacion`, body, { transferCache: false })
-        .pipe(map(value => order(value, id)))
-    }).pipe(
-      map(result =>
-        result.success
-          ? result
-          : Result.failure(
-              new OperationsError(result.error.code, "No se pudo programar la orden de servicio.")
-            )
+    // T2/S7: a documented agenda refusal publishes `errores.agenda` beside the unchanged numeric
+    // `codigo`. Only that stable marker is remembered, per subscription, so a consumer can print its
+    // own copy; the human `mensaje`, the staff name and every id stay in the response. Every other
+    // status keeps the source's own mapping and no marker.
+    return defer(() => {
+      let refusal: OrderAgendaRefusal | null = null
+      return this.read(() => {
+        if (!positiveId(id))
+          throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
+        const body = scheduleOrderBody(snapshot)
+        return this.http
+          .put<unknown>(`${this.url}/${id}/programacion`, body, { transferCache: false })
+          .pipe(
+            map(value => order(value, id)),
+            catchError((error: unknown) => {
+              refusal = agendaRefusalFromError(error)
+              return throwError(() => error)
+            })
+          )
+      }).pipe(
+        map(result =>
+          result.success
+            ? result
+            : Result.failure(
+                new OperationsError(
+                  result.error.code,
+                  "No se pudo programar la orden de servicio.",
+                  refusal
+                )
+              )
+        )
       )
-    )
+    })
   }
 
   changeOrderStatus(
@@ -200,22 +219,36 @@ export class ServiceOrdersHttpSource {
     params: ReplaceServiceAssignmentsParams
   ): Observable<Result<ServiceOrderSummary, OperationsError>> {
     const snapshot = captureAssignments(params)
-    return this.read(() => {
-      if (!positiveId(id))
-        throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
-      const body = assignmentsBody(snapshot)
-      return this.http
-        .put<unknown>(`${this.url}/${id}/asignaciones`, body, { transferCache: false })
-        .pipe(map(value => order(value, id)))
-    }).pipe(
-      map(result =>
-        result.success
-          ? result
-          : Result.failure(
-              new OperationsError(result.error.code, "No se pudo reemplazar el equipo de la orden.")
-            )
+    // Same documented marker handling as scheduling: assignment is refused by the same agenda rules.
+    return defer(() => {
+      let refusal: OrderAgendaRefusal | null = null
+      return this.read(() => {
+        if (!positiveId(id))
+          throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
+        const body = assignmentsBody(snapshot)
+        return this.http
+          .put<unknown>(`${this.url}/${id}/asignaciones`, body, { transferCache: false })
+          .pipe(
+            map(value => order(value, id)),
+            catchError((error: unknown) => {
+              refusal = agendaRefusalFromError(error)
+              return throwError(() => error)
+            })
+          )
+      }).pipe(
+        map(result =>
+          result.success
+            ? result
+            : Result.failure(
+                new OperationsError(
+                  result.error.code,
+                  "No se pudo reemplazar el equipo de la orden.",
+                  refusal
+                )
+              )
+        )
       )
-    )
+    })
   }
 
   getActiveReschedulingReasons(): Observable<Result<ReschedulingReasonSummary[], OperationsError>> {

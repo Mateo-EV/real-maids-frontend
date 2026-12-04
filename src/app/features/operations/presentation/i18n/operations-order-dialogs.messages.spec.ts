@@ -126,7 +126,10 @@ describe("Order write dialogs copy catalog", () => {
       "error.invalidData",
       "error.conflict",
       "error.session",
-      "error.unconfirmed"
+      "error.unconfirmed",
+      "error.agendaAvailability",
+      "error.agendaOverlap",
+      "error.agendaAbsence"
     ]
     for (const key of keys)
       expect(operationsOrderDialogsMessage("en", key), `${key} authored in English`).not.toBe(
@@ -160,5 +163,49 @@ describe("Order write dialogs copy catalog", () => {
     expect(operationsOrderWriteErrorKey("UNCONFIGURED")).toBe("error.unconfirmed")
     expect(operationsOrderWriteErrorKey("INVALID_RESPONSE")).toBe("error.unconfirmed")
     expect(operationsOrderWriteErrorKey("UNSUPPORTED")).toBe("error.unconfirmed")
+  })
+
+  // T2/S7 — the documented `errores.agenda` discriminator becomes actionable project copy; the
+  // human `mensaje`, the staff name and every id stay out of it, and an unknown, mismatched or
+  // absent marker keeps the original mapping.
+  it("maps each documented agenda refusal to its own actionable copy in both locales", () => {
+    expect(operationsOrderWriteErrorKey("INVALID_DATA", "FUERA_DE_DISPONIBILIDAD")).toBe(
+      "error.agendaAvailability"
+    )
+    expect(operationsOrderWriteErrorKey("INVALID_DATA", "CHOQUE_DE_HORARIO")).toBe(
+      "error.agendaOverlap"
+    )
+    expect(operationsOrderWriteErrorKey("CONFLICT", "AUSENCIA_APROBADA")).toBe(
+      "error.agendaAbsence"
+    )
+    for (const key of [
+      "error.agendaAvailability",
+      "error.agendaOverlap",
+      "error.agendaAbsence"
+    ] as const) {
+      const es = operationsOrderDialogsMessage("es", key)
+      const en = operationsOrderDialogsMessage("en", key)
+      expect(es.length, `${key} authored in Spanish`).toBeGreaterThan(20)
+      expect(en.length, `${key} authored in English`).toBeGreaterThan(20)
+      expect(en, `${key} translated`).not.toBe(es)
+      // Project copy: it never echoes backend text, a name or an identifier.
+      expect(`${es} ${en}`).not.toMatch(/RAW-SENSITIVE|\{name\}|\{id\}/)
+    }
+    expect(operationsOrderDialogsMessage("es", "error.agendaAvailability")).toContain("horario")
+    expect(operationsOrderDialogsMessage("en", "error.agendaOverlap")).toContain("time")
+  })
+
+  it("keeps the original mapping for a mismatched, unknown or absent agenda marker", () => {
+    expect(operationsOrderWriteErrorKey("INVALID_DATA", null)).toBe("error.invalidData")
+    expect(operationsOrderWriteErrorKey("CONFLICT", null)).toBe("error.conflict")
+    // A marker can only explain the two write codes its refusals use.
+    expect(operationsOrderWriteErrorKey("FORBIDDEN", "FUERA_DE_DISPONIBILIDAD")).toBe(
+      "error.forbidden"
+    )
+    expect(operationsOrderWriteErrorKey("UNKNOWN", "AUSENCIA_APROBADA")).toBe("error.unconfirmed")
+    // An unknown runtime marker is not trusted and never renders an invented reason.
+    expect(operationsOrderWriteErrorKey("INVALID_DATA", "OTRO_RECHAZO" as never)).toBe(
+      "error.invalidData"
+    )
   })
 })

@@ -1,6 +1,6 @@
 import { AppLocale } from "@/app/core/i18n/locale"
 import { formatMessage, MessageParams } from "@/app/core/i18n/messages"
-import type { OperationsErrorCode } from "../../domain/errors/operations.error"
+import type { OperationsErrorCode, OrderAgendaRefusal } from "../../domain/errors/operations.error"
 
 /**
  * T7d/S1 — authored copy of the two order write dialogs the order detail opens: the manual
@@ -23,7 +23,9 @@ import type { OperationsErrorCode } from "../../domain/errors/operations.error"
  *
  * Failure copy is project copy, not backend text: `operationsOrderWriteErrorKey` maps the typed
  * `OperationsErrorCode` exhaustively, so a new documented code cannot ship without authored copy in
- * both locales and no server message is ever printed.
+ * both locales and no server message is ever printed. The documented agenda refusals
+ * (`errores.agenda`, T2/S7) are the one addition: the stable marker resolves to its own actionable
+ * sentence, and every unknown, mismatched or absent marker keeps the code's original copy.
  */
 const SOURCE_MESSAGES = {
   "common.orderContext": "Orden {id} · {code} · {customer}",
@@ -101,7 +103,13 @@ const SOURCE_MESSAGES = {
   "error.conflict": "La orden o la disponibilidad cambió. Consulta su estado antes de reintentar.",
   "error.session": "La sesión no está disponible. Vuelve a iniciar sesión.",
   "error.unconfirmed":
-    "No se pudo confirmar el cambio. Consulta el estado antes de reintentar; la operación pudo haberse procesado."
+    "No se pudo confirmar el cambio. Consulta el estado antes de reintentar; la operación pudo haberse procesado.",
+  "error.agendaAvailability":
+    "El horario elegido queda fuera del horario laboral de parte del equipo. Elige otro horario o cambia a esa persona antes de confirmar.",
+  "error.agendaOverlap":
+    "Alguien del equipo ya tiene otro servicio activo en ese horario. Elige otro horario o cambia a esa persona antes de confirmar.",
+  "error.agendaAbsence":
+    "Alguien del equipo tiene una ausencia aprobada en esa fecha. Reasigna el servicio a otra persona o programa otra fecha."
 } as const
 
 /** Every key these two dialogs can render, derived from the Spanish source. */
@@ -180,7 +188,13 @@ const ENGLISH_MESSAGES: Readonly<Record<OperationsOrderDialogsMessageKey, string
   "error.conflict": "The order or availability changed. Check its state before retrying.",
   "error.session": "Your session is not available. Sign in again.",
   "error.unconfirmed":
-    "The change could not be confirmed. Check the state before retrying; the operation may have been processed."
+    "The change could not be confirmed. Check the state before retrying; the operation may have been processed.",
+  "error.agendaAvailability":
+    "The chosen schedule falls outside part of the team's working hours. Pick another time or change that person before confirming.",
+  "error.agendaOverlap":
+    "Someone on the team already has another active service at that time. Pick another time or change that person before confirming.",
+  "error.agendaAbsence":
+    "Someone on the team has an approved absence on that date. Reassign the service to someone else or schedule another date."
 }
 
 /**
@@ -201,11 +215,41 @@ const WRITE_ERROR_KEYS: Readonly<Record<OperationsErrorCode, OperationsOrderDial
   UNSUPPORTED: "error.unconfirmed"
 }
 
-/** Copy key for a typed write failure; the message is resolved where it is rendered. */
+/**
+ * Copy key of each documented agenda refusal marker (`errores.agenda`). Exhaustive over the closed
+ * `OrderAgendaRefusal` set, so a newly documented marker cannot render without authored copy in both
+ * locales.
+ */
+const AGENDA_REFUSAL_KEYS: Readonly<Record<OrderAgendaRefusal, OperationsOrderDialogsMessageKey>> =
+  {
+    FUERA_DE_DISPONIBILIDAD: "error.agendaAvailability",
+    CHOQUE_DE_HORARIO: "error.agendaOverlap",
+    AUSENCIA_APROBADA: "error.agendaAbsence"
+  }
+
+/** The write codes a documented agenda refusal can carry (`400 INVALID_DATA`, `409 CONFLICT`). */
+const AGENDA_REFUSAL_CODES: readonly OperationsErrorCode[] = ["INVALID_DATA", "CONFLICT"]
+
+/**
+ * Copy key for a typed write failure; the message is resolved where it is rendered.
+ *
+ * `agendaRefusal` is the stable marker of the refusal, when the write published one (T2/S7): a
+ * scheduling or team-assignment refusal then shows its own actionable sentence, reusable verbatim by
+ * any later consumer of the same two writes. A marker that is absent, unknown at runtime or paired
+ * with a code its refusals never use falls back to the unchanged code mapping, so nothing invents a
+ * reason the server did not state.
+ */
 export function operationsOrderWriteErrorKey(
-  code: OperationsErrorCode
+  code: OperationsErrorCode,
+  agendaRefusal: OrderAgendaRefusal | null = null
 ): OperationsOrderDialogsMessageKey {
-  return WRITE_ERROR_KEYS[code] ?? "error.unconfirmed"
+  const marked =
+    agendaRefusal !== null &&
+    AGENDA_REFUSAL_CODES.includes(code) &&
+    Object.hasOwn(AGENDA_REFUSAL_KEYS, agendaRefusal)
+      ? AGENDA_REFUSAL_KEYS[agendaRefusal]
+      : null
+  return marked ?? WRITE_ERROR_KEYS[code] ?? "error.unconfirmed"
 }
 
 const CATALOGS: Readonly<

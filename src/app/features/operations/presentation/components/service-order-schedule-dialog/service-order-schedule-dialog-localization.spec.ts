@@ -236,4 +236,91 @@ describe("T7d order scheduling dialog copy", () => {
     expect(s.text()).toContain("Escribe una fecha real AAAA-MM-DD.")
     expect(s.text()).not.toContain("Enter a real date YYYY-MM-DD.")
   })
+
+  // T2/S1,S7 — the documented `errores.agenda` marker the source carries is rendered in the applied
+  // locale as project copy, so the refusal states what to do instead of the generic conflict text.
+  describe("documented agenda refusals", () => {
+    async function refuse(
+      s: ReturnType<typeof setup>,
+      error: OperationsError,
+      backend = "El horario 17:00-20:00 del VIERNES está fuera de la disponibilidad de Adriana Vega"
+    ) {
+      s.reasons.next(Result.success([reason]))
+      await s.settle()
+      const date = s.dialog()!.querySelector<HTMLInputElement>("#order-schedule-date")!
+      date.value = "2026-04-01"
+      date.dispatchEvent(new Event("input"))
+      const start = s.dialog()!.querySelector<HTMLInputElement>("#order-schedule-start")!
+      start.value = "17:00"
+      start.dispatchEvent(new Event("input"))
+      await s.settle()
+      await s.submit()
+      expect(s.scheduleOrder).toHaveBeenCalledOnce()
+      s.scheduleResponse.next(Result.failure(error))
+      await s.settle()
+      expect(s.text()).toContain("The schedule was not confirmed")
+      // The draft survives the refusal and the backend sentence is never printed.
+      expect(s.dialog()!.querySelector<HTMLInputElement>("#order-schedule-date")!.value).toBe(
+        "2026-04-01"
+      )
+      expect(s.text()).not.toContain(backend)
+      expect(s.saved).not.toHaveBeenCalled()
+    }
+
+    it("renders the weekly-hours refusal instead of the generic invalid-data copy", async () => {
+      const s = setup("en")
+      await s.open(signal<AppLocale>("en"))
+      await refuse(
+        s,
+        new OperationsError(
+          "INVALID_DATA",
+          "El horario 17:00-20:00 del VIERNES está fuera de la disponibilidad de Adriana Vega",
+          "FUERA_DE_DISPONIBILIDAD"
+        )
+      )
+      expect(s.text()).toContain(
+        "The chosen schedule falls outside part of the team's working hours. Pick another time or change that person before confirming."
+      )
+      expect(s.text()).not.toContain("Check the data and the current state of the order.")
+      expect(s.text()).not.toContain("Adriana Vega")
+    })
+
+    it("renders the approved-absence refusal and keeps it translatable", async () => {
+      const s = setup("en")
+      const locale = signal<AppLocale>("en")
+      await s.open(locale)
+      await refuse(
+        s,
+        new OperationsError(
+          "CONFLICT",
+          "El colaborador Ana Suministrada tiene una ausencia aprobada del 2026-04-01 al 2026-04-01",
+          "AUSENCIA_APROBADA"
+        )
+      )
+      expect(s.text()).toContain(
+        "Someone on the team has an approved absence on that date. Reassign the service to someone else or schedule another date."
+      )
+      expect(s.text()).not.toContain("The order or availability changed.")
+      expect(s.text()).not.toContain("Ana Suministrada tiene una ausencia")
+      // Only the copy key is stored: an applied locale change re-renders the same refusal.
+      locale.set("es")
+      await s.settle()
+      expect(s.text()).toContain(
+        "Alguien del equipo tiene una ausencia aprobada en esa fecha. Reasigna el servicio a otra persona o programa otra fecha."
+      )
+      expect(s.text()).not.toContain("Someone on the team has an approved absence")
+    })
+
+    it("keeps the unchanged copy when the refusal carries no documented marker", async () => {
+      const s = setup("en")
+      await s.open(signal<AppLocale>("en"))
+      await refuse(s, new OperationsError("CONFLICT", "Conflict backend"))
+      expect(s.text()).toContain(
+        "The order or availability changed. Check its state before retrying."
+      )
+      expect(s.text()).not.toContain("has an approved absence")
+      expect(s.text()).not.toContain("other active service")
+      expect(s.text()).not.toContain("Conflict backend")
+    })
+  })
 })
