@@ -35,6 +35,7 @@ it("binds the whole area contract and preserves typed failures", async () => {
     changeOrderStatus: fail,
     scheduleOrder: fail,
     replaceAssignments: fail,
+    getAssignmentsAvailability: fail,
     getAgenda: fail,
     getActiveReschedulingReasons: fail,
     getQuotes: fail,

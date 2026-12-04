@@ -42,6 +42,9 @@ export class OperationsRepositoryImpl implements OperationsRepository {
     this.orders.scheduleOrder(id, params)
   replaceAssignments: OperationsRepository["replaceAssignments"] = (id, params) =>
     this.orders.replaceAssignments(id, params)
+  // T2/S3–S5 order-scoped blocking read, behind the same root implementation/token.
+  getAssignmentsAvailability: OperationsRepository["getAssignmentsAvailability"] = (id, params) =>
+    this.orders.getAssignmentsAvailability(id, params)
   getAgenda: OperationsRepository["getAgenda"] = query => this.agenda.getAgenda(query)
   getActiveReschedulingReasons: OperationsRepository["getActiveReschedulingReasons"] = () =>
     this.orders.getActiveReschedulingReasons()

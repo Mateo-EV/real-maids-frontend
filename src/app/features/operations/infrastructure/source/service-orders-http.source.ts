@@ -1,5 +1,5 @@
 import { isPlatformBrowser } from "@angular/common"
-import { HttpClient, HttpErrorResponse } from "@angular/common/http"
+import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http"
 import { inject, Injectable, PLATFORM_ID } from "@angular/core"
 import { catchError, defer, map, Observable, of, throwError } from "rxjs"
 import { API_URL } from "@/app/core/tokens/api-url.token"
@@ -15,11 +15,13 @@ import {
 import { OperationsError } from "../../domain/errors/operations.error"
 import type { OrderAgendaRefusal } from "../../domain/errors/operations.error"
 import {
+  AssignmentsAvailability,
   ReschedulingReasonSummary,
   ServiceOrderDetail,
   ServiceOrderSummary
 } from "../../domain/models/operations-read.models"
 import {
+  AssignmentsAvailabilityParams,
   ChangeOrderStatusParams,
   CreateServiceOrderParams,
   ReplaceServiceAssignmentsParams,
@@ -36,6 +38,12 @@ import {
   orderEvidenceStage
 } from "./service-order-evidence.validation"
 import { assignmentsBody, captureAssignments } from "./service-orders-assignments.validation"
+import {
+  assignmentsAvailability,
+  availabilityQuery,
+  availabilityStaffIds,
+  captureAvailabilityStaffIds
+} from "./service-orders-team-availability.validation"
 import { agendaRefusalFromError } from "./service-orders-agenda-rejection"
 import {
   changeOrderStatusBody,
@@ -249,6 +257,39 @@ export class ServiceOrdersHttpSource {
         )
       )
     })
+  }
+
+  // T2/S3–S5: one cold, order-scoped blocking check. `idPersonal` is repeated for each candidate,
+  // the body preservation context keeps the documented 409 (no current schedule) and 404 (order out
+  // of scope) as their own codes, and nothing here reads an absence listing or invents a window.
+  getAssignmentsAvailability(
+    id: number,
+    params: AssignmentsAvailabilityParams
+  ): Observable<Result<AssignmentsAvailability, OperationsError>> {
+    const snapshot = captureAvailabilityStaffIds(params)
+    return this.read(() => {
+      if (!positiveId(id))
+        throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
+      const query = availabilityQuery(availabilityStaffIds(snapshot))
+      return this.http
+        .get<unknown>(`${this.url}/${id}/asignaciones/disponibilidad`, {
+          params: query,
+          transferCache: false,
+          context: apiConflictContext()
+        })
+        .pipe(map(value => assignmentsAvailability(value, id, availabilityStaffIds(snapshot))))
+    }).pipe(
+      map(result =>
+        result.success
+          ? result
+          : Result.failure(
+              new OperationsError(
+                result.error.code,
+                "No se pudo consultar la disponibilidad del equipo."
+              )
+            )
+      )
+    )
   }
 
   getActiveReschedulingReasons(): Observable<Result<ReschedulingReasonSummary[], OperationsError>> {

@@ -99,3 +99,20 @@ export interface ReschedulingReasonSummary {
   name: string
   description: string | null
 }
+/**
+ * T2/S3–S5 — one order-scoped availability answer per candidate staff member.
+ *
+ * The reply is a blocking check, never a reason: the documented `ausenciaAprobada` flag says a
+ * candidate cannot work the order's own window, and nothing about which absence, its type or its
+ * private `motivo` travels with it. `date` is the server's civil day for that window, not a
+ * browser-derived "today", and the order stays the backend's answer (`orderId`).
+ */
+export interface AssignmentsAvailabilityCandidate {
+  staffId: number
+  blockedByApprovedAbsence: boolean
+}
+export interface AssignmentsAvailability {
+  orderId: number
+  date: string
+  candidates: AssignmentsAvailabilityCandidate[]
+}

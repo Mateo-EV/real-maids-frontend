@@ -15,6 +15,7 @@ import { ServiceContract } from "../entities/service-contract.entity"
 import { OperationsError } from "../errors/operations.error"
 import {
   AgendaEntry,
+  AssignmentsAvailability,
   ReschedulingReasonSummary,
   ServiceOrderDetail,
   ServiceOrderSummary,
@@ -22,6 +23,7 @@ import {
 } from "../models/operations-read.models"
 import {
   AgendaQuery,
+  AssignmentsAvailabilityParams,
   CancelServiceRequestParams,
   ChangeOrderStatusParams,
   CreateOrderStatusParams,
@@ -90,6 +92,12 @@ export interface OperationsRepository {
     id: number,
     params: ReplaceServiceAssignmentsParams
   ): Observable<Result<ServiceOrderSummary, OperationsError>>
+  // T2/S3–S5 narrow blocking read of the order's own scheduled window. It answers only whether each
+  // candidate is blocked there; it never reads `GET /api/ausencias` and never exposes a reason.
+  getAssignmentsAvailability(
+    id: number,
+    params: AssignmentsAvailabilityParams
+  ): Observable<Result<AssignmentsAvailability, OperationsError>>
   getAgenda(query: AgendaQuery): Observable<Result<AgendaEntry[], OperationsError>>
   getActiveReschedulingReasons(): Observable<Result<ReschedulingReasonSummary[], OperationsError>>
 

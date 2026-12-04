@@ -93,6 +93,11 @@ export interface AssignmentItemParams {
 export interface ReplaceServiceAssignmentsParams {
   assignments: AssignmentItemParams[]
 }
+// T2/S3–S5: 1–20 unique candidate staff ids, each a positive int32; the server resolves the
+// order's own window and refuses an order without a current schedule.
+export interface AssignmentsAvailabilityParams {
+  staffIds: number[]
+}
 export interface CreateOrderStatusParams {
   name: string
   sortOrder: number
