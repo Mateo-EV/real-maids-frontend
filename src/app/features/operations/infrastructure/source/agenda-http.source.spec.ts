@@ -11,6 +11,9 @@ import {
   agendaUrl,
   corruptQuery,
   corruptQueryShape,
+  ownAgendaDto,
+  ownAgendaQuery,
+  ownAgendaUrl,
   setupAgenda
 } from "./agenda-http.testing"
 
@@ -364,4 +367,127 @@ describe("T7A standalone agenda public DI/HTTP RED contract", () => {
     s.http.expectOne(r => r.url === agendaUrl).flush([])
     expect(await repeated).toEqual(Result.success([]))
   })
+})
+
+/**
+ * T3/S2 — the customer-own window. The backend resolves the customer from the session, so this read
+ * only carries the range: no customer, staff or filter parameter is invented here, and the shared
+ * `AgendaResponse` decoder keeps `asignados` empty exactly as the server withholds it.
+ */
+describe("T3 own agenda (customer portal) public DI/HTTP contract", () => {
+  it("sends one cold exact GET to the customer-own path with only the supplied range", async () => {
+    const s = setupAgenda()
+    const query = {
+      ...ownAgendaQuery(),
+      // Caller-side leftovers are never serialized: the endpoint documents only desde/hasta.
+      staffId: 7,
+      get ignored(): never {
+        throw Error("extra fields must not be read")
+      }
+    }
+    const operation = s.source.getOwnAgenda(query)
+    query.from = "2030-01-01"
+    query.until = "2030-01-02"
+    s.http.expectNone(() => true)
+
+    const pending = firstValueFrom(operation)
+    const request = s.http.expectOne(r => r.url === ownAgendaUrl)
+    expect(request.request.method).toBe("GET")
+    expect(request.request.body).toBeNull()
+    expect(request.request.transferCache).toBe(false)
+    expect(request.request.params.keys().sort()).toEqual(["desde", "hasta"])
+    expect(request.request.params.get("desde")).toBe("2026-10-05")
+    expect(request.request.params.get("hasta")).toBe("2026-10-11")
+    request.flush([ownAgendaDto()])
+    expect(await pending).toEqual(Result.success([{ ...agendaEntry(), assignedStaff: [] }]))
+    s.http.expectNone(() => true)
+  })
+
+  it.each([
+    ["2026-10-05", "2026-10-11"],
+    ["2026-10-11", "2026-10-11"],
+    ["2026-01-01", "2026-03-03"]
+  ])("accepts the real civil week %s through %s", async (from, until) => {
+    const s = setupAgenda()
+    const pending = firstValueFrom(s.source.getOwnAgenda({ from, until }))
+    const request = s.http.expectOne(r => r.url === ownAgendaUrl)
+    expect(request.request.params.get("desde")).toBe(from)
+    expect(request.request.params.get("hasta")).toBe(until)
+    request.flush([])
+    expect(await pending).toEqual(Result.success([]))
+  })
+
+  it.each<[string, unknown]>([
+    ["from", undefined],
+    ["until", null],
+    ["from", "2026-02-29"],
+    ["from", "2026-10-12"],
+    ["until", "2026-10-04"],
+    ["until", "2026-12-31"],
+    ["from", "2026-10-05T00:00:00Z"],
+    ["from", 20261005]
+  ])("rejects invalid range %s=%s as safe INVALID_DATA without HTTP", async (field, value) => {
+    const s = setupAgenda()
+    const result = await firstValueFrom(s.source.getOwnAgenda(corruptQuery(field, value)))
+    expectFailure(result, "INVALID_DATA")
+    s.http.expectNone(() => true)
+  })
+
+  it.each([null, undefined, [], "dates"])(
+    "rejects malformed query shape %s without throwing",
+    async value => {
+      const s = setupAgenda()
+      expectFailure(
+        await firstValueFrom(s.source.getOwnAgenda(corruptQueryShape(value))),
+        "INVALID_DATA"
+      )
+      s.http.expectNone(() => true)
+    }
+  )
+
+  it("preserves the supplied rows/order and the withheld staff list verbatim", async () => {
+    const s = setupAgenda()
+    const second = { ...ownAgendaDto(), idOrden: 3, fecha: "2026-10-11", estado: "FUTURE_STATE" }
+    const pending = firstValueFrom(s.source.getOwnAgenda(ownAgendaQuery()))
+    s.http.expectOne(r => r.url === ownAgendaUrl).flush([ownAgendaDto(), second])
+    expect(await pending).toEqual(
+      Result.success([
+        { ...agendaEntry(), assignedStaff: [] },
+        {
+          ...agendaEntry(),
+          orderId: 3,
+          date: "2026-10-11",
+          status: "FUTURE_STATE",
+          assignedStaff: []
+        }
+      ])
+    )
+  })
+
+  it.each([
+    [400, "INVALID_DATA"],
+    [401, "UNAUTHENTICATED"],
+    [403, "FORBIDDEN"],
+    [500, "UNAVAILABLE"]
+  ])("maps HTTP %s to safe %s without raw detail or retry", async (status, code) => {
+    const s = setupAgenda()
+    const pending = firstValueFrom(s.source.getOwnAgenda(ownAgendaQuery()))
+    s.http
+      .expectOne(r => r.url === ownAgendaUrl)
+      .flush({ mensaje: "RAW BACKEND DETAIL" }, { status, statusText: "RAW BACKEND DETAIL" })
+    expectFailure(await pending, code)
+    s.http.expectNone(() => true)
+  })
+
+  it.each(["server", "unconfigured"])(
+    "dispatches no HTTP when %s, without auth initialization",
+    async mode => {
+      const s = setupAgenda(
+        mode === "server" ? "server" : "browser",
+        mode === "unconfigured" ? null : "https://api.example.test"
+      )
+      expectFailure(await firstValueFrom(s.source.getOwnAgenda(ownAgendaQuery())), "UNCONFIGURED")
+      s.http.expectNone(() => true)
+    }
+  )
 })

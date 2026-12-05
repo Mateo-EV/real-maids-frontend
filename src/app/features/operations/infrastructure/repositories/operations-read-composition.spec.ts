@@ -18,8 +18,17 @@ import {
 import { ScheduleServiceOrderUseCase } from "../../application/use-cases/service-order-write.use-cases"
 import { GetActiveReschedulingReasonsUseCase } from "../../application/use-cases/service-order-read.use-cases"
 import { GetAgendaUseCase } from "../../application/use-cases/get-agenda.use-case"
+import { GetOwnAgendaUseCase } from "../../application/use-cases/get-own-agenda.use-case"
 import { AgendaHttpSource } from "../source/agenda-http.source"
-import { agendaDto, agendaEntry, agendaQuery, agendaUrl } from "../source/agenda-http.testing"
+import {
+  agendaDto,
+  agendaEntry,
+  agendaQuery,
+  agendaUrl,
+  ownAgendaDto,
+  ownAgendaQuery,
+  ownAgendaUrl
+} from "../source/agenda-http.testing"
 import { OperationsError } from "../../domain/errors/operations.error"
 import { ServiceRequestSummary } from "../../domain/models/operations-read.models"
 import {
@@ -742,6 +751,86 @@ describe("Operations request read public composition", () => {
   })
 })
 
+describe("T3 own agenda public composition", () => {
+  let http: HttpTestingController
+  let repository: OperationsRepository
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PLATFORM_ID, useValue: "browser" },
+        { provide: API_URL, useValue: "https://api.example.test" },
+        provideOperationsRequestReads()
+      ]
+    })
+    http = TestBed.inject(HttpTestingController)
+    repository = TestBed.inject(OPERATIONS_REPOSITORY)
+  })
+  afterEach(() => http.verify())
+
+  it("resolves one root customer-own action and the existing root alias/source without eager requests", () => {
+    const action = TestBed.inject(GetOwnAgendaUseCase)
+    const source = TestBed.inject(AgendaHttpSource)
+    expect(TestBed.inject(GetOwnAgendaUseCase)).toBe(action)
+    expect(TestBed.inject(AgendaHttpSource)).toBe(source)
+    expect(repository).toBe(TestBed.inject(OperationsRepositoryImpl))
+    expect(repository).not.toBe(source)
+    action.execute(ownAgendaQuery())
+    repository.getOwnAgenda(ownAgendaQuery())
+    http.expectNone(() => true)
+  })
+
+  it.each(["repository", "usecase"] as const)(
+    "reaches the real customer-own GET through %s with only the range and the withheld staff list",
+    async boundary => {
+      const query = ownAgendaQuery()
+      const operation =
+        boundary === "repository"
+          ? repository.getOwnAgenda(query)
+          : TestBed.inject(GetOwnAgendaUseCase).execute(query)
+      http.expectNone(() => true)
+      const pending = firstValueFrom(operation)
+      const request = http.expectOne(r => r.url === ownAgendaUrl)
+      expect(request.request.method).toBe("GET")
+      expect(request.request.params.keys().sort()).toEqual(["desde", "hasta"])
+      request.flush([ownAgendaDto()])
+      expect(await pending).toEqual(Result.success([{ ...agendaEntry(), assignedStaff: [] }]))
+      // The operations window keeps its own path, permissions and staff projection.
+      http.expectNone(() => true)
+    }
+  )
+
+  it.each(["repository", "usecase"] as const)(
+    "propagates the documented 403 of %s without retry or a fabricated empty agenda",
+    async boundary => {
+      const operation =
+        boundary === "repository"
+          ? repository.getOwnAgenda(ownAgendaQuery())
+          : TestBed.inject(GetOwnAgendaUseCase).execute(ownAgendaQuery())
+      const pending = firstValueFrom(operation)
+      http
+        .expectOne(r => r.url === ownAgendaUrl)
+        .flush({ mensaje: "PRIVATE DETAIL" }, { status: 403, statusText: "Forbidden" })
+      expect(await pending).toEqual(
+        Result.failure(new OperationsError("FORBIDDEN", "No se pudo consultar la agenda."))
+      )
+      http.expectNone(() => true)
+    }
+  )
+
+  it("keeps the operations and customer-own windows separate reads", async () => {
+    const own = firstValueFrom(TestBed.inject(GetOwnAgendaUseCase).execute(ownAgendaQuery()))
+    http.expectOne(r => r.url === ownAgendaUrl).flush([ownAgendaDto()])
+    await own
+    const operations = firstValueFrom(TestBed.inject(GetAgendaUseCase).execute(agendaQuery()))
+    const request = http.expectOne(r => r.url === agendaUrl)
+    request.flush([agendaDto()])
+    expect(await operations).toEqual(Result.success([agendaEntry()]))
+    http.expectNone(() => true)
+  })
+})
+
 describe("Agenda public composition without browser HTTP availability", () => {
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify()
@@ -770,7 +859,9 @@ describe("Agenda public composition without browser HTTP availability", () => {
       http.expectNone(() => true)
       for (const operation of [
         repository.getAgenda(agendaQuery()),
-        action.execute(agendaQuery())
+        action.execute(agendaQuery()),
+        repository.getOwnAgenda(ownAgendaQuery()),
+        TestBed.inject(GetOwnAgendaUseCase).execute(ownAgendaQuery())
       ]) {
         expect(await firstValueFrom(operation)).toEqual(
           Result.failure(

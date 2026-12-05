@@ -6,6 +6,7 @@ import { ObserveAuthSessionUseCase } from "@/app/features/auth/application/use-c
 import { AuthSession } from "@/app/features/auth/domain/entities/auth-session.entity"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
 import { GetAgendaUseCase } from "../../application/use-cases/get-agenda.use-case"
+import { GetOwnAgendaUseCase } from "../../application/use-cases/get-own-agenda.use-case"
 import { AgendaQuery } from "../../domain/params/operations.params"
 import { AgendaStore } from "./agenda.store"
 import { agendaEntry, ControlledAgenda } from "./agenda.testing"
@@ -17,16 +18,20 @@ const query = (): AgendaQuery => ({ from: "2024-02-29", until: "2024-02-29" })
 
 describe("T7C finite page-owned AgendaStore / S1,S2,S3,S4,S8,S9,S10", () => {
   let reads: ControlledAgenda
+  let ownReads: ControlledAgenda
   let sessions: BehaviorSubject<AuthSession | null>
   let authFactory: ReturnType<typeof vi.fn>
   let readFactory: ReturnType<typeof vi.fn>
+  let ownReadFactory: ReturnType<typeof vi.fn>
   let subscriptions: Subscription[]
   beforeEach(() => {
     reads = new ControlledAgenda()
+    ownReads = new ControlledAgenda()
     sessions = new BehaviorSubject<AuthSession | null>(caller())
     subscriptions = []
     authFactory = vi.fn(() => ({ session: () => sessions.value }))
     readFactory = vi.fn(() => reads)
+    ownReadFactory = vi.fn(() => ownReads)
     TestBed.configureTestingModule({
       providers: [
         { provide: PLATFORM_ID, useValue: "browser" },
@@ -35,7 +40,8 @@ describe("T7C finite page-owned AgendaStore / S1,S2,S3,S4,S8,S9,S10", () => {
           provide: ObserveAuthSessionUseCase,
           useValue: { execute: () => sessions.asObservable() }
         },
-        { provide: GetAgendaUseCase, useFactory: readFactory }
+        { provide: GetAgendaUseCase, useFactory: readFactory },
+        { provide: GetOwnAgendaUseCase, useFactory: ownReadFactory }
       ]
     })
   })
@@ -229,4 +235,110 @@ describe("T7C finite page-owned AgendaStore / S1,S2,S3,S4,S8,S9,S10", () => {
       owner.destroy()
     }
   )
+
+  /**
+   * T3/S2 — the same page-owned store serves both audiences, so the audience is part of the read
+   * identity and of the dispatch decision. The default keeps every existing Operations consumer
+   * on `GetAgendaUseCase`: the differential below proves the previously shared behavior is intact.
+   */
+  describe("own audience (customer portal and staff weekly agenda)", () => {
+    function loadOwn(store: InstanceType<typeof AgendaStore>, q = query()) {
+      const subscription = store.loadAgenda(q, "own").subscribe()
+      subscriptions.push(subscription)
+      return subscription
+    }
+
+    it("keeps the operations audience on GetAgendaUseCase and routes only the own audience to GetOwnAgendaUseCase", () => {
+      const { owner, store } = setup()
+      load(store)
+      expect(readFactory).toHaveBeenCalledTimes(1)
+      expect(ownReadFactory).not.toHaveBeenCalled()
+      expect(reads.calls).toHaveLength(1)
+      expect(ownReads.calls).toHaveLength(0)
+      reads.latest().succeed([agendaEntry()])
+
+      loadOwn(store)
+      expect(ownReadFactory).toHaveBeenCalledTimes(1)
+      expect(readFactory).toHaveBeenCalledTimes(1)
+      expect(ownReads.calls).toHaveLength(1)
+      expect(reads.calls).toHaveLength(1)
+      ownReads.latest().succeed([agendaEntry(21)])
+      expect(store.result()?.[0].orderId).toBe(21)
+      owner.destroy()
+    })
+
+    it("captures the audience at call time and keeps it in the read identity", () => {
+      const { owner, store } = setup()
+      const audience = "own" as "own" | "operations"
+      const pending = store.loadAgenda(query(), audience)
+      const subscription = pending.subscribe()
+      subscriptions.push(subscription)
+      expect(ownReads.calls).toHaveLength(1)
+      expect(reads.calls).toHaveLength(0)
+      ownReads.latest().succeed([agendaEntry()])
+      // Same range through the other audience is a different read, not a retained projection.
+      load(store)
+      expect(store.result()).toBeUndefined()
+      expect(store.loading()).toBe(true)
+      expect(reads.calls).toHaveLength(1)
+      owner.destroy()
+    })
+
+    it.each([
+      { from: "2024-02-29", until: "2024-02-29", staffId: 7 },
+      { from: "2024-02-29", until: "2024-02-29", staffId: 0 }
+    ])("refuses a staff filter for the customer-own read %s", invalid => {
+      const { owner, store } = setup()
+      // Invalid input is answered to the caller without touching verified state, as documented.
+      const results: unknown[] = []
+      subscriptions.push(store.loadAgenda(invalid, "own").subscribe(value => results.push(value)))
+      expect(ownReads.calls).toHaveLength(0)
+      expect(results[0]).toMatchObject({ success: false, error: { code: "INVALID_DATA" } })
+      expect(store.result()).toBeUndefined()
+      expect(store.error()).toBeUndefined()
+      owner.destroy()
+    })
+
+    it.each([
+      { from: "", until: "" },
+      { from: "2025-02-29", until: "2025-03-01" },
+      { from: "2024-03-01", until: "2024-02-29" }
+    ])("rejects invalid own queries without dispatch or state change", invalid => {
+      const { owner, store } = setup()
+      loadOwn(store)
+      ownReads.latest().succeed([agendaEntry()])
+      loadOwn(store, invalid)
+      expect(ownReads.calls).toHaveLength(1)
+      expect(store.result()?.[0].orderId).toBe(17)
+      expect(store.error()).toBeUndefined()
+      owner.destroy()
+    })
+
+    it("retains the latest verified own read through same-session renewal and releases it on replacement", () => {
+      const { owner, store } = setup()
+      loadOwn(store)
+      ownReads.latest().succeed([agendaEntry()])
+      loadOwn(store)
+      const pending = ownReads.latest()
+      sessions.next(caller())
+      expect(pending.cancelled).toBe(false)
+      expect(store.result()?.[0].orderId).toBe(17)
+      pending.succeed([agendaEntry(18)])
+      expect(store.result()?.[0].orderId).toBe(18)
+      sessions.next(caller(20))
+      expect(store.result()).toBeUndefined()
+      expect(store.query()).toBeUndefined()
+      owner.destroy()
+    })
+
+    it("dispatches no own SSR read, even when explicitly requested", () => {
+      TestBed.overrideProvider(PLATFORM_ID, { useValue: "server" })
+      const { owner, store } = setup()
+      loadOwn(store)
+      expect(ownReadFactory).not.toHaveBeenCalled()
+      expect(ownReads.calls).toHaveLength(0)
+      expect(authFactory).not.toHaveBeenCalled()
+      owner.destroy()
+    })
+  })
 })

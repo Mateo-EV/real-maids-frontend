@@ -46,6 +46,8 @@ export class OperationsRepositoryImpl implements OperationsRepository {
   getAssignmentsAvailability: OperationsRepository["getAssignmentsAvailability"] = (id, params) =>
     this.orders.getAssignmentsAvailability(id, params)
   getAgenda: OperationsRepository["getAgenda"] = query => this.agenda.getAgenda(query)
+  // T3/S2 customer-own window, forwarded through the same root source/token.
+  getOwnAgenda: OperationsRepository["getOwnAgenda"] = query => this.agenda.getOwnAgenda(query)
   getActiveReschedulingReasons: OperationsRepository["getActiveReschedulingReasons"] = () =>
     this.orders.getActiveReschedulingReasons()
 

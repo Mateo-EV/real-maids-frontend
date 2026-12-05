@@ -99,6 +99,12 @@ export interface OperationsRepository {
     params: AssignmentsAvailabilityParams
   ): Observable<Result<AssignmentsAvailability, OperationsError>>
   getAgenda(query: AgendaQuery): Observable<Result<AgendaEntry[], OperationsError>>
+  /**
+   * T3/S2 — the customer portal's own weekly window (`GET /api/agenda/propia`). The backend derives
+   * the customer from the authenticated account, so only the range travels; the returned staff list
+   * is intentionally empty and this contract never asks for a customer, staff or filter parameter.
+   */
+  getOwnAgenda(query: AgendaQuery): Observable<Result<AgendaEntry[], OperationsError>>
   getActiveReschedulingReasons(): Observable<Result<ReschedulingReasonSummary[], OperationsError>>
 
   // Proposed quote/contract/catalog capabilities; children stay under their parent.

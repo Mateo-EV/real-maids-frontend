@@ -55,6 +55,20 @@ export function agendaParams(snapshot: unknown): {
   return { desde: from, hasta: until, ...(staffId !== undefined ? { idPersonal: staffId } : {}) }
 }
 
+/**
+ * Query of `GET /api/agenda/propia` (T3/S2). The endpoint documents `desde`/`hasta` and nothing else:
+ * the customer is resolved on the server from the authenticated account, so a `staffId`, a customer
+ * id or any other caller-side leftover is never serialized. The same civil range rules apply.
+ */
+export function ownAgendaParams(snapshot: unknown): { desde: string; hasta: string } {
+  const query = dtoRecord(snapshot, invalidQuery)
+  const from = query["from"],
+    until = query["until"]
+  if (!calendar(from) || !calendar(until) || from > until || civilDay(until) - civilDay(from) >= 62)
+    return invalidQuery()
+  return { desde: from, hasta: until }
+}
+
 function assignedStaff(value: unknown): AssignedStaffSummary[] {
   if (!Array.isArray(value)) return invalidResponse()
   const ids = new Set<number>()

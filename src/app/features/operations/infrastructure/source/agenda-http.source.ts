@@ -9,7 +9,7 @@ import { OperationsError } from "../../domain/errors/operations.error"
 import { AgendaEntry } from "../../domain/models/operations-read.models"
 import { AgendaQuery } from "../../domain/params/operations.params"
 import { requestError } from "./service-requests-http.validation"
-import { agendaEntries, agendaParams } from "./agenda-http.validation"
+import { agendaEntries, agendaParams, ownAgendaParams } from "./agenda-http.validation"
 
 @Injectable({ providedIn: "root" })
 export class AgendaHttpSource {
@@ -25,6 +25,31 @@ export class AgendaHttpSource {
     } catch {
       snapshot = null
     }
+    return this.read(snapshot, agendaParams, "/api/agenda")
+  }
+
+  /**
+   * T3/S2 — the customer portal's own weekly window, `GET /api/agenda/propia`. The backend resolves
+   * the customer from the authenticated account, so the request carries the range only; `asignados`
+   * comes back empty on purpose and this decoder keeps it that way instead of inventing staff.
+   */
+  getOwnAgenda(query: AgendaQuery): Observable<Result<AgendaEntry[], OperationsError>> {
+    let snapshot: unknown = null
+    try {
+      if (query && typeof query === "object" && !Array.isArray(query))
+        snapshot = { from: query.from, until: query.until }
+    } catch {
+      snapshot = null
+    }
+    return this.read(snapshot, ownAgendaParams, "/api/agenda/propia")
+  }
+
+  /** One cold GET per subscriber, with the shared validation/decoding and safe failure mapping. */
+  private read(
+    snapshot: unknown,
+    params: (captured: unknown) => Record<string, string | number>,
+    path: string
+  ): Observable<Result<AgendaEntry[], OperationsError>> {
     return defer(() => {
       if (!this.browser || !this.origin)
         return of(
@@ -33,9 +58,9 @@ export class AgendaHttpSource {
           )
         )
       return defer(() => {
-        const params = agendaParams(snapshot)
+        const query = params(snapshot)
         return this.http
-          .get<unknown>(`${this.origin}/api/agenda`, { params, transferCache: false })
+          .get<unknown>(`${this.origin}${path}`, { params: query, transferCache: false })
           .pipe(map(value => agendaEntries(value)))
       }).pipe(
         map(value => Result.success(value)),

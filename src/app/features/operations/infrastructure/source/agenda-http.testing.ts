@@ -9,6 +9,9 @@ import { AgendaHttpSource } from "./agenda-http.source"
 
 export const agendaUrl = "https://api.example.test/api/agenda"
 export const agendaQuery = (): AgendaQuery => ({ from: "2024-02-29", until: "2024-03-01" })
+/** The customer-own window: the backend resolves the customer, so only the range travels (T3/S2). */
+export const ownAgendaUrl = "https://api.example.test/api/agenda/propia"
+export const ownAgendaQuery = (): AgendaQuery => ({ from: "2026-10-05", until: "2026-10-11" })
 
 export function setupAgenda(
   platform = "browser",
@@ -50,6 +53,9 @@ export const agendaDto = (): AgendaDtoFixture => ({
   tipoServicio: null,
   asignados: [{ idPersonal: 9, nombre: "  Synthetic staff  ", telefono: null, rol: "FUTURE_ROLE" }]
 })
+
+/** The customer-own projection: the same shared DTO with `asignados` intentionally empty. */
+export const ownAgendaDto = (): AgendaDtoFixture => ({ ...agendaDto(), asignados: [] })
 
 // Typed nullable projection: no domain assertions or fabricated fallback labels.
 export const agendaEntry = (): AgendaEntry => ({

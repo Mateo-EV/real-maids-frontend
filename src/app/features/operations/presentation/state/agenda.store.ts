@@ -16,15 +16,26 @@ import {
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { Result } from "@/app/shared/utils/result"
 import { GetAgendaUseCase } from "../../application/use-cases/get-agenda.use-case"
+import { GetOwnAgendaUseCase } from "../../application/use-cases/get-own-agenda.use-case"
 import { OperationsError, OperationsErrorCode } from "../../domain/errors/operations.error"
 import { AgendaEntry } from "../../domain/models/operations-read.models"
 import { AgendaQuery } from "../../domain/params/operations.params"
 import { validAgendaQuery } from "../navigation/agenda-calendar"
 
+/**
+ * Which documented window a consumer reads (T3/S2):
+ * - `operations`: `GET /api/agenda`, the existing backoffice/staff window with its optional staff
+ *   filter and its assigned-staff projection.
+ * - `own`: `GET /api/agenda/propia`, the customer portal's window. The backend resolves the customer
+ *   from the session, so a staff filter is not a valid input for this read.
+ */
+export type AgendaAudience = "operations" | "own"
+
 const failure = (code: OperationsErrorCode): Result<AgendaEntry[], OperationsError> =>
   Result.failure(new OperationsError(code, "No se pudo consultar la agenda. Reintenta la lectura."))
 const initial = {
   query: undefined as AgendaQuery | undefined,
+  audience: undefined as AgendaAudience | undefined,
   result: undefined as AgendaEntry[] | undefined,
   loading: false,
   refreshing: false,
@@ -44,38 +55,54 @@ export const AgendaStore = signalStore(
       patchState(store, initial)
     })
     return {
-      loadAgenda(input: AgendaQuery): Observable<Result<AgendaEntry[], OperationsError>> {
+      loadAgenda(
+        input: AgendaQuery,
+        audience: AgendaAudience = "operations"
+      ): Observable<Result<AgendaEntry[], OperationsError>> {
         let query: AgendaQuery | undefined
+        let read: AgendaAudience | undefined
         try {
           query = {
             from: input.from,
             until: input.until,
             ...(input.staffId !== undefined ? { staffId: input.staffId } : {})
           }
+          read = audience === "own" || audience === "operations" ? audience : undefined
         } catch {
           /* Invalid input is rejected without changing verified state. */
         }
         return defer(() => {
-          if (!query || !validAgendaQuery(query)) return of(failure("INVALID_DATA"))
+          // `own` documents the range only: a staff filter is not a valid input for that window.
+          if (
+            !query ||
+            !read ||
+            !validAgendaQuery(query) ||
+            (read === "own" && query.staffId !== undefined)
+          )
+            return of(failure("INVALID_DATA"))
           if (!scope.check()) return of(failure("UNAUTHENTICATED"))
           const generation = scope.generation()
           const requestRevision = ++revision
           replaced.next()
           if (requestRevision !== revision || generation !== scope.generation()) return EMPTY
           const same =
+            store.audience() === read &&
             store.query()?.from === query.from &&
             store.query()?.until === query.until &&
             store.query()?.staffId === query.staffId
           const previous = same ? store.result() : undefined
           patchState(store, {
             query,
+            audience: read,
             result: previous,
             loading: previous === undefined,
             refreshing: previous !== undefined,
             error: undefined
           })
           const current = () => generation === scope.generation() && requestRevision === revision
-          return defer(() => injector.get(GetAgendaUseCase).execute(query!)).pipe(
+          const useCase =
+            read === "own" ? injector.get(GetOwnAgendaUseCase) : injector.get(GetAgendaUseCase)
+          return defer(() => useCase.execute(query!)).pipe(
             take(1),
             defaultIfEmpty(failure("INVALID_RESPONSE")),
             catchError(() => of(failure("UNKNOWN"))),
