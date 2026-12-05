@@ -1,0 +1,79 @@
+<main
+  class="bg-background text-foreground mx-auto flex w-full min-w-0 flex-col gap-5 px-4 py-6 sm:px-6"
+>
+  <app-catalog-frame
+    titleId="own-agenda-title"
+    [title]="t('own.title')"
+    [description]="t('own.description')"
+    [busy]="busy()"
+  >
+    <app-catalog-filters
+      catalogControls
+      [dates]="filterDates()"
+      (dateChange)="setDate($event.value)"
+    >
+      <p class="self-center text-xs text-muted-foreground">{{ t("own.weekHint") }}</p>
+    </app-catalog-filters>
+    @if (!range()) {
+      <p class="p-5 text-sm text-muted-foreground">
+        {{ t("own.rangeRequired") }}
+      </p>
+    }
+    @if (store.loading()) {
+      <div role="status" class="flex items-center gap-3 p-5">
+        <hlm-spinner />{{ t("agenda.loading") }}
+      </div>
+    }
+    @if (store.refreshing()) {
+      <p role="status" class="p-4 text-sm text-muted-foreground">{{ t("agenda.refreshing") }}</p>
+    }
+    @if (store.error()) {
+      <div class="p-4">
+        <div hlmAlert variant="destructive" role="alert">
+          <h2 hlmAlertTitle>{{ t("agenda.errorTitle") }}</h2>
+          <p hlmAlertDescription>
+            @if (forbidden()) {
+              {{ t("own.forbidden") }}
+            } @else {
+              @if (entries() !== undefined) {
+                {{ t("agenda.stale") }}
+              }
+              {{ t("agenda.retryHint") }}
+            }
+          </p>
+        </div>
+        <button
+          hlmBtn
+          variant="outline"
+          class="mt-3"
+          type="button"
+          (click)="retry()"
+          [disabled]="busy()"
+        >
+          {{ t("agenda.retry") }}
+        </button>
+      </div>
+    }
+    @if (verifiedEmpty()) {
+      <p role="status" class="p-4 text-sm text-muted-foreground">{{ t("own.empty") }}</p>
+    }
+    @if (entries() !== undefined && range(); as week) {
+      <section class="min-w-0 p-4" [attr.aria-label]="t('agenda.section')">
+        <h2 class="mb-4 text-sm font-semibold">
+          {{ t("view.week") }} · {{ week.from }} → {{ week.until }}
+        </h2>
+        @if (outOfRangeNote(); as note) {
+          <p role="status" class="mb-4 text-sm text-muted-foreground">{{ note }}</p>
+        }
+        <app-agenda-board
+          [entries]="entries() ?? []"
+          [selectedDate]="model().date"
+          view="week"
+          [busy]="busy()"
+          [assignedStaffVisible]="assignedStaffVisible()"
+          (orderSelected)="openOrder($event)"
+        />
+      </section>
+    }
+  </app-catalog-frame>
+</main>

@@ -47,6 +47,7 @@ const ENGLISH_TITLES: Readonly<Record<string, string>> = {
   "Reportes | The Real Maids": "Reports | The Real Maids",
   "QuickBooks | The Real Maids": "QuickBooks | The Real Maids",
   // `/portal`
+  "Mi agenda | The Real Maids": "My schedule | The Real Maids",
   "Mis solicitudes | The Real Maids": "My requests | The Real Maids",
   "Mis servicios | The Real Maids": "My services | The Real Maids",
   "Detalle del servicio | The Real Maids": "Service detail | The Real Maids",

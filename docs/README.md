@@ -1670,6 +1670,80 @@ observacionResolucion, fechaRegistro, fechaResolucion}` with the closed set
   concurrency of S3/S5 (assignment and scheduling conflicts), the audit exclusion of the reason text
   (S9), browser keyboard/responsive acceptance and native review remain pending.
 
+## Weekly own agenda in both private portals (T3)
+
+M05/RF05–RF06/HU05–HU06/P06 supply the agenda context; a dedicated weekly-portal RF/HU/P identifier is
+still missing (RNF09/RNF10/RNF12). `/portal/agenda` and `/staff/agenda` are new sections of the two
+existing guarded experiences. They render ONE shared view,
+[weekly-own-agenda-page](../src/app/features/operations/presentation/pages/weekly-own-agenda-page/weekly-own-agenda-page.ts),
+which draws the calendar Operations already uses (`AgendaBoard` over `agendaWeekWindow`) instead of a
+second one; no calendar library and no second store were added.
+
+- **Two reads, one view**: the route data decides the window. The customer portal reads
+  `GET /api/agenda/propia`, where the backend resolves the customer from the authenticated account and
+  answers `403` for a general permission or an unlinked account; the request therefore carries only
+  `desde`/`hasta`. The staff experience keeps the existing `GET /api/agenda`, whose caller scope is the
+  staff assignment (`ASIGNACION_LEER_PROPIA`), also date-only: no staff id, customer id or permission
+  claim travels from the client, and the Operations permissions and `idPersonal` filter stay
+  untouched. Both decode the same `AgendaResponse`; the customer payload's `asignados` is empty on
+  purpose.
+- **No invented absence**: because the customer copy withholds the team, a card from that read never
+  states «Sin personal asignado». `AgendaBoard` gained one default-preserving input
+  (`assignedStaffVisible`, default `true`), so the Operations and staff cards keep their exact markup
+  and accessible label while the portal omits the staff line and its segment of the label. None of the
+  printed fields, geometry or CSS budgets changed.
+- **Window**: the seeded reference date is the browser's own civil day and the view is the
+  Monday→Sunday week that contains it, so a Sunday closes its own week. The reference-date control is
+  the only way to move the window (no prev/next, no «today» action, no operational timezone, no
+  server-rendered week). A blank date derives no window and dispatches nothing; SSR therefore sends no
+  read at all.
+- **States**: loading, `Actualizando agenda…` over verified data, the verified empty board plus
+  «No hay servicios programados en esta semana», a `403` with no previous record as a project-owned
+  permission message (never an empty agenda) with an actionable retry, and the returned-outside-range
+  notice. A different week clears the previous one and shows loading; same-session renewal preserves
+  the latest read, while replacement/expiry/destruction cancel and fence it.
+- **A denial retires the week**: a `403` is authoritative on this page, so a previously verified week
+  is no longer drawn once it arrives — no card, no order link, no board, only the permission outcome
+  and the explicit retry. The page owns that latch (set by a denied read, cleared only by a successful
+  authorized read of the same page, dropped on session replacement), so a later transient failure
+  cannot resurrect the denied records; a transient failure without a denial keeps the verified week
+  with its stale notice, as before. The latch lives in the private week page: `AgendaStore`'s
+  same-key stale-retention contract and the `/admin/operations/agenda` consumer are unchanged, and no
+  global auth behaviour was added.
+- **Destinations**: a card opens only its own audience's existing detail (`/portal/services/:id` or
+  `/staff/services/:id`), taken from validated route data; an unusable declaration dispatches no read
+  and navigates nowhere. The shells list «Mi agenda» first as a real destination (portal copy follows
+  the verified session language through the agenda catalog; staff stays Spanish-authored), and both
+  empty child redirects now open the agenda, so the bare `/portal` and `/staff` entries really land on
+  the weekly view («en primera vista»). Every other destination keeps its own path and deep link;
+  requests, services, support and profile (portal) and services/detail/absences (staff) are reachable
+  as before, behind the same guards. A guarded guest therefore lands on
+  `/login?returnUrl=%2Fportal%2Fagenda` or `%2Fstaff%2Fagenda` — the effective section — with no
+  private read.
+- **Evidence**: source/application RED was the missing `getOwnAgenda`/`GetOwnAgendaUseCase`
+  (compile failures) and the missing board input and copy keys; the redirect and denial changes
+  arrived as RED too (the bare entries still opened requests/services, and a denied week still drew
+  its old cards). GREEN afterwards — the new page spec covers the Sunday-seeded week, the date-only
+  customer request, the verified empty board, the reference-date move, the `403` plus explicit retry,
+  the denial retiring an already verified week (and surviving a later transient failure), the
+  transient-failure stale pair, the English copy, no server dispatch, an invalid route declaration,
+  the session replacement/renewal pair and the staff card opening its own detail. The route specs
+  cover both bare entries landing on their agenda with the localized title, the nav marking
+  «Mi agenda», the date-only read each one dispatches and a guarded guest making no private read.
+  Final combined run: 2193/2193 across 93 files (`features/operations`, `experiences`, `core` and the
+  root route specs). The composition spec was rewritten to assert the redirect destination and the
+  declared child paths instead of positional indexes, keeping its existing service-route coverage.
+  Typecheck (`tsconfig.app.json`, `tsconfig.spec.json`) is clean and Prettier `--write`/`--check` pass
+  on every touched file. No production build was run here (the parent runs it); build output under the
+  ignored `dist/` is verification output, never a source edit, and the `agenda-board.css` 7.44/4 kB
+  warning therefore remains the last measured value.
+- **Not claimed**: nothing was verified against a running server. Live backend/CORS, the real
+  `ORDEN_LEER_PROPIA`/`ASIGNACION_LEER_PROPIA` split, `asignados` redaction as observed on the wire,
+  browser keyboard/responsive acceptance and native review remain pending; the passing suites are not
+  browser proof. The backend slice (`156f393`) did close its native review as
+  `review-72cd9c28482188f3` with two non-blocking avisos (the mocked inverted-range test uses equal
+  dates), which changes nothing on this side.
+
 ## Public site rendering and the private loading boundary (S1–S2)
 
 M03/RF03/HU03 remains the closest traceability context for the public site; a dedicated marketing

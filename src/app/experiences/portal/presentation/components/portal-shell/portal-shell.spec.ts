@@ -62,6 +62,7 @@ describe("PortalShell", () => {
       link.getAttribute("href")
     )
     expect(links).toEqual([
+      "/portal/agenda",
       "/portal/requests",
       "/portal/services",
       "/portal/support",
@@ -110,6 +111,7 @@ describe("PortalShell", () => {
     const links = Array.from(nav(element)!.querySelectorAll("a"))
     // T4/S1: the navigation is application-owned copy, so it follows the session language.
     expect(links.map(link => link.textContent?.trim())).toEqual([
+      "My schedule",
       "My requests",
       "My services",
       "Support",
@@ -117,6 +119,7 @@ describe("PortalShell", () => {
     ])
     // The destinations, order and active marking are untouched by the translation.
     expect(links.map(link => link.getAttribute("href"))).toEqual([
+      "/portal/agenda",
       "/portal/requests",
       "/portal/services",
       "/portal/support",
@@ -130,6 +133,7 @@ describe("PortalShell", () => {
     const { element } = setup(customer("es"))
     const links = Array.from(nav(element)!.querySelectorAll("a"))
     expect(links.map(link => link.textContent?.trim())).toEqual([
+      "Mi agenda",
       "Mis solicitudes",
       "Mis servicios",
       "Soporte",

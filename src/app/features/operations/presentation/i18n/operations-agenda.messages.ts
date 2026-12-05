@@ -24,6 +24,14 @@ const SOURCE_MESSAGES = {
   "page.title": "Agenda",
   "page.description":
     "Se abre en la semana actual. La fecha de referencia mueve día, semana o mes; los filtros se aplican solos y el calendario no cambia la programación.",
+  // T3/S2 — the weekly window of both private portals (customer and field staff).
+  "own.title": "Mi agenda",
+  "own.description":
+    "Se abre en la semana actual, de lunes a domingo. La fecha de referencia mueve la semana y el calendario solo muestra tus servicios.",
+  "own.weekHint": "Semana de lunes a domingo que contiene la fecha de referencia.",
+  "own.rangeRequired": "Elige una fecha de referencia para consultar tu agenda.",
+  "own.empty": "No hay servicios programados en esta semana.",
+  "own.forbidden": "No tienes permiso para ver esta agenda.",
   "view.label": "Vista",
   "view.day": "Día",
   "view.week": "Semana",
@@ -74,6 +82,13 @@ const ENGLISH_MESSAGES: Readonly<Record<OperationsAgendaMessageKey, string>> = {
   "page.title": "Schedule",
   "page.description":
     "Opens on the current week. The reference date moves the day, week or month; the filters apply on their own and the calendar never changes the schedule.",
+  "own.title": "My schedule",
+  "own.description":
+    "Opens on the current week, Monday to Sunday. The reference date moves the week and the calendar only shows your services.",
+  "own.weekHint": "The Monday-to-Sunday week that contains the reference date.",
+  "own.rangeRequired": "Choose a reference date to query your schedule.",
+  "own.empty": "No services are scheduled in this week.",
+  "own.forbidden": "You do not have permission to see this schedule.",
   "view.label": "View",
   "view.day": "Day",
   "view.week": "Week",

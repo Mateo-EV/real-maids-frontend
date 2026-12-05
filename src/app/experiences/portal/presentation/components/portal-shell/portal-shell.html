@@ -42,7 +42,7 @@
           routerLinkActive="portal-section-active"
           ariaCurrentWhenActive="page"
         >
-          <ng-icon [name]="section.icon" aria-hidden="true" />{{ i18n.t(section.key) }}
+          <ng-icon [name]="section.icon" aria-hidden="true" />{{ section.label(i18n) }}
         </a>
       }
     </nav>

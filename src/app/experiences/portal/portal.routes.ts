@@ -7,10 +7,12 @@ import { portalPendingLeaveGuard } from "./presentation/navigation/portal-suppor
  * one guarded lazy shell with its own children. The audience guard is the same decision the admin
  * tree uses, so a staff session never renders the portal and a customer never reaches `/admin`.
  *
- * `/portal` opens the first implemented section. Every later section adds its route and its
- * navigation entry in the same slice that connects its consumer, so no dead destination is created
- * here: `requests` (own service requests), `services` (own service orders), `support` (own support
- * attentions, list, own creation and detail) and `profile` (own profile, WP10 T7) are all implemented.
+ * `/portal` opens the first implemented section, the customer's weekly agenda. Every later section
+ * adds its route and its navigation entry in the same slice that connects its consumer, so no dead
+ * destination is created here: `agenda` (the customer's own week, T3), `requests` (own service
+ * requests), `services` (own service orders), `support` (own support attentions, list, own creation
+ * and detail) and `profile` (own profile, WP10 T7) are all implemented and reachable by their own
+ * paths; the empty child only decides which one opens on entry.
  */
 export const PORTAL_ROUTES: Routes = [
   {
@@ -21,7 +23,9 @@ export const PORTAL_ROUTES: Routes = [
         component => component.PortalShell
       ),
     children: [
-      { path: "", pathMatch: "full", redirectTo: "requests" },
+      // T3/S3: the customer's own week is the first view of the experience («en primera vista»).
+      // Requests, services, support and profile keep their own routes and deep links.
+      { path: "", pathMatch: "full", redirectTo: "agenda" },
       {
         path: "requests",
         title: "Mis solicitudes | The Real Maids",
@@ -92,6 +96,19 @@ export const PORTAL_ROUTES: Routes = [
         loadComponent: () =>
           import("./presentation/pages/portal-profile-page/portal-profile-page").then(
             component => component.PortalProfilePage
+          )
+      },
+      // T3/S2–S5: the customer's own week. A static leaf with no id child, drawn by the one shared
+      // view the staff experience also mounts; its route data names the customer-own read and the
+      // portal's order detail, so a card can never open another audience's page. It is also the
+      // empty child's target, so the bare `/portal` entry opens it first.
+      {
+        path: "agenda",
+        title: "Mi agenda | The Real Maids",
+        data: { ownAgenda: { read: "own", detail: "/portal/services" } },
+        loadComponent: () =>
+          import("@/app/features/operations/presentation/pages/weekly-own-agenda-page/weekly-own-agenda-page").then(
+            component => component.WeeklyOwnAgendaPage
           )
       }
     ]

@@ -2,6 +2,7 @@ import { Component, inject } from "@angular/core"
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router"
 import { NgIcon, provideIcons } from "@ng-icons/core"
 import {
+  lucideCalendarRange,
   lucideFileText,
   lucideLifeBuoy,
   lucideLogOut,
@@ -12,15 +13,16 @@ import { HlmAvatar, HlmAvatarFallback } from "@spartan-ng/helm/avatar"
 import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
 import { LocaleScope, provideLocaleScope } from "@/app/core/i18n/locale-scope"
-import { MessageKey } from "@/app/core/i18n/messages"
 import { attachPrivateRouteTitle } from "@/app/core/i18n/private-route-title"
 import { AuthStore } from "@/app/features/auth/presentation/state/auth.store"
+import { operationsAgendaMessage } from "@/app/features/operations/presentation/i18n/operations-agenda.messages"
 
-/** One portal destination. The label is a catalog key, so the navigation follows the session. */
+/** One portal destination. The label is resolved in this experience's runtime locale. */
 interface PortalSection {
-  readonly key: MessageKey
   readonly path: string
   readonly icon: string
+  /** Authored label of the section, read from the scope each render (never a frozen string). */
+  readonly label: (i18n: LocaleScope) => string
 }
 
 /**
@@ -47,7 +49,14 @@ interface PortalSection {
     HlmButton
   ],
   providers: [
-    provideIcons({ lucideFileText, lucideLifeBuoy, lucideLogOut, lucideSparkles, lucideUserRound }),
+    provideIcons({
+      lucideCalendarRange,
+      lucideFileText,
+      lucideLifeBuoy,
+      lucideLogOut,
+      lucideSparkles,
+      lucideUserRound
+    }),
     // T1/S1: the portal's runtime locale scope. The reader closes over the root session signal, so
     // the shell renders the Spanish source until a verified session names English, and a later
     // change re-renders it without a remount. The routed children inherit this same instance.
@@ -73,11 +82,26 @@ export class PortalShell {
    * time. Order, destinations and icons are the consumer contract and never depend on the locale.
    */
   readonly sections: readonly PortalSection[] = [
-    { key: "portal.navRequests", path: "/portal/requests", icon: "lucideFileText" },
-    { key: "portal.navServices", path: "/portal/services", icon: "lucideSparkles" },
-    { key: "portal.navSupport", path: "/portal/support", icon: "lucideLifeBuoy" },
+    // T3/S3: the customer's own week opens the section list. Its copy lives in the agenda catalog the
+    // page and its board already use, so the portal owns no second dictionary for the same screen.
+    {
+      path: "/portal/agenda",
+      icon: "lucideCalendarRange",
+      label: i18n => operationsAgendaMessage(i18n.language(), "own.title")
+    },
+    {
+      path: "/portal/requests",
+      icon: "lucideFileText",
+      label: i18n => i18n.t("portal.navRequests")
+    },
+    {
+      path: "/portal/services",
+      icon: "lucideSparkles",
+      label: i18n => i18n.t("portal.navServices")
+    },
+    { path: "/portal/support", icon: "lucideLifeBuoy", label: i18n => i18n.t("portal.navSupport") },
     // WP10 T7: the own profile is a real destination, so the entry appears with its consumer.
-    { key: "portal.navProfile", path: "/portal/profile", icon: "lucideUserRound" }
+    { path: "/portal/profile", icon: "lucideUserRound", label: i18n => i18n.t("portal.navProfile") }
   ]
 
   constructor() {

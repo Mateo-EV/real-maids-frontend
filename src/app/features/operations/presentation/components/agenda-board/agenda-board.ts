@@ -42,7 +42,7 @@ interface AgendaSlotView {
   readonly lanes: number
   readonly left: string
   readonly width: string
-  /** Supplied staff names, or the documented absence. */
+  /** Supplied staff names, the documented absence, or empty when they are not shown at all. */
   readonly staff: string
   readonly unassigned: boolean
   readonly service: string
@@ -108,6 +108,16 @@ export class AgendaBoard {
   readonly selectedDate = input("")
   readonly view = input<AgendaView>("day")
   readonly busy = input(false)
+  /**
+   * T3/S2 — whether the assigned staff of a shift may be shown. The default keeps every existing
+   * consumer (Operations and the staff experience) exactly as it rendered before.
+   *
+   * The customer-own payload (`GET /api/agenda/propia`) never carries `asignados`, so in that
+   * consumer the documented absence («Sin personal asignado») would state as a fact something the
+   * backend withheld on purpose. With `false` the board omits the staff line and its segment of the
+   * accessible label, and claims nothing instead.
+   */
+  readonly assignedStaffVisible = input(true)
   /** The page owns navigation: this component never imports Router. */
   readonly orderSelected = output<number>()
 
@@ -143,7 +153,8 @@ export class AgendaBoard {
     const blocked = new Set(this.blockedDates())
     return (this.timeGrid()?.columns ?? []).map(column => ({
       date: column.date,
-      weekday: column.weekday,
+      // Authored weekday of the same civil date, resolved in this consumer's locale.
+      weekday: weekdayShort(column.date, this.t),
       dayNumber: column.dayNumber,
       slots: column.slots.map(slot => this.slot(slot)),
       windows: bands.filter(band => band.date === column.date),
@@ -204,18 +215,32 @@ export class AgendaBoard {
   private chip(entry: AgendaEntry): AgendaChipView {
     return {
       entry,
-      label: agendaEntryLabel(entry, this.t),
+      label: this.label(entry),
       tone: agendaStatusTone(entry.status),
-      meta: `${entry.customerName} · ${agendaStaffNames(entry, this.t)}`
+      meta: this.assignedStaffVisible()
+        ? `${entry.customerName} · ${agendaStaffNames(entry, this.t)}`
+        : entry.customerName
     }
+  }
+
+  /**
+   * The whole supplied projection, minus the staff segment when this consumer never receives one.
+   * Only that documented line is removed: the rest of the label is untouched.
+   */
+  private label(entry: AgendaEntry): string {
+    const full = agendaEntryLabel(entry, this.t)
+    if (this.assignedStaffVisible()) return full
+    const line = `${this.t("label.staff")}: ${agendaStaffNames(entry, this.t)}`
+    return full.endsWith(`\n${line}`) ? full.slice(0, -(line.length + 1)) : full
   }
 
   private slot(slot: AgendaSlot): AgendaSlotView {
     const { entry } = slot
+    const visible = this.assignedStaffVisible()
     const assigned = entry.assignedStaff.some(member => member.name.trim().length > 0)
     return {
       entry,
-      label: agendaEntryLabel(entry, this.t),
+      label: this.label(entry),
       tone: agendaStatusTone(entry.status),
       top: slot.top,
       height: slot.height,
@@ -224,8 +249,8 @@ export class AgendaBoard {
       // Two simultaneous orders share the lane area instead of hiding each other.
       left: `calc(${(slot.lane / slot.lanes) * 100}% + 2px)`,
       width: `calc(${100 / slot.lanes}% - 4px)`,
-      staff: agendaStaffNames(entry, this.t),
-      unassigned: !assigned,
+      staff: visible ? agendaStaffNames(entry, this.t) : "",
+      unassigned: visible && !assigned,
       // A service type the API did not supply prints nothing: the accessible label keeps the absence.
       service: entry.serviceTypeName?.trim() ?? ""
     }

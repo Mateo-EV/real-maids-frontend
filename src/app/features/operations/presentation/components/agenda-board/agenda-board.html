@@ -135,11 +135,13 @@
                     @if (slot.entry.propertyName) {
                       <span class="agenda-entry__property">{{ slot.entry.propertyName }}</span>
                     }
-                    <span
-                      class="agenda-entry__staff"
-                      [attr.data-unassigned]="slot.unassigned ? 'true' : null"
-                      >{{ slot.staff }}</span
-                    >
+                    @if (slot.staff) {
+                      <span
+                        class="agenda-entry__staff"
+                        [attr.data-unassigned]="slot.unassigned ? 'true' : null"
+                        >{{ slot.staff }}</span
+                      >
+                    }
                     @if (slot.service) {
                       <span class="agenda-entry__service">{{ slot.service }}</span>
                     }

@@ -16,6 +16,7 @@ import { AgendaBoard } from "./agenda-board"
     [selectedDate]="date()"
     [view]="view()"
     [busy]="busy()"
+    [assignedStaffVisible]="assignedStaffVisible()"
     (orderSelected)="selected.push($event)"
   />`
 })
@@ -24,6 +25,7 @@ class Host {
   readonly date = signal("2024-02-29")
   readonly view = signal<AgendaView>("day")
   readonly busy = signal(false)
+  readonly assignedStaffVisible = signal(true)
   readonly selected: number[] = []
 }
 
@@ -276,6 +278,74 @@ describe("AgendaBoard", () => {
     expect(s.events()).toHaveLength(0)
     expect(s.dates()).toHaveLength(29)
     expect(s.element.querySelector(".agenda-board")?.getAttribute("data-agenda-empty")).toBe("true")
+  })
+
+  /**
+   * T3/S2 — the customer portal receives `asignados` deliberately empty, so the documented absence
+   * of an assignment would become a factual claim the backend withheld. The hidden mode removes the
+   * staff line only; the default keeps every existing Operations/staff card byte-identical.
+   */
+  it("hides only the staff line for a consumer whose payload withholds it", async () => {
+    const s = await setup()
+    s.host.assignedStaffVisible.set(false)
+    s.host.entries.set([{ ...agendaEntry(17), assignedStaff: [] }])
+    await s.settle()
+    const card = s.element.querySelector('[data-agenda-order-id="17"]')!
+    expect(card.textContent).toContain("Cliente suministrado")
+    expect(card.textContent).toContain("Oficina suministrada")
+    expect(card.textContent).toContain("PROGRAMADA")
+    expect(card.textContent).not.toContain("Sin personal asignado")
+    expect(card.querySelector(".agenda-entry__staff")).toBeNull()
+    expect(card.querySelector("[data-unassigned]")).toBeNull()
+    // The accessible label drops the same line instead of announcing a withheld absence.
+    const label = card.getAttribute("aria-label") ?? ""
+    expect(label).not.toContain("Personal")
+    expect(label).not.toContain("Sin personal asignado")
+    expect(label).toContain("Cliente suministrado")
+    expect(label).toContain("Orden ID 17")
+
+    // The compact month chip loses the same segment and keeps the supplied customer.
+    s.host.view.set("month")
+    await s.settle()
+    const chip = s.element.querySelector('[data-agenda-order-id="17"]')!
+    expect(chip.textContent).toContain("Cliente suministrado")
+    expect(chip.textContent).not.toContain("Sin personal asignado")
+    expect(chip.getAttribute("aria-label")).not.toContain("Sin personal asignado")
+  })
+
+  it("keeps the supplied staff and the documented absence by default", async () => {
+    const s = await setup()
+    s.host.entries.set([agendaEntry(17), { ...agendaEntry(22), assignedStaff: [] }])
+    await s.settle()
+    const card = (id: number) =>
+      s.element.querySelector(`[data-agenda-order-id="${id}"]`) as HTMLElement
+    expect(card(17).textContent).toContain("Personal suministrado")
+    expect(card(17).querySelector("[data-unassigned]")).toBeNull()
+    expect(card(22).textContent).toContain("Sin personal asignado")
+    expect(card(22).querySelector("[data-unassigned]")).not.toBeNull()
+    expect(card(17).getAttribute("aria-label")).toContain("Personal suministrado · ID 9")
+    expect(card(22).getAttribute("aria-label")).toContain("Sin personal asignado")
+    s.host.view.set("month")
+    await s.settle()
+    expect(card(17).textContent).toContain("Cliente suministrado · Personal suministrado")
+  })
+
+  it("resolves the week column weekday in the consumer's locale", async () => {
+    const spanish = await setup()
+    spanish.host.entries.set([agendaEntry(17)])
+    await spanish.settle()
+    const weekdays = (element: HTMLElement) =>
+      Array.from(element.querySelectorAll(".agenda-board__weekday")).map(node =>
+        node.textContent?.trim()
+      )
+    // 2024-02-29 is a Thursday; the Spanish source is unchanged by the locale plumbing.
+    expect(weekdays(spanish.element)).toEqual(["jue"])
+
+    TestBed.resetTestingModule()
+    const english = await setup("browser", () => "en")
+    english.host.entries.set([agendaEntry(17)])
+    await english.settle()
+    expect(weekdays(english.element)).toEqual(["Thu"])
   })
 
   it("does not render on the server", async () => {

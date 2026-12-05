@@ -1,7 +1,12 @@
 import { Component, inject } from "@angular/core"
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router"
 import { NgIcon, provideIcons } from "@ng-icons/core"
-import { lucideCalendarDays, lucideLogOut, lucideSparkles } from "@ng-icons/lucide"
+import {
+  lucideCalendarDays,
+  lucideCalendarRange,
+  lucideLogOut,
+  lucideSparkles
+} from "@ng-icons/lucide"
 import { HlmAvatar, HlmAvatarFallback } from "@spartan-ng/helm/avatar"
 import { HlmBadge } from "@spartan-ng/helm/badge"
 import { HlmButton } from "@spartan-ng/helm/button"
@@ -36,7 +41,9 @@ interface StaffSection {
     HlmBadge,
     HlmButton
   ],
-  providers: [provideIcons({ lucideCalendarDays, lucideLogOut, lucideSparkles })],
+  providers: [
+    provideIcons({ lucideCalendarDays, lucideCalendarRange, lucideLogOut, lucideSparkles })
+  ],
   templateUrl: "./staff-shell.html",
   styleUrl: "./staff-shell.css"
 })
@@ -45,6 +52,9 @@ export class StaffShell {
   private readonly router = inject(Router)
   readonly session = this.auth.session
   readonly sections: readonly StaffSection[] = [
+    // T3/S3: the staff member's own week, drawn by the same view the customer portal mounts. It is
+    // listed first because it is a real consumer, never because a role promised it.
+    { label: "Mi agenda", path: "/staff/agenda", icon: "lucideCalendarRange" },
     { label: "Mis servicios", path: "/staff/services", icon: "lucideSparkles" },
     // S2: the employee's own absence requests; only listed because its consumer exists.
     { label: "Mis ausencias", path: "/staff/absences", icon: "lucideCalendarDays" }

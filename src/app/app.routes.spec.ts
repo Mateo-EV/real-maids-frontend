@@ -123,14 +123,47 @@ describe("Application route composition", () => {
     const staff = (await loadRouteSets()).flat().find(route => route.path === "staff")!
     expect(staff.canActivate).toEqual([authGuard])
     expect(staff.loadComponent).toBeTypeOf("function")
-    expect(staff.children?.[0].path).toBe("")
-    expect(staff.children?.[0].pathMatch).toBe("full")
-    expect(staff.children?.[0].redirectTo).toBe("services")
-    expect(staff.children?.[1].path).toBe("services")
-    expect(staff.children?.[1].title).toBe("Mis servicios | The Real Maids")
-    expect(staff.children?.[1].loadComponent).toBeTypeOf("function")
-    expect(staff.children?.[1].canActivate).toBeUndefined()
-    expect(staff.children?.[1].providers).toBeUndefined()
+
+    // T3/S3: the empty child is the experience home and resolves to the weekly agenda, which is what
+    // makes «en primera vista» true. The assertion is about the declared destination, not an index.
+    const home = staff.children?.find(route => route.path === "")
+    expect(home).toMatchObject({ pathMatch: "full", redirectTo: "agenda" })
+    expect(staff.children?.map(route => route.path)).toContain(home!.redirectTo)
+    for (const child of staff.children ?? []) {
+      if (child.redirectTo)
+        expect(staff.children?.map(route => route.path)).toContain(child.redirectTo)
+    }
+
+    // The two implemented sections keep their own coverage, found by path instead of position.
+    const services = staff.children?.find(route => route.path === "services")
+    expect(services?.title).toBe("Mis servicios | The Real Maids")
+    expect(services?.loadComponent).toBeTypeOf("function")
+    expect(services?.canActivate).toBeUndefined()
+    expect(services?.providers).toBeUndefined()
+    expect(staff.children?.find(route => route.path === "services/:id")?.title).toBe(
+      "Detalle del servicio | The Real Maids"
+    )
+    const agenda = staff.children?.find(route => route.path === "agenda")
+    expect(agenda?.title).toBe("Mi agenda | The Real Maids")
+    expect(agenda?.loadComponent).toBeTypeOf("function")
+    expect(agenda?.canActivate).toBeUndefined()
+    expect(agenda?.providers).toBeUndefined()
+  })
+
+  // T3/S3: the customer portal's own home moved to the agenda for the same reason.
+  it("opens the customer portal on its weekly agenda", async () => {
+    const portal = (await loadRouteSets()).flat().find(route => route.path === "portal")!
+    expect(portal.canActivate).toEqual([authGuard])
+    const home = portal.children?.find(route => route.path === "")
+    expect(home).toMatchObject({ pathMatch: "full", redirectTo: "agenda" })
+    expect(portal.children?.map(route => route.path)).toContain(home!.redirectTo)
+    // Every other destination survives the redirect change.
+    for (const path of ["requests", "requests/:id", "services", "services/:id", "profile"]) {
+      expect(
+        portal.children?.map(route => route.path),
+        path
+      ).toContain(path)
+    }
   })
 })
 

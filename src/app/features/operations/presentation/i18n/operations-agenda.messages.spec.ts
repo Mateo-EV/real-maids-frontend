@@ -62,6 +62,25 @@ describe("operations agenda copy catalog", () => {
     expect(operationsAgendaMessage("fr" as never, "agenda.retry")).toBe("Reintentar")
   })
 
+  // T3/S2: the weekly window of both private portals reuses this catalog instead of a second one.
+  it("resolves the portal weekly agenda copy in both authored locales", () => {
+    expect(operationsAgendaMessage("es", "own.title")).toBe("Mi agenda")
+    expect(operationsAgendaMessage("en", "own.title")).toBe("My schedule")
+    expect(operationsAgendaMessage("es", "own.weekHint")).toContain("lunes a domingo")
+    expect(operationsAgendaMessage("en", "own.weekHint")).toContain("Monday-to-Sunday")
+    expect(operationsAgendaMessage("es", "own.rangeRequired")).toContain("fecha de referencia")
+    expect(operationsAgendaMessage("es", "own.empty")).toBe(
+      "No hay servicios programados en esta semana."
+    )
+    expect(operationsAgendaMessage("en", "own.empty")).toBe(
+      "No services are scheduled in this week."
+    )
+    expect(operationsAgendaMessage("es", "own.forbidden")).toContain("permiso")
+    expect(operationsAgendaMessage("en", "own.forbidden")).toContain("permission")
+    // The staff experience reads the same catalog through the root Spanish scope.
+    expect(spanishAgendaText()("own.title")).toBe("Mi agenda")
+  })
+
   it("keeps the English catalog complete and distinct for every authored key", () => {
     // Both locales are typed as complete: an added key cannot ship half-translated.
     const keys: OperationsAgendaMessageKey[] = [
@@ -84,6 +103,12 @@ describe("operations agenda copy catalog", () => {
       "agenda.retry",
       "agenda.section",
       "board.unplacedNote",
+      "own.title",
+      "own.description",
+      "own.weekHint",
+      "own.rangeRequired",
+      "own.empty",
+      "own.forbidden",
       "label.customer",
       "label.property",
       "label.service",

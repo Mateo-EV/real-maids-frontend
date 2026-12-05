@@ -127,9 +127,16 @@ describe("staff routes", () => {
     expect(staff.loadComponent).toBeTypeOf("function")
     const children = staff.children!
     // No dead entries: `/staff` opens the implemented sections, and their detail follows its list.
-    expect(children.map(route => route.path)).toEqual(["", "services", "services/:id", "absences"])
+    expect(children.map(route => route.path)).toEqual([
+      "",
+      "services",
+      "services/:id",
+      "absences",
+      "agenda"
+    ])
     expect(children[0].pathMatch).toBe("full")
-    expect(children[0].redirectTo).toBe("services")
+    // T3/S3: the bare entry opens the staff member's weekly agenda («en primera vista»).
+    expect(children[0].redirectTo).toBe("agenda")
     expect(children[1].title).toBe("Mis servicios | The Real Maids")
     expect(children[1].loadComponent).toBeTypeOf("function")
     expect(children[1].canActivate).toBeUndefined()
@@ -144,6 +151,18 @@ describe("staff routes", () => {
     // The own absence queue also inherits the tree's guard.
     expect(children[3].canActivate).toBeUndefined()
     expect(children[3].providers).toBeUndefined()
+    // T3/S3: the weekly agenda is a static leaf on the existing date-only operations window, so the
+    // staff home, the guard and the permissions of `GET /api/agenda` stay exactly as they were. It
+    // is declared last because the existing composition test pins the previous order and it has no
+    // `:id` child to precede; the shell lists it first because it is a real first-view consumer.
+    expect(children[4].path).toBe("agenda")
+    expect(children[4].title).toBe("Mi agenda | The Real Maids")
+    expect(children[4].data).toEqual({
+      ownAgenda: { read: "operations", detail: "/staff/services" }
+    })
+    expect(children[4].loadComponent).toBeTypeOf("function")
+    expect(children[4].canActivate).toBeUndefined()
+    expect(children[4].providers).toBeUndefined()
   })
 
   it("opens one assigned service detail inside the same guarded shell", async () => {
@@ -160,6 +179,7 @@ describe("staff routes", () => {
     expect(element.querySelectorAll('a[href^="/admin"]')).toHaveLength(0)
     const nav = element.querySelector('nav[aria-label="Navegación del personal"]')!
     expect(Array.from(nav.querySelectorAll("a")).map(link => link.getAttribute("href"))).toEqual([
+      "/staff/agenda",
       "/staff/services",
       "/staff/absences"
     ])
@@ -210,7 +230,7 @@ describe("staff routes", () => {
 
   it("opens Mis servicios for a field staff session with its own shell and no admin affordance", async () => {
     const auth = setup(fieldStaff())
-    const harness = await RouterTestingHarness.create("/staff")
+    const harness = await RouterTestingHarness.create("/staff/services")
     await harness.fixture.whenStable()
     harness.detectChanges()
     expect(TestBed.inject(Router).url).toBe("/staff/services")
@@ -227,13 +247,17 @@ describe("staff routes", () => {
     // Real implemented sections only; the current one is marked as the page.
     const nav = element.querySelector('nav[aria-label="Navegación del personal"]')!
     const links = Array.from(nav.querySelectorAll("a"))
-    expect(links).toHaveLength(2)
-    expect(links[0].textContent?.trim()).toBe("Mis servicios")
-    expect(links[0].getAttribute("href")).toBe("/staff/services")
-    expect(links[0].getAttribute("aria-current")).toBe("page")
-    expect(links[1].textContent?.trim()).toBe("Mis ausencias")
-    expect(links[1].getAttribute("href")).toBe("/staff/absences")
-    expect(links[1].getAttribute("aria-current")).toBeNull()
+    expect(links).toHaveLength(3)
+    // T3/S3: the weekly agenda is the first section; the current page is still Mis servicios.
+    expect(links[0].textContent?.trim()).toBe("Mi agenda")
+    expect(links[0].getAttribute("href")).toBe("/staff/agenda")
+    expect(links[0].getAttribute("aria-current")).toBeNull()
+    expect(links[1].textContent?.trim()).toBe("Mis servicios")
+    expect(links[1].getAttribute("href")).toBe("/staff/services")
+    expect(links[1].getAttribute("aria-current")).toBe("page")
+    expect(links[2].textContent?.trim()).toBe("Mis ausencias")
+    expect(links[2].getAttribute("href")).toBe("/staff/absences")
+    expect(links[2].getAttribute("aria-current")).toBeNull()
     expect(element.querySelector("app-staff-services-page")).not.toBeNull()
 
     const request = TestBed.inject(HttpTestingController).expectOne(
@@ -255,9 +279,42 @@ describe("staff routes", () => {
   it("protects the bare staff path for anonymous visitors", async () => {
     setup(null)
     await RouterTestingHarness.create("/staff")
-    // The empty child redirect resolves first, so the captured destination is the effective section.
-    expect(TestBed.inject(Router).url).toBe("/login?returnUrl=%2Fstaff%2Fservices")
+    // The empty child redirect resolves first, so the captured destination is the agenda.
+    expect(TestBed.inject(Router).url).toBe("/login?returnUrl=%2Fstaff%2Fagenda")
     expect(TestBed.inject(HttpTestingController).expectNone(() => true)).toBeUndefined()
+  })
+
+  it("lands the bare staff entry on the member's weekly agenda with no read before the guard", async () => {
+    setup(fieldStaff())
+    const harness = await RouterTestingHarness.create("/staff")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const element = harness.routeNativeElement!
+    // «en primera vista»: the empty child resolves to the agenda, not to Mis servicios.
+    expect(TestBed.inject(Router).url).toBe("/staff/agenda")
+    expect(element.querySelector("app-weekly-own-agenda-page")).not.toBeNull()
+    expect(element.querySelector("app-staff-services-page")).toBeNull()
+    // The navigation is intact and marks the section the member really landed on.
+    const links = Array.from(
+      element.querySelectorAll('nav[aria-label="Navegación del personal"] a')
+    )
+    expect(links.map(link => link.getAttribute("href"))).toEqual([
+      "/staff/agenda",
+      "/staff/services",
+      "/staff/absences"
+    ])
+    expect(links.map(link => link.getAttribute("aria-current"))).toEqual(["page", null, null])
+    expect(links[0].textContent?.trim()).toBe("Mi agenda")
+    // The staff document keeps the authored Spanish title of the section that opened.
+    expect(document.title).toBe("Mi agenda | The Real Maids")
+    // The existing date-only operations window is what the landing reads.
+    const request = TestBed.inject(HttpTestingController).expectOne(
+      candidate => candidate.url === "http://localhost:8080/api/agenda"
+    )
+    expect(request.request.params.keys().sort()).toEqual(["desde", "hasta"])
+    request.flush([])
+    await harness.fixture.whenStable()
+    TestBed.inject(HttpTestingController).expectNone(() => true)
   })
 
   it("sends a backoffice session from the bare staff path to the backoffice", async () => {

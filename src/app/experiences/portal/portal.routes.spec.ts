@@ -24,8 +24,8 @@ class AdminDestination {}
 @Component({ selector: "app-login-destination", template: "<p>Login destination</p>" })
 class LoginDestination {}
 
-const customer = () =>
-  AuthSession.create("Cliente Portal", "cliente@example.test", "CLIENTE", null, 9, 4, "es", [])
+const customer = (language: "es" | "en" = "es") =>
+  AuthSession.create("Cliente Portal", "cliente@example.test", "CLIENTE", null, 9, 4, language, [])
 const staff = () =>
   AuthSession.create("Operador", "operador@example.test", "Administrador", null, 3, 2, "es", [])
 
@@ -92,10 +92,12 @@ describe("portal routes", () => {
       "support",
       "support/new",
       "support/:id",
-      "profile"
+      "profile",
+      "agenda"
     ])
     expect(children[0].pathMatch).toBe("full")
-    expect(children[0].redirectTo).toBe("requests")
+    // T3/S3: the bare entry opens the customer's weekly agenda («en primera vista»), not requests.
+    expect(children[0].redirectTo).toBe("agenda")
     expect(children[1].loadComponent).toBeTypeOf("function")
     expect(children[1].canActivate).toBeUndefined()
     // The own-request detail inherits the shell's audience guard and adds no local provider.
@@ -129,6 +131,113 @@ describe("portal routes", () => {
     expect(children[8].canActivate).toBeUndefined()
     expect(children[8].canDeactivate).toBeUndefined()
     expect(children[8].providers).toBeUndefined()
+    // T3/S3: the weekly agenda is a static leaf with no local guard/provider, fed by the
+    // customer-own window its own route data names. It is declared after the other leaves because
+    // the existing composition test pins the previous order, and it has no `:id` child to precede.
+    expect(children[9].path).toBe("agenda")
+    expect(children[9].title).toBe("Mi agenda | The Real Maids")
+    expect(children[9].data).toEqual({ ownAgenda: { read: "own", detail: "/portal/services" } })
+    expect(children[9].loadComponent).toBeTypeOf("function")
+    expect(children[9].canActivate).toBeUndefined()
+    expect(children[9].providers).toBeUndefined()
+  })
+
+  it("opens the weekly agenda as the first section of the experience", async () => {
+    setup(customer())
+    const harness = await RouterTestingHarness.create("/portal/agenda")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const element = harness.routeNativeElement!
+    expect(TestBed.inject(Router).url).toBe("/portal/agenda")
+    expect(element.querySelector("app-weekly-own-agenda-page")).not.toBeNull()
+    // The one read it dispatches is the customer-own window, and it carries only the range.
+    const http = TestBed.inject(HttpTestingController)
+    const requests = http.match(candidate => candidate.url.includes("/api/agenda"))
+    expect(requests).toHaveLength(1)
+    expect(requests[0].request.url).toBe("http://localhost:8080/api/agenda/propia")
+    expect(requests[0].request.params.keys().sort()).toEqual(["desde", "hasta"])
+    requests[0].flush([])
+    await harness.fixture.whenStable()
+    // The home is the agenda itself, and every other destination keeps its own route.
+    expect(PORTAL_ROUTES[0].children![0].redirectTo).toBe("agenda")
+    const paths = PORTAL_ROUTES[0].children!.map(route => route.path)
+    for (const path of ["requests", "requests/:id", "services/:id", "support/:id", "profile"]) {
+      expect(paths, path).toContain(path)
+    }
+  })
+
+  it("lands the bare portal entry on the customer's weekly agenda, guarded and localized", async () => {
+    setup(customer())
+    const harness = await RouterTestingHarness.create("/portal")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const element = harness.routeNativeElement!
+    // «en primera vista»: the empty child resolves to the agenda, not to requests.
+    expect(TestBed.inject(Router).url).toBe("/portal/agenda")
+    expect(element.querySelector("app-weekly-own-agenda-page")).not.toBeNull()
+    expect(element.querySelector("app-portal-requests-page")).toBeNull()
+    // The navigation is intact and marks the section the customer really landed on.
+    const nav = element.querySelector('nav[aria-label="Navegación del portal"]')!
+    const links = Array.from(nav.querySelectorAll("a"))
+    expect(links.map(link => link.getAttribute("href"))).toEqual([
+      "/portal/agenda",
+      "/portal/requests",
+      "/portal/services",
+      "/portal/support",
+      "/portal/profile"
+    ])
+    expect(links.map(link => link.getAttribute("aria-current"))).toEqual([
+      "page",
+      null,
+      null,
+      null,
+      null
+    ])
+    expect(links[0].textContent?.trim()).toBe("Mi agenda")
+    // The document title is the localized title of the section that really opened.
+    expect(document.title).toBe("Mi agenda | The Real Maids")
+    const request = TestBed.inject(HttpTestingController).expectOne(
+      candidate => candidate.url === "http://localhost:8080/api/agenda/propia"
+    )
+    expect(request.request.params.keys().sort()).toEqual(["desde", "hasta"])
+    request.flush([])
+    await harness.fixture.whenStable()
+    TestBed.inject(HttpTestingController).expectNone(() => true)
+  })
+
+  it("keeps the localized title and the nav labels of the agenda landing in English", async () => {
+    setup(customer("en"))
+    const harness = await RouterTestingHarness.create("/portal")
+    await harness.fixture.whenStable()
+    harness.detectChanges()
+    const element = harness.routeNativeElement!
+    expect(TestBed.inject(Router).url).toBe("/portal/agenda")
+    const links = Array.from(element.querySelectorAll('nav[aria-label="Portal navigation"] a'))
+    expect(links.map(link => link.textContent?.trim())).toEqual([
+      "My schedule",
+      "My requests",
+      "My services",
+      "Support",
+      "My profile"
+    ])
+    expect(links[0].getAttribute("aria-current")).toBe("page")
+    expect(document.title).toBe("My schedule | The Real Maids")
+    TestBed.inject(HttpTestingController)
+      .expectOne(candidate => candidate.url === "http://localhost:8080/api/agenda/propia")
+      .flush([])
+    await harness.fixture.whenStable()
+    TestBed.inject(HttpTestingController).expectNone(() => true)
+  })
+
+  it("sends an anonymous visitor from the bare portal entry to login without any private read", async () => {
+    const auth = setup(null)
+    const harness = await RouterTestingHarness.create("/portal")
+    expect(auth.restoreSession).toHaveBeenCalled()
+    // The empty child redirect resolves first, so the captured destination is the effective section.
+    expect(TestBed.inject(Router).url).toBe("/login?returnUrl=%2Fportal%2Fagenda")
+    expect(harness.routeNativeElement?.querySelector("app-portal-shell")).toBeNull()
+    expect(harness.routeNativeElement?.querySelector("app-weekly-own-agenda-page")).toBeNull()
+    TestBed.inject(HttpTestingController).expectNone(() => true)
   })
 
   it("protects the portal for anonymous visitors without any read or shell", async () => {
@@ -151,7 +260,7 @@ describe("portal routes", () => {
 
   it("opens Mis solicitudes for a customer with its own shell and no admin affordance", async () => {
     const auth = setup(customer())
-    const harness = await RouterTestingHarness.create("/portal")
+    const harness = await RouterTestingHarness.create("/portal/requests")
     await harness.fixture.whenStable()
     harness.detectChanges()
     expect(TestBed.inject(Router).url).toBe("/portal/requests")
@@ -169,21 +278,25 @@ describe("portal routes", () => {
     const nav = element.querySelector('nav[aria-label="Navegación del portal"]')!
     expect(nav).not.toBeNull()
     const links = Array.from(nav.querySelectorAll("a"))
-    expect(links).toHaveLength(4)
-    expect(links[0].textContent?.trim()).toBe("Mis solicitudes")
-    expect(links[0].getAttribute("href")).toBe("/portal/requests")
-    expect(links[0].getAttribute("aria-current")).toBe("page")
-    expect(links[1].textContent?.trim()).toBe("Mis servicios")
-    expect(links[1].getAttribute("href")).toBe("/portal/services")
-    expect(links[1].getAttribute("aria-current")).toBeNull()
-    // «Soporte» exists because its consumer exists: own attentions are implemented by T5.
-    expect(links[2].textContent?.trim()).toBe("Soporte")
-    expect(links[2].getAttribute("href")).toBe("/portal/support")
+    expect(links).toHaveLength(5)
+    // T3/S3: the weekly agenda leads the section list; the current page is still Mis solicitudes.
+    expect(links[0].textContent?.trim()).toBe("Mi agenda")
+    expect(links[0].getAttribute("href")).toBe("/portal/agenda")
+    expect(links[0].getAttribute("aria-current")).toBeNull()
+    expect(links[1].textContent?.trim()).toBe("Mis solicitudes")
+    expect(links[1].getAttribute("href")).toBe("/portal/requests")
+    expect(links[1].getAttribute("aria-current")).toBe("page")
+    expect(links[2].textContent?.trim()).toBe("Mis servicios")
+    expect(links[2].getAttribute("href")).toBe("/portal/services")
     expect(links[2].getAttribute("aria-current")).toBeNull()
-    // «Mi perfil» exists because its consumer exists (WP10 T7).
-    expect(links[3].textContent?.trim()).toBe("Mi perfil")
-    expect(links[3].getAttribute("href")).toBe("/portal/profile")
+    // «Soporte» exists because its consumer exists: own attentions are implemented by T5.
+    expect(links[3].textContent?.trim()).toBe("Soporte")
+    expect(links[3].getAttribute("href")).toBe("/portal/support")
     expect(links[3].getAttribute("aria-current")).toBeNull()
+    // «Mi perfil» exists because its consumer exists (WP10 T7).
+    expect(links[4].textContent?.trim()).toBe("Mi perfil")
+    expect(links[4].getAttribute("href")).toBe("/portal/profile")
+    expect(links[4].getAttribute("aria-current")).toBeNull()
     expect(element.querySelector("app-portal-requests-page")).not.toBeNull()
 
     // Nothing administrative is reachable from the customer shell.
