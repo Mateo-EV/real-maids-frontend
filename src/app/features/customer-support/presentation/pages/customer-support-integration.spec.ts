@@ -135,7 +135,6 @@ describe("AdminSidebar Soporte navigation", () => {
     // Every pre-existing entry keeps its position, label, icon and disabled state.
     expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
       "Inicio",
-      "Landing",
       "CRM",
       "RRHH",
       "Operaciones",
@@ -160,10 +159,12 @@ describe("AdminSidebar Soporte navigation", () => {
       .queryAll(By.directive(NgIcon))
       .find(node => support.contains(node.nativeElement))!
     expect((icon.componentInstance as NgIcon).name()).toBe("lucideLifeBuoy")
-    // Landing stays the only disabled, non-navigating module; IAM keeps its group and label.
+    // The removed Landing placeholder leaves no disabled, non-navigating module behind.
     const disabled = Array.from(general.querySelectorAll<HTMLButtonElement>("button[disabled]"))
-    expect(disabled).toHaveLength(1)
-    expect(disabled[0].textContent?.trim()).toBe("Landing")
+    expect(disabled).toHaveLength(0)
+    expect(
+      Array.from(general.querySelectorAll("a, button"), item => item.textContent?.trim())
+    ).not.toContain("Landing")
     expect(administration.querySelectorAll("a")).toHaveLength(1)
     expect(administration.querySelector("a")?.textContent?.trim()).toBe("IAM")
     // Exactly one added destination: four pre-existing anchors plus Soporte.

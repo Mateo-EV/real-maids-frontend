@@ -2,7 +2,6 @@ import { Component, inject } from "@angular/core"
 import { RouterLink, RouterLinkActive } from "@angular/router"
 import { NgIcon, provideIcons } from "@ng-icons/core"
 import {
-  lucideHouse,
   lucideLayoutDashboard,
   lucideContactRound,
   lucideUsersRound,
@@ -21,8 +20,7 @@ import { MessageKey } from "@/app/core/i18n/messages"
 interface AdminModuleLink {
   readonly key: MessageKey
   readonly icon: string
-  /** Absent for the temporary placeholder, which stays a disabled button without a destination. */
-  readonly route?: string
+  readonly route: string
   /** The dashboard is the bare `/admin`; it must not claim every descendant of the shell. */
   readonly exact?: boolean
 }
@@ -32,7 +30,6 @@ interface AdminModuleLink {
   imports: [RouterLink, RouterLinkActive, NgIcon, HlmSidebarImports],
   providers: [
     provideIcons({
-      lucideHouse,
       lucideLayoutDashboard,
       lucideContactRound,
       lucideUsersRound,
@@ -73,28 +70,21 @@ interface AdminModuleLink {
             <ul hlmSidebarMenu class="module-menu">
               @for (module of placeholders; track module.key) {
                 <li hlmSidebarMenuItem>
-                  @if (module.route) {
-                    <a
-                      hlmSidebarMenuButton
-                      class="module-button"
-                      [routerLink]="module.route"
-                      routerLinkActive
-                      #destination="routerLinkActive"
-                      [routerLinkActiveOptions]="{ exact: module.exact === true }"
-                      [isActive]="destination.isActive"
-                      ariaCurrentWhenActive="page"
-                      [closeMobileSidebarOnClick]="true"
-                    >
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ i18n.t(module.key) }}</span>
-                      <span class="active-dot" aria-hidden="true"></span>
-                    </a>
-                  } @else {
-                    <button hlmSidebarMenuButton type="button" disabled class="module-button">
-                      <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
-                      <span>{{ i18n.t(module.key) }}</span>
-                    </button>
-                  }
+                  <a
+                    hlmSidebarMenuButton
+                    class="module-button"
+                    [routerLink]="module.route"
+                    routerLinkActive
+                    #destination="routerLinkActive"
+                    [routerLinkActiveOptions]="{ exact: module.exact === true }"
+                    [isActive]="destination.isActive"
+                    ariaCurrentWhenActive="page"
+                    [closeMobileSidebarOnClick]="true"
+                  >
+                    <ng-icon [name]="module.icon" size="18" aria-hidden="true" />
+                    <span>{{ i18n.t(module.key) }}</span>
+                    <span class="active-dot" aria-hidden="true"></span>
+                  </a>
                 </li>
               }
             </ul>
@@ -136,9 +126,8 @@ export class AdminSidebar {
   /** Runtime translations of the subtree this navigation belongs to. */
   readonly i18n = inject(LocaleScope)
   readonly placeholders: readonly AdminModuleLink[] = [
-    // P02: the dashboard is reached through its own General entry; Landing is not repurposed.
+    // P02: the dashboard is reached through its own General entry.
     { key: "admin.navHome", icon: "lucideLayoutDashboard", route: "/admin", exact: true },
-    { key: "admin.navLanding", icon: "lucideHouse" },
     { key: "admin.navCrm", icon: "lucideContactRound", route: "/admin/customers" },
     { key: "admin.navStaff", icon: "lucideUsersRound", route: "/admin/staff" },
     { key: "admin.navOperations", icon: "lucideFileText", route: "/admin/operations" },

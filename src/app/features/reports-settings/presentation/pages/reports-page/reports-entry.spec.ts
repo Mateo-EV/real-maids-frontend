@@ -94,7 +94,6 @@ describe("Reportes sidebar entry", () => {
     const general = element.querySelector('[role="group"][aria-label="General"]')!
     expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
       "Inicio",
-      "Landing",
       "CRM",
       "RRHH",
       "Operaciones",
@@ -109,7 +108,10 @@ describe("Reportes sidebar entry", () => {
     expect(reports!.querySelector('ng-icon[aria-hidden="true"]')).not.toBeNull()
     expect(reports!.querySelector('.active-dot[aria-hidden="true"]')).not.toBeNull()
     expect(reports!.hasAttribute("disabled")).toBe(false)
-    // Landing stays the only disabled, non-navigating destination.
-    expect(general.querySelectorAll("button[disabled]")).toHaveLength(1)
+    // The removed Landing placeholder leaves no disabled, non-navigating destination behind.
+    expect(general.querySelectorAll("button[disabled]")).toHaveLength(0)
+    expect(
+      Array.from(general.querySelectorAll("a, button"), item => item.textContent?.trim())
+    ).not.toContain("Landing")
   })
 })

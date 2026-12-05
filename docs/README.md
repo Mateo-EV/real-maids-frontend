@@ -588,8 +588,9 @@ automatically replayed. See the [reports implementation](../src/app/features/rep
 The user reports acceptance and security checks. Prior live checks observed JSON numbers and a percentage rate;
 independent verification is not exhaustive. On 2026-11-22, 101 focused tests passed, the production build succeeded
 with budget warnings, and unauthenticated dashboard and report reads returned 401. Independent frontend review did
-not verify backend permissions or CSV content. The `Landing`
-sidebar entry stays a disabled non-navigating button; the dashboard is reached through its own `Inicio` entry in the
+not verify backend permissions or CSV content. The disabled `Landing`
+sidebar entry was later removed by explicit user decision, so the General group no longer renders it and the public
+landing keeps its own unguarded `/` route; the dashboard is still reached through its own `Inicio` entry in the
 General group, which is active only on the bare `/admin` route.
 
 The dashboard uses separate Helm cards over the shared page background. A compact *Situación actual* strip sits

@@ -50,7 +50,6 @@ describe("AdminSidebar RRHH navigation", () => {
     expect(rrhh!.classList.contains("module-button")).toBe(true)
     expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
       "Inicio",
-      "Landing",
       "CRM",
       "RRHH",
       "Operaciones",
@@ -92,22 +91,12 @@ describe("AdminSidebar RRHH navigation", () => {
       expect(active.getAttribute("aria-current")).toBe("page")
       expect(rrhh!.hasAttribute("aria-current")).toBe(false)
     }
-    expect(general.querySelectorAll("button[disabled]")).toHaveLength(1)
-    for (const label of ["Landing"]) {
-      const button = Array.from(general.querySelectorAll<HTMLButtonElement>("button")).find(
-        item => item.textContent?.trim() === label
-      )
-      expect(button, label).toBeDefined()
-      expect(button!.disabled).toBe(true)
-      expect(button!.hasAttribute("routerLink")).toBe(false)
-      expect(button!.hasAttribute("href")).toBe(false)
-      expect(
-        Array.from(general.querySelectorAll("a")).some(link => link.textContent?.trim() === label)
-      ).toBe(false)
-      button!.click()
-      await fixture.whenStable()
-      expect(router.url).toBe("/admin/customers")
-    }
+    // The disabled Landing placeholder was removed by explicit user decision.
+    expect(general.querySelectorAll("button[disabled]")).toHaveLength(0)
+    expect(
+      Array.from(general.querySelectorAll("a, button"), item => item.textContent?.trim())
+    ).not.toContain("Landing")
+    expect(router.url).toBe("/admin/customers")
   })
 })
 
@@ -148,7 +137,6 @@ describe("AdminSidebar session locale", () => {
     )
     expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
       "Home",
-      "Landing",
       "CRM",
       "HR",
       "Operations",
@@ -171,11 +159,8 @@ describe("AdminSidebar session locale", () => {
     fixture.detectChanges()
     expect(home.hasAttribute("aria-current")).toBe(false)
     expect(administration.querySelector('a[href="/admin/users"]')?.textContent?.trim()).toBe("IAM")
-    // Landing stays the single disabled placeholder, now without a Spanish label above it.
-    const buttons = Array.from(general.querySelectorAll<HTMLButtonElement>("button"))
-    expect(buttons).toHaveLength(1)
-    expect(buttons[0].textContent?.trim()).toBe("Landing")
-    expect(buttons[0].disabled).toBe(true)
+    // The disabled Landing placeholder is gone; every General entry is a real destination.
+    expect(general.querySelectorAll("button")).toHaveLength(0)
     expect(general.querySelectorAll("a")).toHaveLength(7)
   })
 })
@@ -207,7 +192,6 @@ describe("AdminSidebar CRM navigation", () => {
     const general = element.querySelector('[role="group"][aria-label="General"]')!
     expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
       "Inicio",
-      "Landing",
       "CRM",
       "RRHH",
       "Operaciones",
@@ -230,7 +214,7 @@ describe("AdminSidebar CRM navigation", () => {
     fixture.detectChanges()
     expect(iam.getAttribute("aria-current")).toBe("page")
     expect(crm.hasAttribute("aria-current")).toBe(false)
-    expect(general.querySelectorAll("button[disabled]")).toHaveLength(1)
+    expect(general.querySelectorAll("button[disabled]")).toHaveLength(0)
   })
 })
 
@@ -278,15 +262,9 @@ describe("AdminSidebar approved Operations navigation", () => {
       for (const old of ["/admin/users", "/admin/customers", "/admin/staff"])
         expect(element.querySelector(`a[href="${old}"]`)!.hasAttribute("aria-current")).toBe(false)
     }
-    for (const label of ["Landing"]) {
-      const button = Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find(
-        button => button.textContent?.trim() === label
-      )!
-      expect(button.disabled).toBe(true)
-      button.click()
-      await fixture.whenStable()
-      expect(router.url).toBe("/admin/operations/requests/17")
-    }
+    // The disabled Landing placeholder is gone, so no button competes with the links.
+    expect(element.querySelectorAll("button")).toHaveLength(0)
+    expect(router.url).toBe("/admin/operations/requests/17")
   })
 })
 
@@ -325,7 +303,6 @@ describe("AdminSidebar dashboard navigation", () => {
     expect(inicio!.classList.contains("module-button")).toBe(true)
     expect(Array.from(general.querySelectorAll("li"), item => item.textContent?.trim())).toEqual([
       "Inicio",
-      "Landing",
       "CRM",
       "RRHH",
       "Operaciones",
@@ -353,13 +330,11 @@ describe("AdminSidebar dashboard navigation", () => {
       expect(inicio!.hasAttribute("aria-current")).toBe(false)
       expect(element.querySelector(`a[href="${url}"]`)!.getAttribute("aria-current")).toBe("page")
     }
-    // Landing stays the single disabled placeholder, untouched by this decision.
-    expect(general.querySelectorAll("button[disabled]")).toHaveLength(1)
-    const landing = Array.from(general.querySelectorAll<HTMLButtonElement>("button")).find(
-      item => item.textContent?.trim() === "Landing"
-    )!
-    expect(landing.disabled).toBe(true)
-    expect(landing.hasAttribute("href")).toBe(false)
+    // The disabled Landing placeholder is no longer rendered, so Inicio keeps its position.
+    expect(general.querySelectorAll("button[disabled]")).toHaveLength(0)
+    expect(
+      Array.from(general.querySelectorAll("a, button"), item => item.textContent?.trim())
+    ).not.toContain("Landing")
   })
 })
 
@@ -414,7 +389,7 @@ describe("AdminSidebar QuickBooks navigation", () => {
       expect(link!.hasAttribute("aria-current")).toBe(false)
       expect(element.querySelector(`a[href="${url}"]`)!.getAttribute("aria-current")).toBe("page")
     }
-    // Landing remains the single disabled placeholder.
-    expect(general.querySelectorAll("button[disabled]")).toHaveLength(1)
+    // The removed Landing placeholder leaves no disabled button behind.
+    expect(general.querySelectorAll("button[disabled]")).toHaveLength(0)
   })
 })

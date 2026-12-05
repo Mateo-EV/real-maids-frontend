@@ -743,7 +743,7 @@ describe("Admin users navigation", () => {
     )
   })
 
-  it("renders the stable disabled Landing destination, environment and Spanish language default", async () => {
+  it("renders no disabled Landing destination, the environment and the Spanish language default", async () => {
     setup(true)
     const harness = await RouterTestingHarness.create("/admin/users")
     await harness.fixture.whenStable()
@@ -751,14 +751,9 @@ describe("Admin users navigation", () => {
     const element = harness.routeNativeElement!
     const nav = element.querySelector('nav[aria-label="Navegación administrativa"]')!
     expect(nav).not.toBeNull()
-    const landing = Array.from(nav.querySelectorAll<HTMLButtonElement>("button")).find(
-      item => item.textContent?.trim() === "Landing"
-    )!
-    expect(landing).toBeDefined()
-    expect(landing.querySelector('ng-icon[aria-hidden="true"]')).not.toBeNull()
-    expect(landing.disabled).toBe(true)
-    expect(landing.hasAttribute("routerLink")).toBe(false)
-    landing.click()
+    // The disabled Landing placeholder was removed by explicit user decision.
+    expect(nav.querySelectorAll("button")).toHaveLength(0)
+    expect(nav.textContent).not.toContain("Landing")
     expect(TestBed.inject(Router).url).toBe("/admin/users")
     expect(element.textContent).toContain("Sistema seguro y activo")
     expect(element.textContent).toContain("Entorno: Desarrollo")

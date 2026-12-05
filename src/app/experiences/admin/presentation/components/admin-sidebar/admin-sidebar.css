@@ -78,16 +78,6 @@
   font-size: 0.8125rem;
 }
 
-.module-button:disabled {
-  /* Keep native disabled behavior and a legible, visibly quieter unavailable state. */
-  opacity: 0.78;
-  cursor: not-allowed;
-}
-
-.module-button:disabled ng-icon {
-  color: var(--gold);
-}
-
 .module-button[data-active="true"] {
   background: color-mix(in oklch, var(--cream) 12%, var(--navy-deep));
   color: var(--cream);
