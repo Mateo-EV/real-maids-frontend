@@ -59,11 +59,32 @@ export interface AgendaHourAxis {
 }
 
 export interface AgendaTimeGrid {
-  /** Absent when no in-window entry carries a usable clock: there is nothing to place. */
+  /** Absent when neither an in-window entry nor a supplied window carries a usable clock. */
   readonly axis: AgendaHourAxis | undefined
   readonly columns: readonly AgendaColumn[]
   /** In-window entries that could not be placed, kept visible instead of silently dropped. */
   readonly unplaced: readonly AgendaEntry[]
+  /** Suitability windows drawn behind the shifts, already placed on the same axis. */
+  readonly windows: readonly AgendaWindowBand[]
+}
+
+/**
+ * T3/S3 — one supplied civil window (a candidate's working hours on the order's own date). It is a
+ * reading of what the staff record states, never a booking guarantee: a gap between two windows is
+ * unknown, and an empty list means no weekly restriction, not unrestricted availability.
+ */
+export interface AgendaWindow {
+  readonly date: string
+  readonly startTime: string
+  readonly endTime: string | null
+}
+
+export interface AgendaWindowBand {
+  readonly date: string
+  readonly startTime: string
+  readonly endTime: string | null
+  readonly top: number
+  readonly height: number
 }
 
 export interface AgendaMonthCell {
@@ -90,8 +111,11 @@ export function parseClock(value: string): number | undefined {
   return hours * MINUTES_PER_HOUR + minutes
 }
 
-/** Clock span of one entry; a missing or earlier end falls back to the useful minimum. */
-export function agendaClock(entry: AgendaEntry): AgendaClock | undefined {
+/** Clock span of one entry or window; a missing or earlier end falls back to the useful minimum. */
+export function agendaClock(entry: {
+  readonly startTime: string
+  readonly endTime: string | null
+}): AgendaClock | undefined {
   const start = parseClock(entry.startTime)
   if (start === undefined) return undefined
   const supplied = entry.endTime === null ? undefined : parseClock(entry.endTime)
@@ -213,10 +237,15 @@ const compareEntries = (left: AgendaEntry, right: AgendaEntry): number => {
 /**
  * Day and week board. Only the supplied window is drawn, so a shift the backend returned outside
  * the consulted range never appears on another day's column; the page reports those separately.
+ *
+ * Supplied windows widen the hour axis instead of being clipped: a candidate who works 07:00–09:00
+ * on the order's date must be readable even when they have no shift that day. An entry without a
+ * usable clock is still kept visible in `unplaced`, while a window without one simply draws nothing.
  */
 export function agendaTimeGrid(
   dates: readonly string[],
-  entries: readonly AgendaEntry[]
+  entries: readonly AgendaEntry[],
+  windows: readonly AgendaWindow[] = []
 ): AgendaTimeGrid {
   const buckets = new Map<string, Placed[]>()
   for (const date of dates) buckets.set(date, [])
@@ -231,7 +260,16 @@ export function agendaTimeGrid(
     }
     bucket.push({ entry, clock })
   }
-  const axis = agendaHourAxis([...buckets.values()].flat().map(item => item.clock))
+  const placed: { date: string; window: AgendaWindow; clock: AgendaClock }[] = []
+  for (const window of windows) {
+    if (!buckets.has(window.date)) continue
+    const clock = agendaClock(window)
+    if (clock !== undefined) placed.push({ date: window.date, window, clock })
+  }
+  const axis = agendaHourAxis([
+    ...[...buckets.values()].flat().map(item => item.clock),
+    ...placed.map(item => item.clock)
+  ])
   const columns = dates.map(date => {
     const slots = axis
       ? packLanes(buckets.get(date) ?? []).map(item => ({
@@ -245,7 +283,16 @@ export function agendaTimeGrid(
       : []
     return { date, weekday: weekdayShort(date), dayNumber: date.slice(8, 10), slots }
   })
-  return { axis, columns, unplaced }
+  const bands = axis
+    ? placed.map(item => ({
+        date: item.date,
+        startTime: item.window.startTime,
+        endTime: item.window.endTime,
+        top: percentOf(item.clock.start, axis),
+        height: Math.max(percentOf(item.clock.end, axis) - percentOf(item.clock.start, axis), 1)
+      }))
+    : []
+  return { axis, columns, unplaced, windows: bands }
 }
 
 /** Month board: the queried dates aligned Monday-first, padded with empty filler cells. */

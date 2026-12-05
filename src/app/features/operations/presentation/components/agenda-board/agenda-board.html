@@ -82,7 +82,30 @@
                 role="group"
                 [attr.aria-label]="column.date"
                 [attr.data-agenda-date]="column.date"
+                [attr.data-agenda-blocked]="column.blocked ? 'true' : null"
               >
+                @if (column.blocked) {
+                  <!-- T3/S4: the supplied all-day flag, decorated only; the page states it in words. -->
+                  <div
+                    class="pointer-events-none absolute inset-0 border-x-2 border-destructive/40 bg-destructive/10"
+                    aria-hidden="true"
+                  >
+                    <span
+                      class="absolute inset-x-0 top-1 truncate px-1 text-[0.625rem] font-medium text-destructive"
+                      >{{ t("board.blockedAllDay") }}</span
+                    >
+                  </div>
+                }
+                @for (band of column.windows; track $index) {
+                  <!-- Supplied working hours: a reading of the staff record, not a free slot. -->
+                  <div
+                    class="pointer-events-none absolute inset-x-0 border-y border-dashed border-primary/50 bg-primary/5"
+                    aria-hidden="true"
+                    data-agenda-window
+                    [style.top.%]="band.top"
+                    [style.height.%]="band.height"
+                  ></div>
+                }
                 @for (slot of column.slots; track slot.entry.orderId) {
                   <button
                     type="button"

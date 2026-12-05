@@ -48,6 +48,7 @@ const SOURCE_MESSAGES = {
   "agenda.outOfRangeMany":
     "{count} turnos devueltos están fuera del rango solicitado y no se dibujan.",
   "board.unplacedNote": "Turnos devueltos sin horario utilizable en esta vista.",
+  "board.blockedAllDay": "Ausencia aprobada todo el día",
   "weekday.mon": "lun",
   "weekday.tue": "mar",
   "weekday.wed": "mié",
@@ -97,6 +98,7 @@ const ENGLISH_MESSAGES: Readonly<Record<OperationsAgendaMessageKey, string>> = {
   "agenda.outOfRangeMany":
     "{count} returned shifts are outside the requested range and are not drawn.",
   "board.unplacedNote": "Shifts returned without a usable time in this view.",
+  "board.blockedAllDay": "Approved all-day absence",
   "weekday.mon": "Mon",
   "weekday.tue": "Tue",
   "weekday.wed": "Wed",

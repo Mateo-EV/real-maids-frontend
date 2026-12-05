@@ -19,6 +19,8 @@ import { AgendaView, agendaRange } from "../../navigation/agenda-calendar"
 import {
   AgendaMonthCell,
   AgendaSlot,
+  AgendaWindow,
+  AgendaWindowBand,
   agendaEntryLabel,
   agendaMonthCells,
   agendaStaffNames,
@@ -51,6 +53,10 @@ interface AgendaColumnView {
   readonly weekday: string
   readonly dayNumber: string
   readonly slots: readonly AgendaSlotView[]
+  /** Working hours supplied for this column, drawn behind the shifts. */
+  readonly windows: readonly AgendaWindowBand[]
+  /** The supplied all-day flag of this column, drawn as one band with its own label. */
+  readonly blocked: boolean
 }
 
 interface AgendaChipView {
@@ -89,6 +95,15 @@ export class AgendaBoard {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID))
 
   readonly entries = input<readonly AgendaEntry[]>([])
+  /**
+   * T3/S3 — working hours supplied by the page for the queried dates. They widen the hour axis, so a
+   * candidate with no shift that day is still readable. Nothing here reads a staff record or derives
+   * availability: the page hands over the literal slots it verified, and a gap between them stays
+   * unknown rather than free.
+   */
+  readonly windows = input<readonly AgendaWindow[]>([])
+  /** T3/S4 — supplied all-day flags (an approved absence on that date), never a reason text. */
+  readonly blockedDates = input<readonly string[]>([])
   /** Explicit civil date (`YYYY-MM-DD`) chosen by the user; blank renders nothing. */
   readonly selectedDate = input("")
   readonly view = input<AgendaView>("day")
@@ -110,7 +125,7 @@ export class AgendaBoard {
   private readonly timeGrid = computed(() => {
     const range = this.range()
     if (!range || this.view() === "month") return undefined
-    return agendaTimeGrid(range.dates, this.entries())
+    return agendaTimeGrid(range.dates, this.entries(), this.windows())
   })
 
   private readonly monthGrid = computed(() => {
@@ -123,14 +138,18 @@ export class AgendaBoard {
   readonly unplaced = computed<readonly AgendaChipView[]>(() =>
     (this.timeGrid()?.unplaced ?? []).map(entry => this.chip(entry))
   )
-  readonly columns = computed<readonly AgendaColumnView[]>(() =>
-    (this.timeGrid()?.columns ?? []).map(column => ({
+  readonly columns = computed<readonly AgendaColumnView[]>(() => {
+    const bands = this.timeGrid()?.windows ?? []
+    const blocked = new Set(this.blockedDates())
+    return (this.timeGrid()?.columns ?? []).map(column => ({
       date: column.date,
       weekday: column.weekday,
       dayNumber: column.dayNumber,
-      slots: column.slots.map(slot => this.slot(slot))
+      slots: column.slots.map(slot => this.slot(slot)),
+      windows: bands.filter(band => band.date === column.date),
+      blocked: blocked.has(column.date)
     }))
-  )
+  })
   readonly monthCells = computed<readonly AgendaMonthCellView[]>(
     () => this.monthGrid()?.map(cell => this.monthCell(cell)) ?? []
   )
@@ -144,19 +163,37 @@ export class AgendaBoard {
   }))
   /**
    * The drawn structure of the queried window: the board exists as soon as the window does, so a
-   * verified empty reading still shows the agenda instead of a sentence about no results.
+   * verified empty reading still shows the agenda instead of a sentence about no results. Supplied
+   * working hours or an all-day flag of the window also draw it, because those are verified content
+   * of that day too.
    */
   readonly hasContent = computed(
-    () => this.columns().length > 0 || this.monthCells().length > 0 || this.unplaced().length > 0
+    () =>
+      this.columns().length > 0 ||
+      this.monthCells().length > 0 ||
+      this.unplaced().length > 0 ||
+      this.windowsInRange() ||
+      this.blockedInRange()
   )
   /** No shift of the window could be drawn: the agenda renders empty. */
   readonly emptyBoard = computed(
     () =>
       this.hasContent() &&
       !this.unplaced().length &&
+      !this.windowsInRange() &&
+      !this.blockedInRange() &&
       !this.columns().some(column => column.slots.length > 0) &&
       !this.monthCells().some(cell => cell.chips.length > 0)
   )
+  /** Only supplied windows of the queried window count as drawable content. */
+  private readonly windowsInRange = computed(() => {
+    const dates = this.range()?.dates
+    return !!dates?.length && this.windows().some(window => dates.includes(window.date))
+  })
+  private readonly blockedInRange = computed(() => {
+    const dates = this.range()?.dates
+    return !!dates?.length && this.blockedDates().some(date => dates.includes(date))
+  })
 
   select(entry: AgendaEntry): void {
     const orderId = entry.orderId
