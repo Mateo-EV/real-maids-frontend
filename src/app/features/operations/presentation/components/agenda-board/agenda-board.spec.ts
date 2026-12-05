@@ -131,6 +131,35 @@ describe("AgendaBoard", () => {
     expect(s.host.selected).toEqual([17])
   })
 
+  it("prints a known service type in the applied locale, visibly and in the accessible label", async () => {
+    const language = signal<AppLocale>("en")
+    const s = await setup("browser", () => language())
+    s.host.entries.set([{ ...agendaEntry(17), serviceTypeName: "Limpieza profunda" }])
+    await s.settle()
+    const card = () => s.element.querySelector('[data-agenda-order-id="17"]')!
+    expect(card().textContent).toContain("Deep Cleaning")
+    expect(card().textContent).not.toContain("Limpieza profunda")
+    expect(card().getAttribute("aria-label")).toContain("Service: Deep Cleaning")
+
+    language.set("es")
+    await s.settle()
+    expect(card().textContent).toContain("Limpieza profunda")
+    expect(card().textContent).not.toContain("Deep Cleaning")
+    expect(card().getAttribute("aria-label")).toContain("Servicio: Limpieza profunda")
+  })
+
+  it("prints an unknown service type literally and an absent one as the documented absence", async () => {
+    const s = await setup("browser", () => "en")
+    s.host.entries.set([{ ...agendaEntry(17), serviceTypeName: "Limpieza de bodega" }])
+    await s.settle()
+    const card = () => s.element.querySelector('[data-agenda-order-id="17"]')!
+    expect(card().textContent).toContain("Limpieza de bodega")
+
+    s.host.entries.set([{ ...agendaEntry(17), serviceTypeName: null }])
+    await s.settle()
+    expect(card().getAttribute("aria-label")).toContain("Service: Not recorded")
+  })
+
   it("draws the hour axis the shifts occupy, not a fixed business range", async () => {
     const s = await setup()
     s.host.entries.set([

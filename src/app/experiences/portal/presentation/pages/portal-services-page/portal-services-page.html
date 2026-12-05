@@ -67,7 +67,7 @@
                   </td>
                   <td hlmTd class="whitespace-normal break-words">{{ service.propertyName }}</td>
                   <td hlmTd class="whitespace-normal break-words">
-                    {{ service.serviceTypeName }}
+                    {{ serviceLabel(service.serviceTypeName) }}
                   </td>
                   <td hlmTd>
                     <span
@@ -122,7 +122,7 @@
                 <dt class="text-muted-foreground">{{ t("services.columnProperty") }}</dt>
                 <dd class="break-words">{{ service.propertyName }}</dd>
                 <dt class="text-muted-foreground">{{ t("services.columnServiceType") }}</dt>
-                <dd class="break-words">{{ service.serviceTypeName }}</dd>
+                <dd class="break-words">{{ serviceLabel(service.serviceTypeName) }}</dd>
                 <dt class="text-muted-foreground">{{ t("services.columnSchedule") }}</dt>
                 <dd class="break-words">
                   @if (service.schedule; as schedule) {

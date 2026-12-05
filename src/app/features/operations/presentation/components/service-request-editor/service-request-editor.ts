@@ -39,6 +39,7 @@ import {
   operationsRequestEditorErrorKey
 } from "../../i18n/operations-request-dialogs.messages"
 import { ServiceRequestSummary } from "../../../domain/models/operations-read.models"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 
 /**
  * CREATE-only guided capture supplied in memory by a caller that already identified the customer
@@ -302,7 +303,12 @@ export class ServiceRequestEditor implements OnInit {
   )
   readonly typeFailed = computed(() => !!this.typeEntry().error || this.typeAdmissionError())
   readonly typeOptions = computed(
-    () => this.typeEntry().data?.map(t => ({ id: t.id, label: t.name })) ?? []
+    () =>
+      this.typeEntry().data?.map(t => ({
+        id: t.id,
+        // A blank supplied name is the only way this is null, and then the supplied text is shown.
+        label: serviceTypeLabel(t.name, this.locale()) ?? t.name
+      })) ?? []
   )
 
   readonly editPropertyOptions = computed(() =>
@@ -321,7 +327,9 @@ export class ServiceRequestEditor implements OnInit {
       ? [
           {
             id: this.editing.serviceTypeId,
-            label: this.editing.serviceTypeName
+            label:
+              serviceTypeLabel(this.editing.serviceTypeName, this.locale()) ??
+              this.editing.serviceTypeName
           },
           ...this.typeOptions().filter(option => option.id !== this.editing!.serviceTypeId)
         ]

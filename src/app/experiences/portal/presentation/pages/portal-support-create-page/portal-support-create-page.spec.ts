@@ -544,6 +544,80 @@ describe("Portal own-attention creation in the English locale", () => {
     s.http.expectNone(() => true)
   })
 
+  it("prints a known service type in English inside the related-service label", async () => {
+    const s = await setup({ locale: () => "en" })
+    const element = await enter(s)
+    await chooseOrder(s, element, "17")
+    // Only the shared bilingual service-type label moves; the supplied code and property stay literal.
+    const trigger = element.querySelector("#portal-support-create-orderId")!
+    expect(trigger.textContent).toContain("OS-2026-000017")
+    expect(trigger.textContent).toContain("Deep Cleaning")
+    expect(trigger.textContent).not.toContain("Limpieza profunda")
+    expect(trigger.textContent).toContain("Propiedad 17")
+    s.expectNoPost()
+    s.http.expectNone(() => true)
+  })
+
+  it("keeps the retained own-service choice translated after it leaves the loaded page", async () => {
+    const locale = signal<"es" | "en">("en")
+    const s = await setup({ locale: () => locale() })
+    s.http.expectOne(request => request.url === typesUrl).flush(types)
+    // Full pages only: a partial page with an invented total is an invalid response.
+    const firstPage = Array.from({ length: 20 }, (_, index) =>
+      index === 0 ? orderDto(17, { tipoServicio: "Limpieza profunda" }) : orderDto(1000 + index)
+    )
+    s.http.expectOne(request => request.url === ordersUrl).flush(ordersPage(firstPage, 0, 20, 40))
+    await s.settle()
+    const element = s.root()
+    await chooseOrder(s, element, "17")
+    const trigger = () => element.querySelector("#portal-support-create-orderId")!
+    const panel = async () => {
+      if (!document.getElementById("portal-support-create-orderId-options"))
+        element.querySelector<HTMLButtonElement>("button#portal-support-create-orderId")!.click()
+      await s.settle()
+      return document
+        .getElementById("portal-support-create-orderId-options")!
+        .closest("hlm-combobox-content") as HTMLElement
+    }
+    const retained = (scope: HTMLElement) =>
+      [...scope.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        item => item.getAttribute("data-value") === "17"
+      )
+    expect(trigger().textContent).toContain("Deep Cleaning")
+
+    // The chosen service leaves the loaded page: the page only keeps the supplied fields it can
+    // derive a label from, and no new read is issued for it.
+    const open = await panel()
+    const next = [...open.querySelectorAll<HTMLButtonElement>("button")].find(
+      item => item.textContent?.trim() === "Next"
+    )!
+    next.click()
+    await s.settle()
+    s.http
+      .expectOne(request => request.url === ordersUrl && request.params.get("pagina") === "1")
+      .flush(
+        ordersPage(
+          Array.from({ length: 20 }, (_, index) => orderDto(2000 + index)),
+          1,
+          20,
+          40
+        )
+      )
+    await s.settle()
+
+    // Retained: same identity, translated from the supplied fields when painted.
+    expect(retained(await panel())?.getAttribute("data-value")).toBe("17")
+    expect(retained(await panel())?.textContent).toContain("Deep Cleaning")
+    locale.set("es")
+    await s.settle()
+    expect(trigger().textContent).toContain("Limpieza profunda")
+    expect(trigger().textContent).not.toContain("Deep Cleaning")
+    expect(retained(await panel())?.getAttribute("data-value")).toBe("17")
+    expect(retained(await panel())?.textContent).toContain("Limpieza profunda")
+    s.expectNoPost()
+    s.http.expectNone(request => request.url === ordersUrl)
+  })
+
   it("reports the required fields in English before any dispatch", async () => {
     const s = await setup({ locale: () => "en" })
     const element = await enter(s)

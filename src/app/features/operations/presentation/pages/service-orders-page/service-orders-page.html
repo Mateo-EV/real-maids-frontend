@@ -112,7 +112,7 @@
                   </td>
                   <td hlmTd class="whitespace-normal break-words">{{ order.propertyName }}</td>
                   <td hlmTd class="whitespace-normal break-words">
-                    <p>{{ order.serviceTypeName }}</p>
+                    <p>{{ serviceLabel(order.serviceTypeName) }}</p>
                     <p class="mt-1 text-xs text-muted-foreground">
                       {{ order.estimatedDurationMinutes }} min
                     </p>
@@ -179,7 +179,7 @@
                 <dt class="text-muted-foreground">{{ t("list.columnProperty") }}</dt>
                 <dd class="break-words">{{ order.propertyName }}</dd>
                 <dt class="text-muted-foreground">{{ t("list.columnService") }}</dt>
-                <dd class="break-words">{{ order.serviceTypeName }}</dd>
+                <dd class="break-words">{{ serviceLabel(order.serviceTypeName) }}</dd>
                 <dt class="text-muted-foreground">{{ t("list.duration") }}</dt>
                 <dd>{{ order.estimatedDurationMinutes }} min</dd>
                 <dt class="text-muted-foreground">{{ t("list.columnSchedule") }}</dt>

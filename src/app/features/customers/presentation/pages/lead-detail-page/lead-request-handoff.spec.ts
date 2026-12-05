@@ -550,8 +550,10 @@ describe("T4c guided prospect → request handoff", () => {
     expect(s.handoff()!.textContent).toContain("Web quote details")
     expect(s.handoff()!.textContent).toContain("Service type")
     expect(s.handoff()!.textContent).toContain("Preferred day")
-    // Backend- and capture-supplied values stay literal in both locales.
-    expect(s.handoff()!.textContent).toContain("Limpieza profunda")
+    // Backend values stay literal in both locales; the one exception is the shared bilingual
+    // service-type label, which prints the capture's language instead of the stored Spanish name.
+    expect(s.handoff()!.textContent).toContain("Deep Cleaning")
+    expect(s.handoff()!.textContent).not.toContain("Limpieza profunda")
     expect(s.handoff()!.textContent).toContain(preferredDay)
     expect(s.handoff()!.textContent).toContain("Prospecto 7")
     expect(s.handoff()!.textContent).not.toContain("Crear solicitud desde el prospecto")
@@ -566,6 +568,7 @@ describe("T4c guided prospect → request handoff", () => {
     expect(s.handoff()!.textContent).toContain("Crear solicitud desde el prospecto")
     expect(s.handoff()!.textContent).toContain("Cliente vinculado")
     expect(s.handoff()!.textContent).toContain("Tipo de servicio")
+    expect(s.handoff()!.textContent).toContain("Limpieza profunda")
     expect(s.handoff()!.textContent).not.toContain("Create a request from the prospect")
     s.http.expectNone(r => r.method === "POST")
     expect(s.read).toHaveBeenCalledTimes(1)

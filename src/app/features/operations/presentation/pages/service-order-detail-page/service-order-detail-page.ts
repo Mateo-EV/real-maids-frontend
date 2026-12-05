@@ -51,6 +51,7 @@ import {
   operationsOrdersMessage
 } from "../../i18n/operations-orders.messages"
 import type { ScheduleSummary } from "../../../domain/models/operations-read.models"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 import {
   serviceOrderPageContext,
   serviceOrderPagingParams,
@@ -147,7 +148,10 @@ export class ServiceOrderDetailPage {
           [this.t("order.customerId"), order.customerId],
           [this.t("order.property"), order.propertyName],
           [this.t("order.propertyId"), order.propertyId],
-          [this.t("order.serviceType"), order.serviceTypeName],
+          [
+            this.t("order.serviceType"),
+            serviceTypeLabel(order.serviceTypeName, this.i18n.language())
+          ],
           [this.t("order.serviceTypeId"), order.serviceTypeId],
           [this.t("order.duration"), order.estimatedDurationMinutes],
           [this.t("order.amount"), order.estimatedAmount],

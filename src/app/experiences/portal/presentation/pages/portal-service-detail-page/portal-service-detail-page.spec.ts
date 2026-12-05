@@ -488,7 +488,9 @@ describe("PortalServiceDetailPage in the English locale", () => {
     expect(record.textContent).toContain("OS-2026-000017")
     expect(record.textContent).toContain("Programada")
     expect(record.textContent).toContain("Casa centro")
-    expect(record.textContent).toContain("Limpieza profunda")
+    // The supplied service type is the one shared bilingual label, printed in this locale.
+    expect(record.textContent).toContain("Deep Cleaning")
+    expect(record.textContent).not.toContain("Limpieza profunda")
     expect(record.textContent).toContain("Casa del centro")
     expect(record.textContent).toContain("Av. Siempre Viva 742")
     expect(record.textContent).toContain("Dejar la llave en portería")

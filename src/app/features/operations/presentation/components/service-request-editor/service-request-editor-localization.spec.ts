@@ -199,6 +199,19 @@ describe("T7 request editor copy", () => {
     expect(s.dialog().textContent).not.toContain("Edit request")
   })
 
+  it("prints a known captured service type in the handed-over language", async () => {
+    const s = setup()
+    const mutable = signal<AppLocale>("en")
+    await s.open({ locale: mutable, request: { ...request, serviceTypeName: "Limpieza profunda" } })
+    // The captured type is the one shared presentation label; the captured id stays an identity.
+    expect(s.dialog().textContent).toContain("Deep Cleaning")
+    expect(s.dialog().textContent).not.toContain("Limpieza profunda")
+    mutable.set("es")
+    await s.settle()
+    expect(s.dialog().textContent).toContain("Limpieza profunda")
+    expect(s.dialog().textContent).not.toContain("Deep Cleaning")
+  })
+
   it("renders the guided capture in the language the page hands over", async () => {
     const s = setup()
     await s.open({

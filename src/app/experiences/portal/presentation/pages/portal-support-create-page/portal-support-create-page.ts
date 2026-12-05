@@ -36,11 +36,12 @@ import { HlmSpinner } from "@spartan-ng/helm/spinner"
 import { HlmTextarea } from "@spartan-ng/helm/textarea"
 import { createSessionReadScope } from "@/app/features/auth/presentation/state/session-read-scope"
 import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { AppLocale } from "@/app/core/i18n/locale"
 import { MessageParams } from "@/app/core/i18n/messages"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 import { CustomerSupportErrorCode } from "@/app/features/customer-support/domain/errors/customer-support.error"
 import { SupportRequestTypeView } from "@/app/features/customer-support/domain/models/support-views"
 import { SupportRequestsStore } from "@/app/features/customer-support/presentation/state/support-requests.store"
-import { ServiceOrderSummary } from "@/app/features/operations/domain/models/operations-read.models"
 import { ServiceOrdersStore } from "@/app/features/operations/presentation/state/service-orders.store"
 import { portalFirstPage } from "@/app/experiences/portal/presentation/navigation/portal-paging"
 import {
@@ -62,9 +63,26 @@ const subjectLimit = 150
 const descriptionLimit = 4000
 const positiveId = (value: string) => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
 
-/** Only supplied fields: the order code, its supplied state text and the service it belongs to. */
-const orderLabel = (order: ServiceOrderSummary) =>
-  `${order.code} · ${order.serviceTypeName} · ${order.propertyName}`
+/**
+ * The supplied fields an own-service label is built from. Nothing else is captured: a label is
+ * derived from them when it is painted, so it follows the applied locale instead of freezing one.
+ */
+interface OrderLabelFields {
+  readonly code: string
+  readonly serviceTypeName: string
+  readonly propertyName: string
+}
+
+/** One retained own-service choice: its identity plus the supplied fields of its label. */
+type OrderChoice = OrderLabelFields & { readonly value: string }
+
+/**
+ * Only supplied fields: the order code, its supplied service type and its property. The service type
+ * is the one shared bilingual label, resolved in the given locale; the code and the property stay
+ * exactly as the backend returned them.
+ */
+const orderLabel = (order: OrderLabelFields, language: AppLocale) =>
+  `${order.code} · ${serviceTypeLabel(order.serviceTypeName, language) ?? order.serviceTypeName} · ${order.propertyName}`
 
 /**
  * WP10 T6 / S7 — `/portal/support/new`, the only write in the customer portal: the customer
@@ -145,8 +163,8 @@ export class PortalSupportCreatePage implements OnInit {
     subject: "",
     description: ""
   })
-  /** The retained own-service choice with the label it was offered under. */
-  private readonly orderChoice = signal<{ value: string; label: string } | null>(null)
+  /** The retained own-service choice: supplied fields only, never a translated string. */
+  private readonly orderChoice = signal<OrderChoice | null>(null)
   private readonly requestedOrders = signal<OrderQuery>(firstPage)
   /** `null` cancels the current own-orders read without issuing a replacement one. */
   private readonly orderQueries = new Subject<{ query: OrderQuery; force: boolean } | null>()
@@ -225,16 +243,23 @@ export class PortalSupportCreatePage implements OnInit {
   readonly orderOptions = computed<readonly CatalogComboboxOption[]>(() => {
     const loaded = (this.orderPage()?.items ?? []).map(order => ({
       value: String(order.id),
-      label: orderLabel(order)
+      label: orderLabel(order, this.i18n.language())
     }))
     const choice = this.orderChoice()
     if (!choice || loaded.some(option => option.value === choice.value)) return loaded
     return [
       ...loaded,
-      { value: choice.value, label: `${choice.label} · ${this.t("create.orderUnavailable")}` }
+      {
+        value: choice.value,
+        label: `${this.choiceLabel(choice)} · ${this.t("create.orderUnavailable")}`
+      }
     ]
   })
-  readonly orderLabel = computed(() => this.orderChoice()?.label ?? "")
+  /** The trigger text of the retained choice, derived in the applied locale when it is painted. */
+  readonly orderLabel = computed(() => {
+    const choice = this.orderChoice()
+    return choice ? this.choiceLabel(choice) : ""
+  })
   readonly pending = computed(() => this.profile().submitting() || this.support.writing())
 
   readonly profile = form(this.model, path => {
@@ -346,6 +371,11 @@ export class PortalSupportCreatePage implements OnInit {
     })
   }
 
+  /** Retained choice label in the locale this page applies; it reads the scope at paint time. */
+  private choiceLabel(choice: OrderChoice): string {
+    return orderLabel(choice, this.i18n.language())
+  }
+
   /** Only an offered value becomes the choice; clearing it is the only way to drop it. */
   orderChanged(value: string): void {
     if (!this.current() || this.pending()) return
@@ -357,7 +387,15 @@ export class PortalSupportCreatePage implements OnInit {
     }
     const option = this.orderOptions().find(candidate => candidate.value === value)
     if (!option) return
-    this.orderChoice.set({ value: option.value, label: option.label })
+    const loaded = (this.orderPage()?.items ?? []).find(order => String(order.id) === value)
+    // Capture the supplied fields, never the painted string: the label is derived per locale.
+    if (loaded)
+      this.orderChoice.set({
+        value: option.value,
+        code: loaded.code,
+        serviceTypeName: loaded.serviceTypeName,
+        propertyName: loaded.propertyName
+      })
     this.model.update(model => ({ ...model, orderId: option.value }))
   }
 

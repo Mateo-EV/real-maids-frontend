@@ -354,7 +354,9 @@ describe("PortalRequestsPage in the English locale", () => {
     const text = s.element.textContent!
     // Supplied values stay exactly as the backend sent them.
     expect(text).toContain("Casa centro")
-    expect(text).toContain("Limpieza profunda")
+    // The supplied service type is the one shared bilingual label, printed in this locale.
+    expect(text).toContain("Deep Cleaning")
+    expect(text).not.toContain("Limpieza profunda")
     expect(text).toContain("registrada")
     expect(text).toContain("2026-03-02T09:30:00.000Z")
     expect(text).toContain("1–12 of 12 records")

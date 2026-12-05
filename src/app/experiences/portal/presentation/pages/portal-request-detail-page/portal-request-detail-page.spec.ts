@@ -351,9 +351,11 @@ describe("PortalRequestDetailPage in the English locale", () => {
       "Last update (UTC)"
     ])
     expect(record.querySelector("h2")?.textContent?.trim()).toBe("Description")
-    // The supplied record itself is never translated.
+    // The supplied record itself is never rewritten; the service type is the one shared bilingual
+    // label, printed in this locale.
     expect(flat(record)).toContain("Casa centro")
-    expect(flat(record)).toContain("Limpieza profunda")
+    expect(flat(record)).toContain("Deep Cleaning")
+    expect(flat(record)).not.toContain("Limpieza profunda")
     expect(flat(record)).toContain("registrada")
     expect(flat(record)).toContain("2026-03-10")
     expect(flat(record)).toContain("Dejar la llave en portería")

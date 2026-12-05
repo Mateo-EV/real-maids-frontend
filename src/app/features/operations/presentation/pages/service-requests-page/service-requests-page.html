@@ -103,7 +103,9 @@
                     </p>
                   </td>
                   <td hlmTd class="whitespace-normal break-words">{{ request.propertyName }}</td>
-                  <td hlmTd class="whitespace-normal break-words">{{ request.serviceTypeName }}</td>
+                  <td hlmTd class="whitespace-normal break-words">
+                    {{ serviceLabel(request.serviceTypeName) }}
+                  </td>
                   <td hlmTd>
                     <span
                       hlmBadge
@@ -157,7 +159,7 @@
                 <dt class="text-muted-foreground">{{ t("requests.columnProperty") }}</dt>
                 <dd class="break-words">{{ request.propertyName }}</dd>
                 <dt class="text-muted-foreground">{{ t("requests.columnService") }}</dt>
-                <dd class="break-words">{{ request.serviceTypeName }}</dd>
+                <dd class="break-words">{{ serviceLabel(request.serviceTypeName) }}</dd>
                 <dt class="text-muted-foreground">{{ t("requests.columnDesiredDate") }}</dt>
                 <dd>{{ request.desiredDate ?? t("common.notRegistered") }}</dd>
               </dl>

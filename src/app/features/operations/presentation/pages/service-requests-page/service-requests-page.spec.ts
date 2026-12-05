@@ -769,10 +769,12 @@ describe("ServiceRequestsPage localized inbox copy", () => {
     expect(s.trigger("requests-filter-customer").textContent?.trim()).toBe("All customers")
     for (const selector of ["[catalogDesktop]", "[catalogMobile]"]) {
       const records = s.element.querySelector(selector)!
-      // Supplied customer/property/type/status/date values stay literal in every locale.
+      // Supplied customer/property/status/date values stay literal in every locale; the service
+      // type is the one shared bilingual label, printed in the applied language.
       expect(records.textContent).toContain("Cliente suministrado")
       expect(records.textContent).toContain("Oficina norte")
-      expect(records.textContent).toContain("Limpieza profunda")
+      expect(records.textContent).toContain("Deep Cleaning")
+      expect(records.textContent).not.toContain("Limpieza profunda")
       expect(records.textContent).toContain("registrada")
       expect(records.textContent).toContain("2026-03-10")
       expect(records.textContent).toContain("Request #17")

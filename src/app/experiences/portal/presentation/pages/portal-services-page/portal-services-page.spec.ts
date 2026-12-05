@@ -419,10 +419,12 @@ describe("PortalServicesPage in the English locale", () => {
     await s.settle()
 
     const text = s.element.textContent!
-    // Supplied values stay exactly as the backend sent them.
+    // Supplied values stay exactly as the backend sent them; the service type is the one shared
+    // bilingual label, printed in this locale.
     expect(text).toContain("OS-2026-000017")
     expect(text).toContain("Casa centro")
-    expect(text).toContain("Limpieza profunda")
+    expect(text).toContain("Deep Cleaning")
+    expect(text).not.toContain("Limpieza profunda")
     expect(text).toContain("Programada")
     expect(text).toContain("2026-03-12")
     expect(text).toContain("08:30:00")

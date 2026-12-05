@@ -42,6 +42,7 @@ import {
   OperationsRequestMessageKey,
   operationsRequestMessage
 } from "../../i18n/operations-requests.messages"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 
 type Query = Required<PaginationParams> & ServiceRequestQuery
 
@@ -284,6 +285,13 @@ export class ServiceRequestsPage implements OnInit {
   /** Copy of this workflow in the locale the `/admin` shell applies, with placeholders resolved. */
   t(key: OperationsRequestMessageKey, params?: MessageParams): string {
     return operationsRequestMessage(this.i18n.language(), key, params)
+  }
+  /**
+   * Supplied service type in the locale this page applies: the shared bilingual label of the
+   * service-type catalog. An unknown name is printed literally, so no supplied text is rewritten.
+   */
+  serviceLabel(name: string): string | null {
+    return serviceTypeLabel(name, this.i18n.language())
   }
 
   private queueCustomerRead(request: CustomerPickerRequest): void {

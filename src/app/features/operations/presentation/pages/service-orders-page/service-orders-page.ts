@@ -40,6 +40,7 @@ import {
   serviceOrderPagingParams
 } from "../../navigation/service-order-page-context"
 import { ServiceOrdersStore } from "../../state/service-orders.store"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 
 type Query = Required<PaginationParams> & ServiceOrderQuery
 
@@ -241,6 +242,14 @@ export class ServiceOrdersPage implements OnInit {
   /** Copy of this page in the locale `/admin` applies, with its placeholders resolved. */
   t(key: OperationsOrdersMessageKey, params?: MessageParams): string {
     return operationsOrdersMessage(this.i18n.language(), key, params)
+  }
+  /**
+   * Supplied service type in the locale this page applies. It is the one value the presentation
+   * layer translates: the shared bilingual label of the service-type catalog. Reading the locale
+   * here keeps the cell reactive, and a name the contract does not know is printed literally.
+   */
+  serviceLabel(name: string): string | null {
+    return serviceTypeLabel(name, this.i18n.language())
   }
 
   setSelect(id: string, value: string): void {

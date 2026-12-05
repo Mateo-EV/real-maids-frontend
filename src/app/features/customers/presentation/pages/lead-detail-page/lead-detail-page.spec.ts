@@ -1,5 +1,5 @@
 import { DialogRef as CdkDialogRef } from "@angular/cdk/dialog"
-import { getDebugNode, PLATFORM_ID } from "@angular/core"
+import { getDebugNode, PLATFORM_ID, signal } from "@angular/core"
 import { LeadEditor } from "../../components/lead-editor/lead-editor"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { BrnDialogRef } from "@spartan-ng/brain/dialog"
@@ -1185,6 +1185,30 @@ describe("Lead detail structured web quote projection", () => {
     expect(text.indexOf("Cotización web")).toBeLessThan(text.indexOf("Observación"))
     expect(text).toContain("Nota libre del CRM")
     expect(s.forbiddenAction).not.toHaveBeenCalled()
+  })
+
+  it("prints a known captured service type in the requested language and follows a change", async () => {
+    const locale = signal<"es" | "en">("en")
+    const s = await setup(undefined, false, false, undefined, () => locale())
+    await s.respond(
+      Result.success(
+        captured(
+          LeadWebQuote.create(
+            9,
+            "Limpieza profunda",
+            "33602",
+            "BETWEEN_2000_AND_3000_SQFT",
+            "2027-01-05"
+          )
+        )
+      )
+    )
+    // Only the shared bilingual service-type label moves; the other capture values stay supplied.
+    expect(captureValues(s.element())[0]).toBe("Deep Cleaning")
+    expect(captureValues(s.element())[1]).toBe("33602")
+    locale.set("es")
+    await s.settle()
+    expect(captureValues(s.element())[0]).toBe("Limpieza profunda")
   })
 
   it.each([

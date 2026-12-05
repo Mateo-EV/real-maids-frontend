@@ -16,6 +16,7 @@ import { HlmAlertImports } from "@spartan-ng/helm/alert"
 import { HlmSpinnerImports } from "@spartan-ng/helm/spinner"
 import { AppLocale } from "@/app/core/i18n/locale"
 import { MessageParams } from "@/app/core/i18n/messages"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 import { ServiceRequestPrefill } from "@/app/features/operations/presentation/components/service-request-editor/service-request-editor"
 import {
   CrmLeadRequestHandoffMessageKey,
@@ -111,10 +112,13 @@ export class LeadRequestHandoff implements OnInit {
   }
   readonly seeds = computed(() => {
     const capture = this.context.capture
+    // The label is resolved once: an absent/blank supplied name contributes no row, exactly as before,
+    // and a nonblank one is printed literally by the shared contract.
+    const serviceType = capture.serviceTypeName
+      ? serviceTypeLabel(capture.serviceTypeName, this.language())
+      : null
     return [
-      ...(capture.serviceTypeName
-        ? [[this.t("handoff.seeds.serviceType"), capture.serviceTypeName] as const]
-        : []),
+      ...(serviceType ? [[this.t("handoff.seeds.serviceType"), serviceType] as const] : []),
       ...(capture.preferredDay
         ? [[this.t("handoff.seeds.preferredDay"), capture.preferredDay] as const]
         : [])

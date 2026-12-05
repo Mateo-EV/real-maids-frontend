@@ -170,6 +170,22 @@ describe("ServiceOrderDetailPage locale copy", () => {
     page.http.expectNone(() => true)
   })
 
+  it("prints a known service type in the applied language and follows a confirmed change", async () => {
+    const page = await setup()
+    const dto = orderDetailDto()
+    dto.orden.tipoServicio = "Limpieza profunda"
+    page.pending().flush(dto)
+    await page.settle()
+    // The supplied name is the shared presentation label; its supplied id stays literal.
+    expect(page.field(/^service type$/i)).toBe("Deep Cleaning")
+    expect(page.field(/^service type \(id\)$/i)).toBe("4")
+    page.locale.set("es")
+    await page.settle()
+    expect(page.field(/^tipo de servicio$/i)).toBe("Limpieza profunda")
+    expect(page.text()).not.toContain("Deep Cleaning")
+    page.http.expectNone(() => true)
+  })
+
   it("states verified-empty sections in English", async () => {
     const page = await setup()
     const dto = orderDetailDto()

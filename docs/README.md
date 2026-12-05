@@ -52,10 +52,25 @@ The private SPA is authored in Spanish and renders Spanish or English from the *
 | Out of scope | `/login` (there is no session yet, so the language can neither be read nor chosen; that needs a separate strategy later), the public landing site, which stays unchanged with its authored English-only copy and is outside this scope, and `/staff`, whose family installs no scope and keeps its authored Spanish. The RRHH directory at `/admin/staff` is admin copy and does follow `/admin`. |
 | Preference write | The `/admin` chrome selector shows the applied locale and calls `AuthStore.updateLanguage` once, which sends the authenticated `PATCH /api/auth/me` with `{ idioma }` ([auth-http.source.ts](../src/app/features/auth/infrastructure/source/auth-http.source.ts)); `/portal` follows the same session language but exposes no selector. Confirmed only: no optimistic switch, the control is disabled while the write is pending, a duplicate submit is refused, the trigger returns to the applied language, and a failure shows project-owned copy in the applied locale, never server text and never an automatic retry. Only the confirmed session rewrites the chrome. |
 | Owned copy | Only app-owned strings travel through catalogs: the shared shell/admin/portal keys plus feature-owned and component-owned catalogs under `presentation/i18n`, including the shared list chrome of [table pagination](../src/app/shared/components/table-pagination/table-pagination.messages.ts) and the catalog combobox. Failures are stored as codes/keys and resolved when painted, so a confirmed locale change also re-renders an alert already on screen. |
-| Backend content | Never translated: names, emails, phone numbers, IDs, dates (UTC as supplied), amounts, status codes/names, descriptions and every other server value print literally in both locales. |
+| Backend content | Never translated: names, emails, phone numbers, IDs, dates (UTC as supplied), amounts, status codes/names, descriptions and every other server value print literally in both locales. The one exception is the web-visible service-type label, which has its own shared bilingual presentation contract ([below](#service-type-labels-in-both-languages-presentation-only)). |
 | Also localized | The `lang` host attribute and the document title of the two private experiences; authored `Route.title` strings stay unchanged and are translated for those experiences only. |
 
 Traceability gap, recorded instead of invented: no RF, HU or RNF identifier covers localization. The closest existing identifiers are M01/RF01/HU01/P01 for the session `idioma`, RNF06 for clear navigation and RNF12 for validation/messages, with RNF07/RNF08 applying to the pending browser and responsive proof. The work itself is tracked in [the session localization spec](../odd/tasks/session-localization.md).
+
+### Service type labels in both languages (presentation only)
+
+The user asked for the public service types to have an English form, shown on the English-only landing and in `/admin`/`/portal` according to the session language. The service-type contract this frontend consumes carries only the supplied label — it observes no translation field or localized projection — so the shared presentation contract is a hand-written label pair and **no** endpoint, DTO, store, cache, request or authorization changes: (M03/RF03/HU03 context, RNF04/RNF09/RNF12).
+
+| Topic | Decision |
+| --- | --- |
+| Where | One pure module, [service-type-label.ts](../src/app/shared/i18n/service-type-label.ts). It is keyed by the **supplied label** rather than by id because some private summaries the UI renders (a lead captured from the web form, an agenda entry) carry no type id at all, so the label is the only identity every consumer shares. |
+| Known labels | The seven the public catalogue returned — carpet/upholstery, commercial premises, move-in/move-out, office, standard, post-construction and deep cleaning — each paired with its English copy. Both the Spanish and the English form are keys, and matching ignores padding, case, accents and separators, so a stored value written in either language resolves. |
+| Unknown labels | `serviceTypeLabel` returns a nonblank unknown label **exactly as supplied** (no trimming, no rewriting) and `confirmedServiceTypeLabel` reports it as absent, which is what the English-only selector needs. An absent or whitespace-only label is `null` from both — the nullable return is the single, truthful signature, so a caller handles absence instead of assuming a string. |
+| `/quote` | The landing is English-only, so the selector projects only the translated choices: an untranslated name is neither rendered nor dispatchable, and a catalogue with no translatable name renders the existing empty state instead of a partial list. The raw verified answer keeps its ids and supplied order, and the capture/transport contract is unchanged. |
+| Private consumers | Operations request/order lists and details, the request editor (catalog options and the captured name), the agenda board's visible text and accessible label, the CRM web-quote capture and guided handoff, and the portal request/service lists and details. Each resolves the label through the `LocaleScope` it already reads, so a confirmed language change re-renders without a remount or a new read; a retained choice (an own service no longer on the loaded page) keeps the supplied fields and derives its label again instead of storing a translated string. |
+| Deliberately literal | The staff experience keeps its authored Spanish and its literal supplied text; the support **case-type** catalogue of `/api/catalogos/tipos-atencion` is a different vocabulary and stays literal. Only the related-order label of the own-support form uses the shared label. |
+| Evidence | Behaviour specs cover all seven labels, the aliases, the exact unknown fallback and the absent/blank inputs, plus one representative locale toggle per audience (admin order list and detail, agenda board text and accessible label, request editor captured name, CRM capture and handoff, portal requests and service detail, own-support related-service label) and the `/quote` English projection. A retained own service that leaves the loaded page keeps its identity and re-derives its label after a language change. Technical checks for the slice are the focused specs, `tsc -p tsconfig.app.json`/`tsconfig.spec.json`, the full Angular suite and the production build; the observed totals belong to the handoff, not to this note. |
+| Pending | A new service-type label still requires extending this map: until then a private screen prints the supplied text and the English-only public selector hides it. Translation administration, a locale round trip against a live backend and browser acceptance are outside this slice. |
 
 Pending before this can be called complete: the saved-language round trip against the real backend (live backend/CORS), Chrome/Edge/Firefox keyboard and responsive acceptance, and native review coverage. The end-to-end copy/scope audit the spec tracks as T9 has already been performed at the technical level — the full suite and the production build/prerender were run — but it is recorded as blocked, not done, and nothing here certifies exhaustive coverage: the corrected-criterion Chrome run observed the startup profile read, a single confirmed preference write and the chrome/copy switching to English, yet the document title stayed Spanish, and after the fix for that deferred shell mount a new browser run could not be completed, so startup/final title, reload, `/portal`, the public site/login and keyboard behaviour were not observed. Native review coverage is partial — only some portions carry a closed review, and an absent review is a recorded gap, not an approval.
 
@@ -1909,6 +1924,12 @@ behaviour beyond the documented capture, the lead projection and the guided requ
   joint release, so the adapter requires the new strict identifier plus the structured optional detail
   and does **not** parse or guess the old cleaning-type literals; a server still answering the previous
   shape is an invalid response, not a fallback.
+- **English labels on the public selector (presentation only)**: the landing is authored in English, so
+  the selector prints the English form of each known service-type label and hides a name the shared
+  [service-type contract](#service-type-labels-in-both-languages-presentation-only) does not know yet.
+  The read itself is untouched: ids, supplied order and the posted `serviceTypeId` stay exactly as the
+  server answered, and only the visible text and the dispatchable set change. The same contract prints
+  the stored Spanish name in a private session's own language.
 - **Lead rendering (T3b, frontend `6ffc9e2`)**: the verified prospecto detail prints the structured
   values as their own fields, and a record captured before the change keeps showing the observation text
   it actually stored. Nothing is re-derived from that text and no value is invented for older records.
@@ -1987,7 +2008,9 @@ only part of the contract answers a shape these adapters reject, so they must be
   the structured columns. Neither was applied by this work.
 - Mark on purpose the active service types that should appear on the web (seed/data, never a screen)
   before testing the form: an unmarked active type is correctly absent instead of falling back to another
-  catalogue.
+  catalogue. A newly marked type whose name is not one of the known bilingual labels is also absent from
+  the English-only selector until the shared presentation contract is extended; that is the documented
+  consequence of showing English copy only, not a catalogue failure.
 - Send the public form with a new, distinct test contact and a valid Turnstile widget, then confirm the
   four structured fields arrive in the lead detail.
 - Run the guided action as an operator: confirm the linked customer, convert when the prospect is not

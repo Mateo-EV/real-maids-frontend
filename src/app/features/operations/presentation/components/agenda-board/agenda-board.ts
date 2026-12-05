@@ -9,6 +9,7 @@ import {
   PLATFORM_ID
 } from "@angular/core"
 import { LocaleScope } from "@/app/core/i18n/locale-scope"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 import { AgendaEntry } from "../../../domain/models/operations-read.models"
 import {
   AgendaText,
@@ -228,11 +229,18 @@ export class AgendaBoard {
    * Only that documented line is removed: the rest of the label is untouched.
    */
   private label(entry: AgendaEntry): string {
-    const full = agendaEntryLabel(entry, this.t)
+    const full = agendaEntryLabel(entry, this.t, this.serviceLabel)
     if (this.assignedStaffVisible()) return full
     const line = `${this.t("label.staff")}: ${agendaStaffNames(entry, this.t)}`
     return full.endsWith(`\n${line}`) ? full.slice(0, -(line.length + 1)) : full
   }
+
+  /**
+   * Supplied service type in the locale this board applies: the one shared bilingual label. It reads
+   * the locale signal when the label is built, so a confirmed change re-renders without a remount.
+   */
+  private readonly serviceLabel = (name: string | null): string | null =>
+    serviceTypeLabel(name, this.i18n.language())
 
   private slot(slot: AgendaSlot): AgendaSlotView {
     const { entry } = slot
@@ -252,7 +260,7 @@ export class AgendaBoard {
       staff: visible ? agendaStaffNames(entry, this.t) : "",
       unassigned: visible && !assigned,
       // A service type the API did not supply prints nothing: the accessible label keeps the absence.
-      service: entry.serviceTypeName?.trim() ?? ""
+      service: serviceTypeLabel(entry.serviceTypeName, this.i18n.language()) ?? ""
     }
   }
 

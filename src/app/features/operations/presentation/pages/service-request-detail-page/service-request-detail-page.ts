@@ -45,6 +45,7 @@ import {
   OperationsRequestMessageKey,
   operationsRequestMessage
 } from "../../i18n/operations-requests.messages"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 
 /** The detail read failures this page renders, as copy keys; the store's message is never printed. */
 function detailErrorKey(code: OperationsError["code"] | undefined): OperationsRequestMessageKey {
@@ -135,7 +136,10 @@ export class ServiceRequestDetailPage {
           [this.t("request.fieldCustomerId"), request.customerId],
           [this.t("request.fieldProperty"), request.propertyName],
           [this.t("request.fieldPropertyId"), request.propertyId],
-          [this.t("request.fieldServiceType"), request.serviceTypeName],
+          [
+            this.t("request.fieldServiceType"),
+            serviceTypeLabel(request.serviceTypeName, this.i18n.language())
+          ],
           [this.t("request.fieldServiceTypeId"), request.serviceTypeId],
           [this.t("request.fieldDesiredDate"), request.desiredDate],
           [this.t("request.fieldRegisteredBy"), request.registeredByName],

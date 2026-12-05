@@ -21,6 +21,7 @@ import {
   PortalRequestMessageKey
 } from "@/app/experiences/portal/presentation/i18n/portal-requests.messages"
 import { CatalogFrame } from "@/app/shared/components/catalog-frame/catalog-frame"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 import { BadgeTone } from "@/app/shared/ui/badge-tone.directive"
 
 type DetailField = readonly [label: string, value: string | number | null]
@@ -122,7 +123,7 @@ export class PortalRequestDetailPage {
       ? [
           [this.t("request.fieldId"), request.id],
           [this.t("request.fieldProperty"), request.propertyName],
-          [this.t("request.fieldServiceType"), request.serviceTypeName],
+          [this.t("request.fieldServiceType"), this.serviceLabel(request.serviceTypeName)],
           [this.t("request.fieldDesiredDate"), request.desiredDate],
           [this.t("request.fieldRegistered"), request.registeredAt.toISOString()],
           [this.t("request.fieldUpdated"), request.updatedAt?.toISOString() ?? null]
@@ -134,6 +135,13 @@ export class PortalRequestDetailPage {
   /** Copy of this page in the locale the portal shell applies, with its placeholders resolved. */
   t(key: PortalRequestMessageKey, params?: MessageParams): string {
     return portalRequestMessage(this.i18n.language(), key, params)
+  }
+  /**
+   * The supplied service type in the locale the portal applies: the one shared bilingual label of
+   * the service-type catalog. Unknown supplied text stays literal, never rewritten.
+   */
+  serviceLabel(name: string): string | null {
+    return serviceTypeLabel(name, this.i18n.language())
   }
 
   constructor() {

@@ -65,7 +65,7 @@
                   <td hlmTd class="whitespace-normal break-words font-medium">#{{ request.id }}</td>
                   <td hlmTd class="whitespace-normal break-words">{{ request.propertyName }}</td>
                   <td hlmTd class="whitespace-normal break-words">
-                    {{ request.serviceTypeName }}
+                    {{ serviceLabel(request.serviceTypeName) }}
                   </td>
                   <td hlmTd>
                     <span
@@ -114,7 +114,7 @@
               </p>
               <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
                 <dt class="text-muted-foreground">{{ t("requests.columnService") }}</dt>
-                <dd class="break-words">{{ request.serviceTypeName }}</dd>
+                <dd class="break-words">{{ serviceLabel(request.serviceTypeName) }}</dd>
                 <dt class="text-muted-foreground">{{ t("requests.columnDesiredDate") }}</dt>
                 <dd>{{ request.desiredDate ?? t("common.notRegistered") }}</dd>
                 <dt class="text-muted-foreground">{{ t("requests.columnRegistered") }}</dt>

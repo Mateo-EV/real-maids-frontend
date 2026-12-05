@@ -178,6 +178,17 @@ describe("WP7 T5 S1-S4 read-only request detail consumer", () => {
     app.http.expectNone(() => true)
   })
 
+  it("prints a known service type in the applied language while its supplied id stays literal", async () => {
+    const app = await setup("/admin/operations/requests/17", { locale: () => "en" })
+    app.pending().flush(dto())
+    await app.settle()
+    // The name is the one shared presentation label; the id the request stores is untouched.
+    expect(app.text()).toContain("Deep Cleaning")
+    expect(app.text()).not.toContain("Limpieza profunda")
+    expect(app.text()).toContain("4")
+    app.http.expectNone(() => true)
+  })
+
   it("preserves calendar text and nullable absence while escaping names and description as plain text", async () => {
     const app = await setup()
     app.pending().flush({
@@ -493,7 +504,8 @@ describe("ServiceRequestDetailPage localized detail copy", () => {
       "8",
       "Oficina norte",
       "31",
-      "Limpieza profunda",
+      // The supplied service type is the one shared bilingual label, printed in this locale.
+      "Deep Cleaning",
       "4",
       "Descripción registrada",
       "2026-03-08",
@@ -502,6 +514,7 @@ describe("ServiceRequestDetailPage localized detail copy", () => {
       "2026-03-02T06:45:00.000Z"
     ])
       expect(app.text()).toContain(value)
+    expect(app.text()).not.toContain("Limpieza profunda")
     // The closed status code is a supplied value, never a translated label.
     expect(app.element().querySelector("span[hlmBadge]")?.textContent?.trim()).toBe("registrada")
     expect(

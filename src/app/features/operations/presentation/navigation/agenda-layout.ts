@@ -340,9 +340,15 @@ export function agendaStaffNames(entry: AgendaEntry, t: AgendaText = spanishAgen
 /**
  * The whole projection the query returned travels in the accessible label, so the compact card
  * never hides a supplied field and never invents one. Only the authored field names and the two
- * documented absences resolve through `t`; every supplied value is printed literally.
+ * documented absences resolve through `t`; every supplied value is printed literally, with the one
+ * exception of the service type: `serviceLabel` is the shared bilingual label of the catalog, and a
+ * caller that passes none keeps the supplied text exactly as it was.
  */
-export function agendaEntryLabel(entry: AgendaEntry, t: AgendaText = spanishAgendaText()): string {
+export function agendaEntryLabel(
+  entry: AgendaEntry,
+  t: AgendaText = spanishAgendaText(),
+  serviceLabel: (name: string | null) => string | null = name => name
+): string {
   const staff = entry.assignedStaff.length
     ? entry.assignedStaff
         .map(
@@ -357,7 +363,7 @@ export function agendaEntryLabel(entry: AgendaEntry, t: AgendaText = spanishAgen
     `${t("label.status")}: ${entry.status}`,
     `${t("label.customer")}: ${entry.customerName}`,
     `${t("label.property")}: ${entry.propertyName}`,
-    `${t("label.service")}: ${entry.serviceTypeName ?? t("entry.notRecorded")}`,
+    `${t("label.service")}: ${serviceLabel(entry.serviceTypeName) ?? t("entry.notRecorded")}`,
     `${t("label.staff")}: ${staff}`
   ].join("\n")
 }

@@ -86,8 +86,8 @@
                 class="min-h-12 rounded-xl border border-[#1e2b48]/20 bg-white px-4 text-sm outline-none focus:border-[#f4695c] focus:ring-2 focus:ring-[#f4695c]/30 disabled:cursor-not-allowed disabled:bg-[#f5f4ee]"
               >
                 <option value="">Select a service</option>
-                @for (option of serviceTypes(); track option.id) {
-                  <option [value]="option.id">{{ option.name }}</option>
+                @for (option of serviceTypeOptions(); track option.id) {
+                  <option [value]="option.id">{{ option.label }}</option>
                 }
               </select>
               @if (catalogStatus() === "loading") {
@@ -103,7 +103,7 @@
                   Refresh the service options
                 </button>
               }
-              @if (catalogStatus() === "ready" && !serviceTypes().length) {
+              @if (catalogStatus() === "ready" && !serviceTypeOptions().length) {
                 <p role="status" class="text-sm text-[#b42318]">{{ serviceTypesEmpty }}</p>
                 <button
                   type="button"

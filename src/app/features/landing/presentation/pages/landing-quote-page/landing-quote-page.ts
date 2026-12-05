@@ -10,6 +10,7 @@ import { PublicQuoteServiceType } from "@/app/features/landing/infrastructure/pu
 import { PublicQuoteServiceTypesHttpSource } from "@/app/features/landing/infrastructure/public-quote/public-quote-service-types.source"
 import { TurnstileChallenge } from "@/app/features/landing/infrastructure/public-quote/turnstile-challenge"
 import { PUBLIC_QUOTE_THANKS_PATH } from "@/app/features/landing/presentation/routing/public-site"
+import { confirmedServiceTypeLabel } from "@/app/shared/i18n/service-type-label"
 import {
   QUOTE_EMAIL_MAX,
   QUOTE_NAME_MAX,
@@ -121,7 +122,24 @@ export class LandingQuotePage {
   readonly serviceTypes = signal<readonly PublicQuoteServiceType[]>([])
   readonly catalogStatus = signal<QuoteCatalogStatus>("loading")
   readonly catalogReady = computed(() => this.catalogStatus() === "ready")
-  readonly catalogEmpty = computed(() => this.catalogReady() && this.serviceTypes().length === 0)
+  /**
+   * The choices the English-only landing can actually offer: the supplied id with the shared
+   * bilingual label of that same service type.
+   *
+   * The site is authored in English, so a supplied name this presentation contract does not know is
+   * dropped instead of showing Spanish copy (or a literal backend label) to an English visitor. The
+   * raw verified answer stays untouched in `serviceTypes`, so ids and the supplied order are
+   * preserved and nothing is rewritten in the read.
+   */
+  readonly serviceTypeOptions = computed<readonly { id: number; label: string }[]>(() =>
+    this.serviceTypes().flatMap(type => {
+      const label = confirmedServiceTypeLabel(type.name, "en")
+      return label ? [{ id: type.id, label }] : []
+    })
+  )
+  readonly catalogEmpty = computed(
+    () => this.catalogReady() && this.serviceTypeOptions().length === 0
+  )
 
   /**
    * The chosen id is no longer part of the verified list (a reload can remove a service).
@@ -132,7 +150,7 @@ export class LandingQuotePage {
   readonly selectionMissing = computed(() => {
     if (!this.catalogReady()) return false
     const chosen = quoteServiceTypeId(this.quoteModel().serviceTypeId)
-    return chosen !== null && !this.serviceTypes().some(type => type.id === chosen)
+    return chosen !== null && !this.serviceTypeOptions().some(type => type.id === chosen)
   })
 
   readonly quoteForm = form(this.quoteModel, path => {
@@ -241,7 +259,7 @@ export class LandingQuotePage {
       // A selection is only dispatchable when a verified read produced the list it belongs to.
       if (!this.catalogReady()) return this.fail(QUOTE_SERVICE_TYPES_NOT_VERIFIED)
       const serviceTypeId = quoteServiceTypeId(this.quoteModel().serviceTypeId)
-      if (!serviceTypeId || !this.serviceTypes().some(type => type.id === serviceTypeId))
+      if (!serviceTypeId || !this.serviceTypeOptions().some(type => type.id === serviceTypeId))
         return this.fail(QUOTE_SERVICE_PICK_UNAVAILABLE)
 
       if (this.challenge.status() === "unconfigured")

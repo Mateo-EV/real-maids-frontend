@@ -118,6 +118,9 @@ describe("ServiceOrdersPage locale copy", () => {
       "08:15:00.123456789"
     ])
       expect(page.text()).toContain(authored)
+    // The supplied service type is the one shared presentation label: translated, not literal.
+    expect(page.text()).toContain("Deep Cleaning")
+    expect(page.text()).not.toContain("Limpieza profunda")
     const detail = page.element.querySelector<HTMLAnchorElement>(`a[href^="${inbox}/17"]`)!
     expect(detail.getAttribute("aria-label")).toBe(
       "View order OS-17 detail for Cliente suministrado"
@@ -151,10 +154,14 @@ describe("ServiceOrdersPage locale copy", () => {
     page.request().flush(ordersDtoPage(0, 20, 45))
     await page.settle()
     expect(page.text()).toContain("1–20 of 45 records")
+    expect(page.text()).toContain("Deep Cleaning")
     page.locale.set("es")
     await page.settle()
     expect(page.element.querySelector("h1")?.textContent).toContain("Órdenes de servicio")
     expect(page.text()).toContain("1–20 de 45 registros")
+    // The same supplied type now prints its Spanish label: one label, two languages.
+    expect(page.text()).toContain("Limpieza profunda")
+    expect(page.text()).not.toContain("Deep Cleaning")
     page.http.expectNone(() => true)
   })
 

@@ -22,7 +22,7 @@ const typesUrl = `${origin}/api/public/quote-service-types`
 /** The verified public catalogue the form offers: supplied order, names and canonical ids. */
 const catalog = [
   { id: 9, name: "Limpieza profunda" },
-  { id: 4, name: "VIP Program" }
+  { id: 4, name: "Limpieza de oficina" }
 ]
 
 type CatalogReply = "ok" | "empty" | "error" | "malformed" | "network" | "pending"
@@ -59,7 +59,12 @@ describe("LandingQuotePage public service catalogue", () => {
   let challenge: FakeChallenge
 
   const create = async (
-    options: { platform?: "browser" | "server"; catalog?: CatalogReply } = {}
+    options: {
+      platform?: "browser" | "server"
+      catalog?: CatalogReply
+      /** A verified answer with its own rows: the translation contract is decided per supplied name. */
+      types?: readonly { id: number; name: string }[]
+    } = {}
   ) => {
     TestBed.configureTestingModule({
       providers: [
@@ -77,15 +82,16 @@ describe("LandingQuotePage public service catalogue", () => {
     http = TestBed.inject(HttpTestingController)
     fixture.detectChanges()
     await settle()
-    if ((options.platform ?? "browser") === "browser") await replyCatalog(options.catalog ?? "ok")
+    if ((options.platform ?? "browser") === "browser")
+      await replyCatalog(options.catalog ?? "ok", options.types)
   }
 
-  const replyCatalog = async (reply: CatalogReply) => {
+  const replyCatalog = async (reply: CatalogReply, types?: readonly unknown[]) => {
     if (reply === "pending") return
     const request = http.expectOne(typesUrl)
     switch (reply) {
       case "ok":
-        request.flush(catalog, { status: 200, statusText: "OK" })
+        request.flush(types ?? catalog, { status: 200, statusText: "OK" })
         break
       case "empty":
         request.flush([], { status: 200, statusText: "OK" })
@@ -142,13 +148,59 @@ describe("LandingQuotePage public service catalogue", () => {
 
     const element = select()
     expect(element?.disabled).toBe(false)
+    // The English-only landing prints the English label of the same supplied choice, in order.
     expect(Array.from(element?.options ?? []).map(option => option.textContent?.trim())).toEqual([
       "Select a service",
-      "Limpieza profunda",
-      "VIP Program"
+      "Deep Cleaning",
+      "Office Cleaning"
     ])
     expect(Array.from(element?.options ?? []).map(option => option.value)).toEqual(["", "9", "4"])
     expect(submitButton()?.disabled).toBe(false)
+  })
+
+  it("offers only translated choices and refuses an untranslated service", async () => {
+    await create({
+      types: [
+        { id: 9, name: "Limpieza profunda" },
+        { id: 3, name: "VIP Program" }
+      ]
+    })
+
+    // The read itself is not rewritten: the raw answer keeps the supplied rows and ids.
+    expect(page.serviceTypes()).toEqual([
+      { id: 9, name: "Limpieza profunda" },
+      { id: 3, name: "VIP Program" }
+    ])
+    const element = select()
+    expect(Array.from(element?.options ?? []).map(option => option.textContent?.trim())).toEqual([
+      "Select a service",
+      "Deep Cleaning"
+    ])
+    expect(Array.from(element?.options ?? []).map(option => option.value)).toEqual(["", "9"])
+
+    // An untranslated option is not dispatchable either: the capture is refused, nothing is posted.
+    fill({ serviceTypeId: "3" })
+    await page.submitQuote()
+    await settle()
+    http.expectNone(url)
+    expect(page.status()).toBe("error")
+    expect(page.message()).toMatch(/no longer available/i)
+  })
+
+  it("treats a catalogue without any translated name as empty", async () => {
+    await create({ types: [{ id: 3, name: "VIP Program" }] })
+
+    expect(page.catalogStatus()).toBe("ready")
+    expect(fixture.nativeElement.textContent).toContain("No services are available online")
+    expect(Array.from(select()?.options ?? []).map(option => option.value)).toEqual([""])
+    expect(select()?.disabled).toBe(true)
+    expect(submitButton()?.disabled).toBe(true)
+
+    fill()
+    await page.submitQuote()
+    await settle()
+    http.expectNone(url)
+    expect(page.status()).toBe("error")
   })
 
   it("shows a loading state, dispatches nothing and refuses the capture while options are unread", async () => {

@@ -39,6 +39,7 @@ import { CrmEmails } from "@/app/features/communications/presentation/components
 import { LocaleScope } from "@/app/core/i18n/locale-scope"
 import { CrmLeadDetailMessageKey, crmLeadDetailMessage } from "../../i18n/crm-lead-detail.messages"
 import { MessageParams } from "@/app/core/i18n/messages"
+import { serviceTypeLabel } from "@/app/shared/i18n/service-type-label"
 
 /**
  * Presentation keys of the closed home-size wire codes the public form captures. The label reads the
@@ -141,6 +142,13 @@ export class LeadDetailPage {
     const key = HOME_SIZE_KEYS[code]
     return key ? this.t(key) : code
   }
+  /**
+   * The supplied service type of the web capture in this page's locale: the one shared bilingual
+   * label of the catalog. Unknown supplied text stays literal and an absent one stays absent.
+   */
+  private serviceTypeText(name: string | null): string | null {
+    return serviceTypeLabel(name, this.i18n.language())
+  }
   readonly profile = computed(() => {
     const lead = this.lead()
     return lead
@@ -164,7 +172,7 @@ export class LeadDetailPage {
     const capture = this.lead()?.webQuote
     return capture
       ? [
-          [this.t("detail.webQuote.serviceType"), capture.serviceTypeName],
+          [this.t("detail.webQuote.serviceType"), this.serviceTypeText(capture.serviceTypeName)],
           [this.t("detail.webQuote.postalCode"), capture.postalCode],
           [this.t("detail.webQuote.homeSize"), this.homeSizeLabel(capture.homeSize)],
           [this.t("detail.webQuote.preferredDay"), capture.preferredDay]
