@@ -7,7 +7,11 @@ import { ServiceOrderSummary } from "../../domain/models/operations-read.models"
 import { ReplaceServiceAssignmentsParams } from "../../domain/params/operations.params"
 import { OPERATIONS_REPOSITORY } from "../../domain/repositories/operations.repository"
 import { provideOperationsRequestReads } from "../../operations.providers"
-import { scheduledOrderDto, scheduledOrderSummary } from "./service-orders-schedule-http.testing"
+import {
+  interceptedApiProviders,
+  scheduledOrderDto,
+  scheduledOrderSummary
+} from "./service-orders-schedule-http.testing"
 
 export const assignmentsUrl = "https://api.example.test/api/ordenes/17/asignaciones"
 export const assignmentsInput = (): ReplaceServiceAssignmentsParams => ({
@@ -48,6 +52,14 @@ export function setupAssignments(server = false, api: string | null = "https://a
       { provide: API_URL, useValue: api }
     ]
   })
+  return {
+    repository: TestBed.inject(OPERATIONS_REPOSITORY),
+    http: TestBed.inject(HttpTestingController)
+  }
+}
+
+export function setupInterceptedAssignments(invalidate?: (token: string) => void) {
+  TestBed.configureTestingModule({ providers: [interceptedApiProviders(invalidate)] })
   return {
     repository: TestBed.inject(OPERATIONS_REPOSITORY),
     http: TestBed.inject(HttpTestingController)

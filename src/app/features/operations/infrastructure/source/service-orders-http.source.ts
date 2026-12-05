@@ -140,7 +140,14 @@ export class ServiceOrdersHttpSource {
           throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
         const body = scheduleOrderBody(snapshot)
         return this.http
-          .put<unknown>(`${this.url}/${id}/programacion`, body, { transferCache: false })
+          .put<unknown>(`${this.url}/${id}/programacion`, body, {
+            transferCache: false,
+            // T2/S7: without this opt-in the auth interceptor rewrites the documented `400`/`409`
+            // refusal as a generic failure before it reaches `agendaRefusalFromError`, which is why
+            // the live `errores.agenda` marker could never be read. Nothing else changes: the
+            // interceptor keeps its own mapping for 401/403/5xx/network and never replays the write.
+            context: apiConflictContext()
+          })
           .pipe(
             map(value => order(value, id)),
             catchError((error: unknown) => {
@@ -235,7 +242,12 @@ export class ServiceOrdersHttpSource {
           throw new OperationsError("INVALID_DATA", "Identificador de orden inválido.")
         const body = assignmentsBody(snapshot)
         return this.http
-          .put<unknown>(`${this.url}/${id}/asignaciones`, body, { transferCache: false })
+          .put<unknown>(`${this.url}/${id}/asignaciones`, body, {
+            transferCache: false,
+            // Same opt-in as scheduling: the assignment refusal is published with the same
+            // documented `400`/`409` bodies, so it needs the same body preservation to be read.
+            context: apiConflictContext()
+          })
           .pipe(
             map(value => order(value, id)),
             catchError((error: unknown) => {

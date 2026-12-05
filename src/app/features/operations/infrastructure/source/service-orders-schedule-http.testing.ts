@@ -1,10 +1,15 @@
-import { provideHttpClient } from "@angular/common/http"
+import { provideHttpClient, withInterceptors } from "@angular/common/http"
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing"
-import { PLATFORM_ID } from "@angular/core"
+import { EnvironmentProviders, PLATFORM_ID, Provider } from "@angular/core"
 import { TestBed } from "@angular/core/testing"
+import { of } from "rxjs"
 import { API_URL } from "@/app/core/tokens/api-url.token"
+import { authInterceptor } from "@/app/features/auth/infrastructure/interceptors/auth.interceptor"
+import { AuthPersistentSession } from "@/app/features/auth/infrastructure/session/auth-persistent-session"
+import { AuthHttpSource } from "@/app/features/auth/infrastructure/source/auth-http.source"
 import { ServiceOrderSummary } from "../../domain/models/operations-read.models"
 import { ScheduleServiceOrderParams } from "../../domain/params/operations.params"
+import { OPERATIONS_REPOSITORY } from "../../domain/repositories/operations.repository"
 import { provideOperationsRequestReads } from "../../operations.providers"
 import { ServiceOrdersHttpSource } from "./service-orders-http.source"
 
@@ -78,6 +83,38 @@ export const scheduledOrderSummary = (): ServiceOrderSummary => ({
   createdAt: new Date("2026-03-02T09:30:00Z"),
   updatedAt: null
 })
+
+export const ordersOrigin = "https://api.example.test"
+
+/**
+ * The real `authInterceptor` with a synthetic in-memory credential: no real token, no storage and
+ * no network, but the same error mapping a protected request meets in the application.
+ */
+export function interceptedApiProviders(
+  invalidate: (token: string) => void = () => undefined
+): (Provider | EnvironmentProviders)[] {
+  return [
+    provideHttpClient(withInterceptors([authInterceptor])),
+    { provide: AuthPersistentSession, useValue: { browser: true, origin: ordersOrigin } },
+    {
+      provide: AuthHttpSource,
+      useValue: { accessToken: () => of("synthetic-access"), invalidate }
+    },
+    provideHttpClientTesting(),
+    provideOperationsRequestReads(),
+    { provide: API_URL, useValue: ordersOrigin },
+    { provide: PLATFORM_ID, useValue: "browser" }
+  ]
+}
+
+export function setupInterceptedScheduling(invalidate?: (token: string) => void) {
+  TestBed.configureTestingModule({ providers: [interceptedApiProviders(invalidate)] })
+  return {
+    source: TestBed.inject(ServiceOrdersHttpSource),
+    repository: TestBed.inject(OPERATIONS_REPOSITORY),
+    http: TestBed.inject(HttpTestingController)
+  }
+}
 
 export function setupScheduling(server = false, api: string | null = "https://api.example.test") {
   TestBed.configureTestingModule({
