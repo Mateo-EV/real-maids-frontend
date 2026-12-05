@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createCaller } from "../../state/service-orders-create.store.testing"
 import { accessText, doorText, orderDetailApi } from "./service-order-detail-page.testing"
 import {
+  availabilityDto,
   manualDetailDto,
   reasonDto,
   reasonsUrl,
@@ -34,7 +35,12 @@ describe("loaded order manual workflow", () => {
     await s.settle()
     await s.open(kind)
     if (kind === "schedule") s.http.expectOne(reasonsUrl).flush([reasonDto])
-    else s.staffRead().flush(staffPageDto())
+    else {
+      s.staffRead().flush(staffPageDto())
+      await s.settle()
+      // T3/S4: only the documented blocking flag travels, for the captured team.
+      s.availabilityRead().flush(availabilityDto())
+    }
     await s.settle()
     return s
   }
@@ -137,12 +143,12 @@ describe("loaded order manual workflow", () => {
     dto.orden.asignados[0].rol = "responsable_legacy"
     const s = await loaded("team", dto)
     expect(s.dialog()!.textContent).toContain("responsable_legacy")
-    const select = s.dialog()!.querySelector<HTMLSelectElement>("#order-team-role-21")!
-    expect(select.value).toBe("")
+    const roleTrigger = s.dialog()!.querySelector<HTMLButtonElement>("#order-team-role-21")!
+    expect(roleTrigger.textContent).toContain("Elige un rol")
     await s.fill("order-team-confirm", true)
     await s.submit()
     s.http.expectNone(r => r.method === "PUT")
-    await s.fill("order-team-role-21", "RESPONSABLE")
+    await s.chooseRole(21, "RESPONSABLE")
     expect(s.dialog()!.querySelector<HTMLInputElement>("#order-team-confirm")!.checked).toBe(false)
     await s.fill("order-team-confirm", true)
     await s.submit()
@@ -151,7 +157,7 @@ describe("loaded order manual workflow", () => {
     put.flush(manualDetailDto().orden)
     s.read().flush(manualDetailDto())
     await s.settle()
-    expect(s.success).toHaveBeenCalledExactlyOnceWith("Reemplazo de equipo confirmado.")
+    expect(s.success).toHaveBeenCalledExactlyOnceWith("Cambio de equipo confirmado.")
     s.http.expectNone(r => /personal\/\d+/.test(r.url))
   })
   it("requires explicit destructive confirmation for empty full replacement", async () => {
@@ -178,16 +184,37 @@ describe("loaded order manual workflow", () => {
     const first = s.staffRead()
     expect(first.request.params.get("pagina")).toBe("0")
     expect(first.request.params.get("tamanio")).toBe("20")
-    first.flush(staffPageDto([23], 0, 1, 2))
+    // The served page must be a full slice: twenty rows of the forty the server reports.
+    first.flush(
+      staffPageDto(
+        Array.from({ length: 20 }, (_, index) => 23 + index),
+        0,
+        20,
+        40
+      )
+    )
+    await s.settle()
+    s.availabilityRead().flush(availabilityDto())
     await s.settle()
     await s.selectStaff("Personal 23")
-    await s.click("Agregar al borrador", s.dialog()!)
-    await s.fill("order-team-role-23", "APOYO")
-    await s.click("Personal siguiente", s.dialog()!)
+    await s.click("Agregar al equipo", s.dialog()!)
+    s.availabilityRead().flush(availabilityDto([21, 23]))
+    await s.settle()
+    await s.chooseRole(23, "APOYO")
+    // Selecting closes the panel: in-panel paging is reached by opening it again.
+    await s.openStaffSearch()
+    await s.click("Siguiente", document.body)
     const second = s.staffRead()
     expect(second.request.params.get("pagina")).toBe("1")
-    expect(second.request.params.get("tamanio")).toBe("1")
-    second.flush(staffPageDto([24], 1, 1, 2))
+    expect(second.request.params.get("tamanio")).toBe("20")
+    second.flush(
+      staffPageDto(
+        Array.from({ length: 20 }, (_, index) => 43 + index),
+        1,
+        20,
+        40
+      )
+    )
     await s.settle()
     expect(s.dialog()!.textContent).toContain("Personal 23")
     await s.fill("order-team-confirm", true)
@@ -207,14 +234,16 @@ describe("loaded order manual workflow", () => {
   it("blocks duplicate IDs and requires exactly one explicit responsible", async () => {
     const s = await loaded("team")
     await s.selectStaff("Personal 23")
-    await s.click("Agregar al borrador", s.dialog()!)
-    await s.fill("order-team-role-23", "RESPONSABLE")
+    await s.click("Agregar al equipo", s.dialog()!)
+    s.availabilityRead().flush(availabilityDto([21, 23]))
+    await s.settle()
+    await s.chooseRole(23, "RESPONSABLE")
     await s.fill("order-team-confirm", true)
     await s.submit()
     s.http.expectNone(r => r.method === "PUT")
-    await s.fill("order-team-role-23", "APOYO")
+    await s.chooseRole(23, "APOYO")
     await s.selectStaff("Personal 23")
-    await s.click("Agregar al borrador", s.dialog()!)
+    await s.click("Agregar al equipo", s.dialog()!)
     expect(s.dialog()!.querySelectorAll("#order-team-role-23")).toHaveLength(1)
     await s.fill("order-team-confirm", true)
     await s.submit()
@@ -224,28 +253,12 @@ describe("loaded order manual workflow", () => {
     s.read().flush(manualDetailDto())
     await s.settle()
   })
-  it("rejects expired changed staff choices until explicit revalidation, preserving the draft", async () => {
+  it("refuses to add an identity that is not on the verified staff page", async () => {
     const s = await loaded("team")
-    await s.selectStaff("Personal 23")
-    await s.click("Agregar al borrador", s.dialog()!)
-    await s.fill("order-team-role-23", "APOYO")
-    const now = Date.now()
-    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 120001)
-    await s.fill("order-team-confirm", true)
-    await s.submit()
+    // No selection was made: the add action cannot invent a member.
+    await s.click("Agregar al equipo", s.dialog()!)
+    expect(s.dialog()!.querySelectorAll('[id^="order-team-role-"]')).toHaveLength(1)
     s.http.expectNone(r => r.method === "PUT")
-    expect(s.dialog()!.textContent).toContain("Revalida el personal")
-    expect(s.dialog()!.textContent).toContain("Personal 23")
-    await s.openStaffSearch()
-    s.staffRead().flush(staffPageDto())
-    await s.settle()
-    await s.submit()
-    const put = s.put("team")
-    expect(put.request.body.asignaciones[1]).toEqual({ idPersonal: 23, rol: "APOYO" })
-    put.flush(manualDetailDto().orden)
-    s.read().flush(manualDetailDto())
-    await s.settle()
-    clock.mockRestore()
   })
   it("caps the draft at twenty unique staff and retains the captured existing assignment", async () => {
     const s = await setupManual(),
@@ -261,9 +274,11 @@ describe("loaded order manual workflow", () => {
     await s.open("team")
     s.staffRead().flush(staffPageDto())
     await s.settle()
+    s.availabilityRead().flush(availabilityDto(Array.from({ length: 20 }, (_, index) => index + 1)))
+    await s.settle()
     await s.selectStaff("Personal 23")
-    await s.click("Agregar al borrador", s.dialog()!)
-    expect(s.dialog()!.querySelectorAll('select[id^="order-team-role-"]')).toHaveLength(20)
+    await s.click("Agregar al equipo", s.dialog()!)
+    expect(s.dialog()!.querySelectorAll('[id^="order-team-role-"]')).toHaveLength(20)
     await s.fill("order-team-confirm", true)
     await s.submit()
     const put = s.put("team")
@@ -275,12 +290,8 @@ describe("loaded order manual workflow", () => {
     s.read().flush(manualDetailDto())
     await s.settle()
   })
-  for (const kind of ["schedule", "team"] as const) {
-    const ready = async () => {
-      const s = await loaded(kind)
-      if (kind === "team") await s.fill("order-team-confirm", true)
-      return s
-    }
+  for (const kind of ["schedule"] as const) {
+    const ready = async () => loaded(kind)
     it(`${kind}: blocks duplicate submit/Cancel/Escape/outside while pending`, async () => {
       const s = await ready()
       await s.submit()

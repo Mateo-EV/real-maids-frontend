@@ -18,10 +18,21 @@ import { provideFieldOperationsReads } from "@/app/features/field-operations/fie
 import { provideOperationsRequestReads } from "../../../operations.providers"
 import { createCaller } from "../../state/service-orders-create.store.testing"
 import { ServiceOrdersStore } from "../../state/service-orders.store"
+import { ServiceOrderTeamPage } from "../service-order-team-page/service-order-team-page"
 import { ServiceOrderDetailPage } from "./service-order-detail-page"
 import { orderDetailDto, orderDetailApi } from "./service-order-detail-page.testing"
 
 export const reasonsUrl = "https://api.example.test/api/catalogos/motivos-reprogramacion"
+export const availabilityUrl = `${orderDetailApi}/17/asignaciones/disponibilidad`
+/** T3/S4: one documented blocking flag per requested candidate, never a reason. */
+export const availabilityDto = (staffIds = [21], blocked: readonly number[] = []) => ({
+  idOrden: 17,
+  fecha: "2024-02-29",
+  candidatos: staffIds.map(idPersonal => ({
+    idPersonal,
+    ausenciaAprobada: blocked.includes(idPersonal)
+  }))
+})
 export const staffUrl = "https://api.example.test/api/personal"
 export const reasonDto = { idMotivo: 3, nombre: "Cambio solicitado", descripcion: null }
 export const staffDto = (id = 23, active = true) => ({
@@ -91,6 +102,12 @@ export async function setupManual(
           component: ServiceOrderDetailPage,
           providers: [{ provide: HotToastService, useValue: { success } }]
         },
+        {
+          // T3: the assignment page replaced the in-detail team form.
+          path: "admin/operations/orders/:id/team",
+          component: ServiceOrderTeamPage,
+          providers: [{ provide: HotToastService, useValue: { success } }]
+        },
         { path: "away", component: Away }
       ])
     ]
@@ -111,7 +128,7 @@ export async function setupManual(
   const root = () => harness.routeNativeElement!
   const dialog = () =>
     document.querySelector<HTMLElement>(
-      "app-service-order-schedule-dialog, app-service-order-team-dialog"
+      "app-service-order-schedule-dialog, app-service-order-team-page"
     )
   const button = (name: string, within: ParentNode = root()) =>
     [...within.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -150,6 +167,8 @@ export async function setupManual(
         r.method === "PUT"
     )
   const staffRead = () => http.expectOne(r => r.url === staffUrl && r.method === "GET")
+  const availabilityRead = () =>
+    http.expectOne(r => r.url === availabilityUrl && r.method === "GET")
   const openStaffSearch = async () => {
     const trigger = dialog()!.querySelector<HTMLButtonElement>("#order-team-search")
     expect(trigger).not.toBeNull()
@@ -158,15 +177,29 @@ export async function setupManual(
   }
   const selectStaff = async (name: string) => {
     await openStaffSearch()
-    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      item => item.textContent?.trim() === name
+    // The picker labels an option with the supplied name plus its document, never a bare id.
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item =>
+      item.textContent?.trim().startsWith(name)
     )
     expect(option, name).toBeDefined()
     option!.click()
     await settle()
   }
+  /** One explicit role choice through the composed Helm select the page renders. */
+  const chooseRole = async (staffId: number, role: "RESPONSABLE" | "APOYO") => {
+    const trigger = dialog()!.querySelector<HTMLButtonElement>(`#order-team-role-${staffId}`)
+    expect(trigger, `role trigger ${staffId}`).not.toBeNull()
+    trigger!.click()
+    await settle()
+    const item = [...document.querySelectorAll<HTMLElement>("hlm-select-item")].find(
+      element => element.textContent?.trim() === role
+    )
+    expect(item, `role option ${role}`).toBeDefined()
+    item!.click()
+    await settle()
+  }
   const open = async (kind: "schedule" | "team") => {
-    await click(kind === "schedule" ? "Programar orden" : "Reemplazar equipo")
+    await click(kind === "schedule" ? "Programar orden" : "Cambiar equipo")
     expect(dialog()).not.toBeNull()
   }
   const navigate = async (url: string) => {
@@ -192,8 +225,10 @@ export async function setupManual(
     read,
     put,
     staffRead,
+    availabilityRead,
     openStaffSearch,
     selectStaff,
+    chooseRole,
     open,
     navigate,
     overlay

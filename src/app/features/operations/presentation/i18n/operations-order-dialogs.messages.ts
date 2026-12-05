@@ -97,6 +97,104 @@ const SOURCE_MESSAGES = {
   "team.validationTeam":
     "Máximo 20 personas únicas; elige exactamente un RESPONSABLE y APOYO para los demás.",
   "team.validationConfirm": "Confirma el reemplazo completo del equipo.",
+  "assign.titleFirst": "Asignar equipo",
+  "assign.titleChange": "Cambiar equipo",
+  "assign.description":
+    "Revisa el horario y los servicios de cada candidato antes de elegir. El servidor decide disponibilidad, conflictos, estado y permisos.",
+  "assign.back": "Volver a la orden",
+  "assign.loading": "Cargando la orden…",
+  "assign.readFailed": "No se pudo consultar la orden.",
+  "assign.retry": "Reintentar lectura",
+  "assign.invalidOrder": "El identificador de la orden no es válido.",
+  "assign.programFirstTitle": "Programa antes de asignar",
+  "assign.programFirstBody":
+    "Esta orden no tiene una programación vigente. La disponibilidad se mide contra el horario programado, así que primero programa el servicio.",
+  "assign.programFirstAction": "Programar la orden",
+  "assign.scheduleHeading": "Programación vigente",
+  "assign.scheduleValue": "{date} · {start} → {end}",
+  "assign.notRecorded": "No registrado",
+  "assign.draftHeading": "Equipo propuesto",
+  "assign.draftHelp":
+    "Máximo 20 personas únicas. Si hay personas, exactamente una debe ser RESPONSABLE; las demás APOYO. El servidor reemplaza el equipo completo.",
+  "assign.originalSummary": "Equipo actual ({count})",
+  "assign.originalEmpty": "La orden no tiene equipo asignado.",
+  "assign.searchLabel": "Buscar personal activo por nombre o documento",
+  "assign.searchPlaceholder": "Buscar personal…",
+  "assign.searchEmpty": "Sin personal en esta página.",
+  "assign.add": "Agregar al equipo",
+  "assign.addLabel": "Agregar a {name} al equipo propuesto",
+  "assign.staffLoading": "Cargando personal…",
+  "assign.staffReadFailed": "No se pudo consultar el personal.",
+  "assign.staffRetry": "Reintentar personal",
+  "assign.focus": "Ver calendario",
+  "assign.focusLabel": "Ver el calendario de {name}",
+  "assign.focusHint":
+    "Elige un integrante para revisar su horario laboral y sus servicios del día programado.",
+  "assign.calendarHeading": "Calendario del candidato",
+  "assign.hoursHeading": "Horario laboral del día programado",
+  "assign.hoursRange": "{start} → {end}",
+  "assign.hoursEmpty":
+    "El registro de esta persona no declara horario semanal: no significa disponibilidad ilimitada.",
+  "assign.weeklyHeading": "Horario semanal registrado",
+  "assign.servicesHeading": "Servicios ya asignados ese día",
+  "assign.servicesEmpty":
+    "La agenda no devolvió servicios asignados ese día. Un hueco no significa que el horario esté libre.",
+  "assign.calendarNotice":
+    "El calendario es informativo: no reserva ni autoriza. El servidor valida la disponibilidad final.",
+  "assign.calendarLoadFailed": "No se pudo consultar la agenda del candidato.",
+  "assign.calendarRetry": "Reintentar agenda",
+  "assign.hoursLoadFailed": "No se pudo consultar el horario registrado.",
+  "assign.hoursRetry": "Reintentar horario",
+  "assign.absenceHeading": "Ausencias aprobadas del equipo en la fecha",
+  "assign.absenceChecking": "Verificando ausencias del equipo…",
+  "assign.absenceBlocked":
+    "Uno o más integrantes tienen una ausencia aprobada en la fecha programada.",
+  "assign.absenceClear": "Ningún integrante tiene una ausencia aprobada en la fecha programada.",
+  "assign.absenceUnverified":
+    "Todavía no se verificó la ausencia del equipo para este horario y este equipo.",
+  "assign.absenceFailed": "No se pudo verificar la ausencia del equipo.",
+  "assign.absenceRetry": "Reintentar verificación",
+  "assign.absenceStale":
+    "La verificación no corresponde al horario o al equipo actual. Vuelve a verificarla.",
+  "assign.blockedMember": "{name} · ausencia aprobada",
+  "assign.blockedSave":
+    "Retira a los integrantes con ausencia aprobada o cambia la programación antes de guardar.",
+  "assign.probeRequired":
+    "Verifica la ausencia del equipo para el horario y el equipo actuales antes de guardar.",
+  "assign.diffHeading": "Diferencia al confirmar",
+  "assign.diffAdded": "Se agrega: {names}",
+  "assign.diffRemoved": "Se retira: {names}",
+  "assign.diffRole": "Cambia de rol: {names}",
+  "assign.diffSame":
+    "Sin diferencias frente al equipo actual. El servidor reemplaza el equipo completo de todos modos.",
+  "assign.confirmFirst": "Confirmo asignar este equipo a la orden.",
+  "assign.confirmChange": "Confirmo reemplazar el equipo completo de la orden.",
+  "assign.confirmEmpty": "Confirmo eliminar TODAS las asignaciones de esta orden.",
+  "assign.confirmHelp":
+    "Revisa la diferencia antes de confirmar. Cancelar después del envío no revierte un cambio confirmado.",
+  "assign.validationConfirm": "Confirma la acción indicada para este equipo.",
+  "assign.submitFirst": "Asignar equipo",
+  "assign.submitChange": "Guardar cambio de equipo",
+  "assign.submitBusy": "Guardando equipo",
+  "assign.errorTitle": "No se confirmó el equipo",
+  "assign.probeRequiredTitle": "Falta verificar la ausencia del equipo",
+  "assign.absenceStaleTitle": "La ausencia verificada ya no corresponde",
+  "assign.blockedSaveTitle": "El equipo tiene una ausencia aprobada",
+  "assign.toastFirst": "Equipo asignado.",
+  "assign.toastChange": "Cambio de equipo confirmado.",
+  // S1/S7 — the heading of a refused write names the detected reason; the body keeps the
+  // actionable sentence, so a reason is never left to a single generic title.
+  "errorTitle.forbidden": "No tienes permiso para este cambio",
+  "errorTitle.notFound": "El servicio ya no está disponible",
+  "errorTitle.conflict": "El estado del servicio no acepta este cambio",
+  "errorTitle.invalidData": "El servidor rechazó los datos enviados",
+  "errorTitle.session": "La sesión no está disponible",
+  "errorTitle.unconfirmed": "No se pudo confirmar la operación",
+  "errorTitle.agendaAvailability": "El horario queda fuera del horario laboral del equipo",
+  "errorTitle.agendaOverlap": "El equipo ya tiene otro servicio en ese horario",
+  "errorTitle.agendaAbsence": "Hay una ausencia aprobada en la fecha programada",
+  "error.invalidDataUnmarked":
+    "El servidor rechazó estos datos sin indicar el motivo. Revisa el horario, la disponibilidad del equipo y el estado del servicio, y vuelve a intentarlo.",
   "error.forbidden": "No tienes permiso para realizar este cambio.",
   "error.notFound": "La orden ya no está disponible. Cierra y vuelve a consultarla.",
   "error.invalidData": "Revisa los datos y el estado actual de la orden.",
@@ -182,6 +280,101 @@ const ENGLISH_MESSAGES: Readonly<Record<OperationsOrderDialogsMessageKey, string
   "team.validationTeam":
     "Up to 20 unique people; choose exactly one RESPONSABLE and APOYO for the rest.",
   "team.validationConfirm": "Confirm the full replacement of the team.",
+  "assign.titleFirst": "Assign team",
+  "assign.titleChange": "Change team",
+  "assign.description":
+    "Review each candidate's working hours and services before choosing. The server decides availability, conflicts, state and permissions.",
+  "assign.back": "Back to the order",
+  "assign.loading": "Loading the order…",
+  "assign.readFailed": "The order could not be queried.",
+  "assign.retry": "Retry read",
+  "assign.invalidOrder": "The order identifier is not valid.",
+  "assign.programFirstTitle": "Schedule before assigning",
+  "assign.programFirstBody":
+    "This order has no current schedule. Availability is measured against the scheduled slot, so schedule the service first.",
+  "assign.programFirstAction": "Schedule the order",
+  "assign.scheduleHeading": "Current schedule",
+  "assign.scheduleValue": "{date} · {start} → {end}",
+  "assign.notRecorded": "Not recorded",
+  "assign.draftHeading": "Proposed team",
+  "assign.draftHelp":
+    "Up to 20 unique people. If there are people, exactly one must be RESPONSABLE; the rest APOYO. The server replaces the whole team.",
+  "assign.originalSummary": "Current team ({count})",
+  "assign.originalEmpty": "The order has no assigned team.",
+  "assign.searchLabel": "Search active staff by name or document",
+  "assign.searchPlaceholder": "Search staff…",
+  "assign.searchEmpty": "No staff on this page.",
+  "assign.add": "Add to team",
+  "assign.addLabel": "Add {name} to the proposed team",
+  "assign.staffLoading": "Loading staff…",
+  "assign.staffReadFailed": "The staff could not be loaded.",
+  "assign.staffRetry": "Retry staff",
+  "assign.focus": "View calendar",
+  "assign.focusLabel": "View {name}'s calendar",
+  "assign.focusHint":
+    "Choose a member to review their working hours and services on the scheduled day.",
+  "assign.calendarHeading": "Candidate calendar",
+  "assign.hoursHeading": "Working hours on the scheduled day",
+  "assign.hoursRange": "{start} → {end}",
+  "assign.hoursEmpty":
+    "This record declares no weekly hours: that does not mean unlimited availability.",
+  "assign.weeklyHeading": "Recorded weekly hours",
+  "assign.servicesHeading": "Services already assigned that day",
+  "assign.servicesEmpty":
+    "The schedule returned no assigned services that day. A gap does not mean the slot is free.",
+  "assign.calendarNotice":
+    "The calendar is informative: it neither reserves nor authorises. The server validates the final availability.",
+  "assign.calendarLoadFailed": "The candidate's schedule could not be queried.",
+  "assign.calendarRetry": "Retry schedule",
+  "assign.hoursLoadFailed": "The recorded hours could not be queried.",
+  "assign.hoursRetry": "Retry hours",
+  "assign.absenceHeading": "Team absences approved on the date",
+  "assign.absenceChecking": "Checking team absences…",
+  "assign.absenceBlocked": "One or more members have an approved absence on the scheduled date.",
+  "assign.absenceClear": "No member has an approved absence on the scheduled date.",
+  "assign.absenceUnverified":
+    "The team absence has not been verified yet for this schedule and this team.",
+  "assign.absenceFailed": "The team absence could not be verified.",
+  "assign.absenceRetry": "Retry verification",
+  "assign.absenceStale":
+    "The verification does not match the current schedule or team. Verify it again.",
+  "assign.blockedMember": "{name} · approved absence",
+  "assign.blockedSave":
+    "Remove the members with an approved absence or change the schedule before saving.",
+  "assign.probeRequired":
+    "Verify the team absence for the current schedule and team before saving.",
+  "assign.diffHeading": "Difference at confirmation",
+  "assign.diffAdded": "Added: {names}",
+  "assign.diffRemoved": "Removed: {names}",
+  "assign.diffRole": "Role changed: {names}",
+  "assign.diffSame":
+    "No differences from the current team. The server replaces the whole team anyway.",
+  "assign.confirmFirst": "I confirm assigning this team to the order.",
+  "assign.confirmChange": "I confirm replacing the whole team of the order.",
+  "assign.confirmEmpty": "I confirm deleting ALL assignments of this order.",
+  "assign.confirmHelp":
+    "Review the difference before confirming. Cancelling after sending does not revert a confirmed change.",
+  "assign.validationConfirm": "Confirm the action stated for this team.",
+  "assign.submitFirst": "Assign team",
+  "assign.submitChange": "Save team change",
+  "assign.submitBusy": "Saving team",
+  "assign.errorTitle": "The team was not confirmed",
+  "assign.probeRequiredTitle": "The team absence is not verified yet",
+  "assign.absenceStaleTitle": "The verified absence no longer matches",
+  "assign.blockedSaveTitle": "The team has an approved absence",
+  "assign.toastFirst": "Team assigned.",
+  "assign.toastChange": "Team change confirmed.",
+  "errorTitle.forbidden": "You do not have permission for this change",
+  "errorTitle.notFound": "The service is no longer available",
+  "errorTitle.conflict": "The service state does not accept this change",
+  "errorTitle.invalidData": "The server rejected the submitted data",
+  "errorTitle.session": "Your session is not available",
+  "errorTitle.unconfirmed": "The operation could not be confirmed",
+  "errorTitle.agendaAvailability": "The schedule falls outside the team's working hours",
+  "errorTitle.agendaOverlap": "The team already has another service at that time",
+  "errorTitle.agendaAbsence": "There is an approved absence on the scheduled date",
+  "error.invalidDataUnmarked":
+    "The server rejected this data without stating a reason. Check the schedule, the team availability and the service state, then try again.",
   "error.forbidden": "You do not have permission to make this change.",
   "error.notFound": "The order is no longer available. Close and consult it again.",
   "error.invalidData": "Check the data and the current state of the order.",
@@ -198,11 +391,27 @@ const ENGLISH_MESSAGES: Readonly<Record<OperationsOrderDialogsMessageKey, string
 }
 
 /**
+ * The closed set of sentences a refused write can render. Narrower than the whole catalog on
+ * purpose: the heading map below is exhaustive over it, so a new failure sentence cannot ship
+ * without a heading, and a heading cannot describe something else.
+ */
+export type OperationsOrderWriteErrorKey =
+  | "error.notFound"
+  | "error.forbidden"
+  | "error.conflict"
+  | "error.invalidData"
+  | "error.session"
+  | "error.unconfirmed"
+  | "error.agendaAvailability"
+  | "error.agendaOverlap"
+  | "error.agendaAbsence"
+
+/**
  * Copy key of every typed write failure. Exhaustive over `OperationsErrorCode`, so a new documented
  * code cannot be rendered without authored copy in both locales, and every code the dialogs cannot
  * classify keeps the unchanged retry-safe sentence.
  */
-const WRITE_ERROR_KEYS: Readonly<Record<OperationsErrorCode, OperationsOrderDialogsMessageKey>> = {
+const WRITE_ERROR_KEYS: Readonly<Record<OperationsErrorCode, OperationsOrderWriteErrorKey>> = {
   NOT_FOUND: "error.notFound",
   FORBIDDEN: "error.forbidden",
   CONFLICT: "error.conflict",
@@ -220,12 +429,11 @@ const WRITE_ERROR_KEYS: Readonly<Record<OperationsErrorCode, OperationsOrderDial
  * `OrderAgendaRefusal` set, so a newly documented marker cannot render without authored copy in both
  * locales.
  */
-const AGENDA_REFUSAL_KEYS: Readonly<Record<OrderAgendaRefusal, OperationsOrderDialogsMessageKey>> =
-  {
-    FUERA_DE_DISPONIBILIDAD: "error.agendaAvailability",
-    CHOQUE_DE_HORARIO: "error.agendaOverlap",
-    AUSENCIA_APROBADA: "error.agendaAbsence"
-  }
+const AGENDA_REFUSAL_KEYS: Readonly<Record<OrderAgendaRefusal, OperationsOrderWriteErrorKey>> = {
+  FUERA_DE_DISPONIBILIDAD: "error.agendaAvailability",
+  CHOQUE_DE_HORARIO: "error.agendaOverlap",
+  AUSENCIA_APROBADA: "error.agendaAbsence"
+}
 
 /** The write codes a documented agenda refusal can carry (`400 INVALID_DATA`, `409 CONFLICT`). */
 const AGENDA_REFUSAL_CODES: readonly OperationsErrorCode[] = ["INVALID_DATA", "CONFLICT"]
@@ -242,7 +450,7 @@ const AGENDA_REFUSAL_CODES: readonly OperationsErrorCode[] = ["INVALID_DATA", "C
 export function operationsOrderWriteErrorKey(
   code: OperationsErrorCode,
   agendaRefusal: OrderAgendaRefusal | null = null
-): OperationsOrderDialogsMessageKey {
+): OperationsOrderWriteErrorKey {
   const marked =
     agendaRefusal !== null &&
     AGENDA_REFUSAL_CODES.includes(code) &&
@@ -250,6 +458,54 @@ export function operationsOrderWriteErrorKey(
       ? AGENDA_REFUSAL_KEYS[agendaRefusal]
       : null
   return marked ?? WRITE_ERROR_KEYS[code] ?? "error.unconfirmed"
+}
+
+/**
+ * Heading of each refused-write sentence (S1/S7). Exhaustive over the closed set above: every
+ * detected reason, the unmarked server refusal and the genuinely uncertain outcome get their own
+ * heading, so the user reads *which* kind of failure happened and never a single generic title.
+ */
+const WRITE_ERROR_TITLES: Readonly<
+  Record<OperationsOrderWriteErrorKey, OperationsOrderDialogsMessageKey>
+> = {
+  "error.forbidden": "errorTitle.forbidden",
+  "error.notFound": "errorTitle.notFound",
+  "error.conflict": "errorTitle.conflict",
+  "error.invalidData": "errorTitle.invalidData",
+  "error.session": "errorTitle.session",
+  "error.unconfirmed": "errorTitle.unconfirmed",
+  "error.agendaAvailability": "errorTitle.agendaAvailability",
+  "error.agendaOverlap": "errorTitle.agendaOverlap",
+  "error.agendaAbsence": "errorTitle.agendaAbsence"
+}
+
+/** Heading plus body of a refused write, both resolved where they are rendered. */
+export interface OperationsOrderWriteErrorCopy {
+  readonly title: OperationsOrderDialogsMessageKey
+  readonly body: OperationsOrderDialogsMessageKey
+}
+
+/**
+ * Heading and body of a refused write (S1/S7).
+ *
+ * A documented agenda marker keeps its own reason and the actionable sentence authored for it. A
+ * `400` without that marker is an explicit server refusal with no stated reason: it keeps a
+ * "server rejected the data" heading and swaps the generic sentence for the fallback that tells the
+ * user what to check, because inventing an availability reason would state something the server
+ * never said. A genuine uncertainty (an unconfirmed transport, a 5xx) keeps its own heading and the
+ * sentence that asks the user to verify the state before retrying.
+ */
+export function operationsOrderWriteErrorCopy(
+  code: OperationsErrorCode,
+  agendaRefusal: OrderAgendaRefusal | null = null
+): OperationsOrderWriteErrorCopy {
+  const body = operationsOrderWriteErrorKey(code, agendaRefusal)
+  const title = WRITE_ERROR_TITLES[body]
+  // Reaching `error.invalidData` here means no marker explained the refusal: the copy must not
+  // pretend one did.
+  return body === "error.invalidData"
+    ? { title, body: "error.invalidDataUnmarked" }
+    : { title, body }
 }
 
 const CATALOGS: Readonly<

@@ -21,7 +21,6 @@ import { BrnDialogRef, BrnDialogService } from "@spartan-ng/brain/dialog"
 import { HlmDialogService } from "@spartan-ng/helm/dialog"
 import { HotToastService } from "@ngxpert/hot-toast"
 import { ServiceOrderScheduleDialog } from "../../components/service-order-schedule-dialog/service-order-schedule-dialog"
-import { ServiceOrderTeamDialog } from "../../components/service-order-team-dialog/service-order-team-dialog"
 import { OrderEvidence } from "../../components/order-evidence/order-evidence"
 import { ServiceOrderWriteDialogContext } from "../../components/service-order-write-dialog-context"
 import {
@@ -296,13 +295,23 @@ export class ServiceOrderDetailPage {
   }
 
   scheduleOrder(): void {
-    this.openWriteDialog("schedule")
+    this.openScheduleDialog()
   }
-  replaceTeam(): void {
-    this.openWriteDialog("team")
+  /**
+   * T3/S1-S2: the team is no longer replaced inside a modal. The verified order hands its identity
+   * and return paging over to the assignment page, which owns the availability calendar.
+   */
+  manageTeam(): void {
+    const id = this.id(),
+      context = this.backContext()
+    if (id === null || this.departing || this.writing() || !this.current(id, this.ownerRevision()))
+      return
+    void this.router.navigate(["/admin/operations/orders", id, "team"], {
+      queryParams: { page: context.page, size: context.size }
+    })
   }
 
-  private openWriteDialog(kind: "schedule" | "team"): void {
+  private openScheduleDialog(): void {
     const selected = this.selected()
     if (
       !selected ||
@@ -334,10 +343,7 @@ export class ServiceOrderDetailPage {
       ownerChanged$: this.ownerChanged.asObservable(),
       current,
       onSaved: () => {
-        if (current())
-          this.toast?.success(
-            this.t(kind === "schedule" ? "detail.toastScheduled" : "detail.toastTeam")
-          )
+        if (current()) this.toast?.success(this.t("detail.toastScheduled"))
       },
       // The dialog is created from the root dialog service's injector, so the shell's scope is not
       // reachable from it: hand over the reactive language this page renders.
@@ -349,10 +355,7 @@ export class ServiceOrderDetailPage {
       showCloseButton: false,
       contentClass: "sm:max-w-xl max-h-[90dvh] overflow-y-auto"
     }
-    this.dialog =
-      kind === "schedule"
-        ? this.dialogs.open(ServiceOrderScheduleDialog, options)
-        : this.dialogs.open(ServiceOrderTeamDialog, options)
+    this.dialog = this.dialogs.open(ServiceOrderScheduleDialog, options)
   }
   private stopDialog(): void {
     const dialog = this.dialog

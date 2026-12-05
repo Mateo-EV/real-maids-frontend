@@ -3,6 +3,7 @@ import type { OperationsErrorCode } from "../../domain/errors/operations.error"
 import {
   OperationsOrderDialogsMessageKey,
   operationsOrderDialogsMessage,
+  operationsOrderWriteErrorCopy,
   operationsOrderWriteErrorKey
 } from "./operations-order-dialogs.messages"
 
@@ -207,5 +208,62 @@ describe("Order write dialogs copy catalog", () => {
     expect(operationsOrderWriteErrorKey("INVALID_DATA", "OTRO_RECHAZO" as never)).toBe(
       "error.invalidData"
     )
+  })
+
+  // S1/S7 — «no me muestra el tipo de error»: the visible failure is a heading plus a body, and a
+  // heading is what tells the typed refusal, the unmarked 400 and the uncertain outcome apart.
+  it("gives every detected write reason its own localized heading", () => {
+    const samples = [
+      ["FORBIDDEN", null],
+      ["NOT_FOUND", null],
+      ["CONFLICT", null],
+      ["INVALID_DATA", null],
+      ["UNAUTHENTICATED", null],
+      ["UNKNOWN", null],
+      ["INVALID_DATA", "FUERA_DE_DISPONIBILIDAD"],
+      ["INVALID_DATA", "CHOQUE_DE_HORARIO"],
+      ["CONFLICT", "AUSENCIA_APROBADA"]
+    ] as const
+    const titles = samples.map(
+      ([code, marker]) => operationsOrderWriteErrorCopy(code, marker).title
+    )
+    expect(new Set(titles).size).toBe(samples.length)
+    for (const [code, marker] of samples) {
+      const { title } = operationsOrderWriteErrorCopy(code, marker)
+      const es = operationsOrderDialogsMessage("es", title)
+      const en = operationsOrderDialogsMessage("en", title)
+      expect(es.length, `${code}/${marker} authored in Spanish`).toBeGreaterThan(10)
+      expect(en, `${code}/${marker} translated`).not.toBe(es)
+      // Project copy: never backend text, a name or an identifier.
+      expect(`${es} ${en}`).not.toMatch(/RAW-SENSITIVE|\{name\}|\{id\}/)
+    }
+    expect(
+      operationsOrderDialogsMessage("es", operationsOrderWriteErrorCopy("INVALID_DATA").title)
+    ).toContain("El servidor rechazó")
+    expect(
+      operationsOrderDialogsMessage("es", operationsOrderWriteErrorCopy("UNKNOWN").title)
+    ).toContain("No se pudo confirmar")
+  })
+
+  it("names a markerless 400 as a server refusal instead of inventing a reason", () => {
+    const unmarked = operationsOrderWriteErrorCopy("INVALID_DATA")
+    expect(unmarked.body).toBe("error.invalidDataUnmarked")
+    expect(operationsOrderDialogsMessage("es", unmarked.body)).toContain("sin indicar el motivo")
+    expect(operationsOrderDialogsMessage("en", unmarked.body)).toContain("without stating a reason")
+    // The documented marker keeps its own reason and its actionable sentence.
+    expect(operationsOrderWriteErrorCopy("INVALID_DATA", "FUERA_DE_DISPONIBILIDAD").body).toBe(
+      "error.agendaAvailability"
+    )
+    expect(operationsOrderWriteErrorCopy("INVALID_DATA", "FUERA_DE_DISPONIBILIDAD").title).not.toBe(
+      unmarked.title
+    )
+    expect(operationsOrderWriteErrorCopy("CONFLICT", "AUSENCIA_APROBADA").body).toBe(
+      "error.agendaAbsence"
+    )
+    // An absent marker on a 409 keeps the generic conflict copy, and uncertainty keeps its own.
+    expect(operationsOrderWriteErrorCopy("CONFLICT").body).toBe("error.conflict")
+    expect(operationsOrderWriteErrorCopy("UNKNOWN").body).toBe("error.unconfirmed")
+    expect(operationsOrderWriteErrorCopy("UNAVAILABLE").body).toBe("error.unconfirmed")
+    expect(operationsOrderWriteErrorCopy("UNKNOWN").title).not.toBe(unmarked.title)
   })
 })

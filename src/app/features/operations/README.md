@@ -423,3 +423,176 @@ The detail-page specs stay at **69/69 across 3 files**, the whole
 `npx --no-install ng test --watch=false --include='src/app/features/operations'` run is at
 **1508/1508 across 61 files**, and `tsc` app and spec both exit 0. Technical only: no live
 backend/CORS refusal was observed and no browser/keyboard acceptance is claimed.
+
+## T3 team assignment page — availability calendar and absence gate
+
+M05/RF05–RF06/HU05–HU06/P06 with M06/RF07/HU07/P07 and M03/RF03/HU03 context (RNF09, RNF10, RNF12);
+[spec](../../../../odd/tasks/order-team-availability.md). The in-detail full-replacement modal is no
+longer an entry point.
+
+- **Route.** `/admin/operations/orders/:id/team` is a child of the existing guarded
+  [`OPERATIONS_ROUTES`](operations.routes.ts) shell, declared as a **peer of `orders/:id`**, so the
+  Operaciones tab navigation and the KPI frame stay mounted and the shell's `authGuard` is inherited
+  without repeating it on the child. It keeps one complete route-owned `provideCatalogToast()` next to
+  the other five consumers, and the page links back to the order with the existing page/size context.
+  `ADMIN_ROUTES` holds no `operations/...` sibling: the earlier top-level route was removed. The child
+  declares no document `title`, so the registered/localized `Operaciones | The Real Maids` applies; a
+  dedicated "Equipo de la orden" title would need the private-title catalog in `core/i18n`, outside
+  this slice's surfaces.
+  The detail page's entry is now `manageTeam()`: it navigates with the verified owner instead of opening
+  a dialog, and its label states the intent (`Asignar equipo` when the order has no team,
+  `Cambiar equipo` otherwise). The `service-order-team-dialog` component is no longer referenced by any
+  consumer; it and its T7d localization spec are retained untouched so no coverage is dropped, and its
+  deletion is a separate decision.
+- **One page, two intents.** `ServiceOrderTeamPage` seeds the draft from the supplied team once per
+  owner, keeping unrecognized roles blank (`previousRole` stays visible). Title, submit label, the
+  confirmation sentence and the diff (`Se agrega` / `Se retira` / `Cambia de rol`) are the only place
+  the create/change difference appears; the destructive `TODAS las asignaciones` confirmation is
+  reserved for an empty draft, exactly as before. Plain `form()` validation keeps the 20-unique /
+  one-`RESPONSABLE` / explicit-role rules.
+- **Program first (S6).** Without a current schedule the page renders `Programa antes de asignar` plus
+  a link to the order, renders no editor and dispatches no availability read: `probeKey` needs the
+  order's own civil day. Scheduling stays in the existing dialog.
+- **Catalog picker + Helm select (S1).** The staff choice is the shared
+  [CatalogCombobox](../../shared/components/catalog-combobox/catalog-combobox.ts): one active
+  `FieldStaffQuery` (`offset/limit 0/20`, active only), 250 ms debounced server search on
+  `busqueda`, in-panel reload and paging from the returned effective metadata, options labelled with
+  the supplied name plus document. `add()` re-verifies the chosen identity against the page it was
+  chosen from and never invents an id. Each member's role is the composed Spartan
+  [`hlm-select`](../../../../libs/ui/select/src/lib/hlm-select.ts): `hlm-select` with
+  `[value]`/`(valueChange)`, `hlm-select-trigger` + `hlm-select-value`, and
+  `*hlmSelectPortal` + `hlm-select-content` + `hlm-select-item` — never a native select used as a
+  directive. The empty role is not an item: the trigger shows the `Elige un rol` placeholder until an
+  explicit `RESPONSABLE`/`APOYO` is chosen, and `setRole` accepts only those two documented codes.
+- **Availability calendar (S3/S4).** `AgendaBoard` gained two additive inputs, `windows` and
+  `blockedDates`: supplied working-hour windows widen the hour axis (so a candidate with no shift that
+  day is still readable) and are drawn as dashed bands behind the shifts, and a supplied all-day flag
+  draws one destructive band with the authored label. `agendaTimeGrid` takes an optional third
+  `windows` argument; every existing caller and assertion is unchanged, and no new component CSS was
+  added (the board's stylesheet already sits near the 4 kB warning).
+  The page reads the staff detail and the agenda **only on explicit focus** (`Ver calendario`), anchored
+  to `order.schedule.date` (view `day`), and renders the recorded weekly hours as text. A gap between
+  shifts is never presented as free time and an empty weekly list renders `no declara horario semanal:
+no significa disponibilidad ilimitada`.
+- **Absence gate (S4/S7, L13).** `GetAssignmentsAvailabilityUseCase` is the only source: the page asks
+  once per `orderId|date|sorted staffIds`, skips an already verified key (no spurious query), and keeps
+  `{ loading, failed, mismatch, result }` in one page signal. A nonempty save is refused unless the
+  answer is present for the current key and names the order **and its own `fecha`**; a flagged
+  candidate refuses it again with the offending members listed. The empty draft needs no check. No
+  absence listing, `motivo`, type or id is read, stored, routed or logged; the flag is presentation and
+  never an authorization.
+- **Write (unchanged semantics).** One `orders.replaceAssignments(id, { assignments }, customerId)`
+  through the root store's pending coordination, fenced by session/owner/destruction, guarded against
+  duplicate submits, and followed by exactly one store invalidation, one route-local toast and a
+  navigation back to the refreshed detail. No optimistic rows/totals, no write replay, no rollback
+  promise. Refusals reuse `operationsOrderWriteErrorKey`, so the documented `errores.agenda` markers
+  keep their actionable sentences, and a status/permission failure keeps the draft visible.
+- **Error visibility (S7/S8).** A refused save renders a heading _and_ a body, both authored copy, so
+  the user reads which kind of failure happened instead of one generic title. The catalog gained
+  `errorTitle.*` headings (forbidden, not found, conflict, invalid data, session, unconfirmed and the
+  three agenda refusals), the page-owned `error.invalidDataUnmarked` body and three pre-write
+  headings (`probeRequiredTitle`, `absenceStaleTitle`, `blockedSaveTitle`).
+  `OperationsOrderWriteErrorKey` is the closed union of rendered sentences, `WRITE_ERROR_TITLES` is
+  exhaustive over it, and `operationsOrderWriteErrorCopy(code, agendaRefusal)` returns `{ title, body }`:
+  a documented marker keeps its own reason and actionable sentence; a `400` with no marker reads as
+  `El servidor rechazó los datos enviados` plus the fallback that states what to check, because
+  inventing an availability reason would assert something the server never said; a markerless `409`
+  keeps the generic conflict sentence; and only a genuinely unconfirmed outcome keeps
+  `No se pudo confirmar la operación` with the “may have been processed” body. `operationsOrderWriteErrorKey`
+  is unchanged for the dialogs that already consumed it, and no backend `mensaje`, name, id or
+  absence reason ever reaches either locale. The notice is one `hlmAlert` with `role="alert"`,
+  `tabindex="-1"` and `data-team-notice`; an `effect` waits for it to exist, then focuses it and calls
+  `scrollIntoView({ block: "nearest" })`, so the refusal is perceivable at the save point while the
+  draft, the confirmation and the tab order stay intact (browser- and destruction-guarded).
+  A live refusal whose body carried `errores.agenda` still rendered the generic title because
+  `authInterceptor` rewrites `400`/`409` before the adapter unless the request opts into
+  `apiConflictContext()`; that opt-in belongs to a separate transport slice and is not part of this
+  page, which is why the markerless reading exists as its own state.
+- **One desktop row (S8).** The editor (draft, composed role select, `CatalogCombobox` picker and
+  absence gate) and the calendar (`AgendaBoard`, hours, services, weekly hours, notice) are the two
+  children of `[data-team-workspace]`: stacked by default, a two-column grid from `lg`
+  (`minmax(0,24rem) minmax(0,1fr)`), with `min-w-0` and no fixed width on either region, so the
+  calendar takes the remaining width and is framed next to the team instead of below the whole member
+  list, and the page never gains a horizontal scrollbar of its own. The page container moved from
+  `max-w-6xl` to `max-w-7xl` for that room. The board, its geometry helper, the reads, the absence probe,
+  the pending/fence rules and the write are untouched: the calendar is still read only on the explicit
+  `Ver calendario` focus, because a deliberate candidate choice remains the normal path.
+
+### T3 evidence and open boundaries
+
+Focused page spec (`service-order-team-page.spec.ts`, 21 cases) covers: first-vs-change copy,
+program-first without an availability read, a role chosen through the composed Helm select by click
+**and** by keyboard (`ArrowDown` opens the listbox, `Enter` selects, both supported in jsdom), a failed
+probe blocking the save until an explicit retry,
+a flagged candidate blocking the save while its all-day band renders on the focused day, a mismatched
+`fecha` treated as unverified, the documented refusals (`409 AUSENCIA_APROBADA`, `403`) with the draft
+preserved, the typed-marker heading, the markerless `400` reading as an explicit server rejection, the
+markerless `409` keeping its generic copy, the uncertain outcome keeping its own body, the notice being
+focused with the draft intact, the editor and calendar regions sharing one row, the picker → probe →
+`PUT` path with the diff, empty removal behind the destructive
+confirmation, duplicate-submit and session-replacement cancellation, destruction cancellation, server
+and guest dispatch nothing, and a malformed route id dispatching nothing. The detail page's manual spec
+keeps its team workflow cases, adapted to the new entry (picker option labels, in-panel paging, the
+captured-set probe), and its scheduling lifecycle loop is unchanged.
+
+The router integration spec pins the correction behaviorally: the assignment route is rendered inside
+`app-admin-shell` with exactly one `app-operations-section-navigation`, the same three tabs, `Órdenes`
+as the single active page, one order read, one verified staff page, one order-scoped absence check and
+no non-GET request; the guest matrix adds the team URL and asserts the login redirect with no `/api/`
+request at all. The structural cases pin the child list, the absent child `canActivate`, six distinct
+route toast scopes and the absence of any `operations/...` sibling in `ADMIN_ROUTES`.
+
+S8 correction (headings, reveal and one desktop row), observed RED then GREEN: with the previous
+generic heading restored the page spec failed **5/21** (`expected 'No se confirmó el equipoEl servidor
+r…' to contain 'El servidor rechazó los datos enviados'`, and the same mismatch for the availability
+marker, the generic `409`, the uncertain case and the reveal case), and restoring the whole previous
+markup made it **6/21** (adding `one workspace row: expected null not to be null`); before the helper
+existed the catalog spec failed to compile (`TS2724 … no exported member named
+'operationsOrderWriteErrorCopy'`). GREEN: **31/31 in 2 files** for the two focused specs (21 page
+cases, 10 catalog cases: typed-marker heading, markerless-400 rejection with its fallback, markerless
+`409`, uncertainty, focus/draft preservation, and the two shrinkable regions of one row).
+`--include='src/app/features/operations/**/*.spec.ts'` → **1603 passed / 8 failed in 1611 cases across
+64 files**, the eight failures all in the untracked `service-orders-agenda-auth.spec.ts` of the
+disjoint transport slice, whose assertions expect the `apiConflictContext()` opt-in this page does not
+add; every other Operations file passed. `tsc --noEmit` on the app and spec programs exited 0 and
+Prettier ran on the five touched files. Not claimed: live backend/CORS, rendered-browser behaviour of
+the new row, the transport fix, or native review — the availability reason renders only after that
+disjoint change lands, and a markerless answer shows the unmarked-`400` copy meanwhile.
+
+Observed locally: `npx --no-install ng test --watch=false
+--include='src/app/features/operations/**/*.spec.ts'` → **1585/1585 across 63 files** (writer run);
+`ng test` on the admin/app/private-title route specs → 73/73 (the new route did not change their
+expectations); `npx tsc -p tsconfig.app.json --noEmit` and `-p tsconfig.spec.json --noEmit` clean.
+
+### T4 verification evidence (docs-only update)
+
+Full record in [the spec](../../../../odd/tasks/order-team-availability.md) L26–L31.
+
+- **Backend refusal markers `d0512f7`:** 24/24 own + 24/24 independent, native review closed.
+- **Backend availability read `d4bc12e`:** 42/42 own + 42/42 independent, including a no-database
+  Hibernate HQL compilation of the new query; native review closed. No real MySQL execution observed.
+- **Frontend slices `939666d`, `527710a`:** 84/84 parent and 242/242 independent. The frontend native
+  review has not started because the routed T3 declaration is still untracked.
+- **Routed T3 page:** writer 1585/1585 across 63 files; parent focused 102/102; independent **exit 1**
+  at 1584/1585 with one `operations.routes.spec.ts` shell case over a 5 s timeout, no causal
+  implementation finding, and no retry.
+- **Production build (`npx --no-install ng build`):** exit 0, 7 prerenders, initial **773.40/500 kB**
+  and agenda CSS **7.44/4 kB** — the already recorded budget warnings, not new failures.
+- **Full `ng test --watch=false`:** 5481 passed / 6 failed, i.e. 341 passed / 4 failed of 345 files —
+  five Prospectos (conversion, detail, follow-ups) and one Users (retained Audit/RBAC). Origin not
+  reproduced.
+- **Backend full suite (`./mvnw -o test`):** **exit 1** with 726 run, 725 passed, 0 assertion failures,
+  1 error, 0 skipped. The single error is
+  `ClientePaginacionServiceTest.agregadoDeEstadisticasCompilaEnHqlYCuentaTambienLosInactivos`, a
+  Hibernate `AnnotationException` because `Prospecto.tipoServicio` points at `TipoServicio` outside
+  that test's persistence unit. One HQL-compilation error in a customer-statistics case, not an
+  assertion failure and not in the availability reads this page consumes. Origin not reproduced, no
+  rerun.
+
+Not claimed: the six frontend full-suite failures and that one backend error are unexplained — no
+baseline was compared and nothing was re-run, so neither pre-existing nor regression is claimed. No
+real MySQL execution was observed for either backend read, and the routed T3 page has no native review
+because its declaration is uncommitted. Live backend/CORS and real absence races,
+permission/redaction proof, Edge/Firefox/keyboard/responsive acceptance and any completion of WP7
+remain open. The backend contract (`GET /api/ordenes/{id}/asignaciones/disponibilidad`,
+`d4bc12e`) and the stable refusal markers (`d0512f7`) are pre-existing and were not modified here.

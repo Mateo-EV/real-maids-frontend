@@ -41,6 +41,20 @@ export const OPERATIONS_ROUTES: Routes = [
           )
       },
       {
+        // T3 (order-team-availability): peer of the order detail inside the persistent shell, so
+        // the Operaciones tabs stay mounted. It inherits the shell's `authGuard`; no child repeats
+        // it, and the route owns its own complete toast scope.
+        path: "orders/:id/team",
+        // No own document title: the registered, localized shell title applies. A dedicated
+        // "Equipo de la orden" title would need the private-title catalog in `core/i18n`, which is
+        // outside this slice's surfaces.
+        providers: provideCatalogToast(),
+        loadComponent: () =>
+          import("./presentation/pages/service-order-team-page/service-order-team-page").then(
+            component => component.ServiceOrderTeamPage
+          )
+      },
+      {
         path: "orders/:id",
         title: "Detalle de orden | The Real Maids",
         providers: provideCatalogToast(),

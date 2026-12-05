@@ -107,7 +107,7 @@ describe("ServiceOrderDetailPage locale copy", () => {
       "Registered information for the service order",
       "Back to orders",
       "Schedule order",
-      "Replace team",
+      "Change team",
       "View source request",
       "Observation",
       "Current schedule",

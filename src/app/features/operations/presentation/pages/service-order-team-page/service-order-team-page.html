@@ -1,0 +1,443 @@
+<!-- T3/S1–S7: one page for the first assignment and for a change; the difference is stated at the
+     action moment. Every supplied value (order code, customer, property, service, status, scheduled
+     date and clock texts, staff names/ids, roles, hours and the blocking flag) is printed literally;
+     no property access instruction or door code reaches this page, and no absence reason exists here
+     because the contract never carries one. -->
+<main
+  class="bg-background text-foreground mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-6 sm:px-6"
+>
+  <app-catalog-frame
+    titleId="order-team-title"
+    [title]="t(isChange() ? 'assign.titleChange' : 'assign.titleFirst')"
+    [description]="t('assign.description')"
+    [busy]="pending()"
+  >
+    <div catalogControls class="flex flex-wrap items-center gap-2">
+      <a
+        hlmBtn
+        variant="outline"
+        size="sm"
+        [routerLink]="['/admin/operations/orders', id() ?? '']"
+        [queryParams]="backContext()"
+        >{{ t("assign.back") }}</a
+      >
+    </div>
+
+    <div class="flex min-w-0 flex-col gap-4 p-4">
+      @if (id() === null) {
+        <div hlmAlert variant="destructive" role="alert">
+          <p hlmAlertTitle>{{ t("assign.invalidOrder") }}</p>
+        </div>
+      } @else {
+        @if (error(); as failure) {
+          <div hlmAlert variant="destructive" role="alert">
+            <p hlmAlertTitle>{{ t("assign.readFailed") }}</p>
+            <p hlmAlertDescription>{{ failure.message }}</p>
+          </div>
+        }
+        @if (detail()?.loading) {
+          <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+            <hlm-spinner aria-hidden="true" />{{ t("assign.loading") }}
+          </p>
+        }
+        @if (order(); as current) {
+          <dl class="grid gap-2 text-sm sm:grid-cols-2">
+            <div class="min-w-0">
+              <dt class="text-muted-foreground">
+                {{
+                  t("common.orderContext", {
+                    id: current.id,
+                    code: current.code,
+                    customer: current.customerName
+                  })
+                }}
+              </dt>
+            </div>
+            <div class="min-w-0">
+              <dt class="text-muted-foreground">{{ t("team.staffId") }} · {{ current.status }}</dt>
+            </div>
+          </dl>
+
+          @if (!current.schedule) {
+            <!-- S6: scheduling precedes assignment, so the page explains and links instead of
+               offering a slot the availability cannot be measured against. -->
+            <div hlmAlert role="alert">
+              <p hlmAlertTitle>{{ t("assign.programFirstTitle") }}</p>
+              <p hlmAlertDescription>{{ t("assign.programFirstBody") }}</p>
+            </div>
+            <div>
+              <a
+                hlmBtn
+                size="sm"
+                [routerLink]="['/admin/operations/orders', current.id]"
+                [queryParams]="backContext()"
+                >{{ t("assign.programFirstAction") }}</a
+              >
+            </div>
+          } @else {
+            <section class="flex flex-col gap-2 rounded-lg border p-3">
+              <h2 class="text-sm font-semibold">{{ t("assign.scheduleHeading") }}</h2>
+              <p class="text-sm">
+                {{
+                  t("assign.scheduleValue", {
+                    date: current.schedule.date,
+                    start: current.schedule.startTime,
+                    end: current.schedule.endTime ?? t("assign.notRecorded")
+                  })
+                }}
+              </p>
+            </section>
+
+            <!-- The captured original team is context for the difference, never a second editor. -->
+            <details class="rounded-lg border p-3">
+              <summary class="cursor-pointer text-sm font-medium">
+                {{ t("assign.originalSummary", { count: current.assignedStaff.length }) }}
+              </summary>
+              <ul class="mt-2 flex flex-col gap-1 text-sm">
+                @for (person of current.assignedStaff; track person.staffId) {
+                  <li class="break-words">
+                    {{ person.name }} · {{ t("team.staffId") }} {{ person.staffId }} ·
+                    {{ person.role }}
+                  </li>
+                } @empty {
+                  <li>{{ t("assign.originalEmpty") }}</li>
+                }
+              </ul>
+            </details>
+
+            <form class="flex min-w-0 flex-col gap-4" [formRoot]="profile" (submit)="save()">
+              <!-- S1/S7: the refusal names the detected reason in its heading and keeps its body; it
+                 is a focusable region so the reason is read and seen at the save point. -->
+              @if (notice(); as failure) {
+                <div
+                  #orderTeamNotice
+                  id="order-team-notice"
+                  data-team-notice
+                  hlmAlert
+                  variant="destructive"
+                  role="alert"
+                  tabindex="-1"
+                >
+                  <p hlmAlertTitle>{{ t(failure.title) }}</p>
+                  <p hlmAlertDescription>{{ t(failure.body) }}</p>
+                </div>
+              }
+              @if (probe()?.loading) {
+                <p role="status" class="text-sm text-muted-foreground">
+                  {{ t("assign.absenceChecking") }}
+                </p>
+              }
+              @if (probe()?.mismatch) {
+                <div hlmAlert variant="destructive" role="alert">
+                  <p hlmAlertDescription>{{ t("assign.absenceStale") }}</p>
+                </div>
+              } @else if (probe()?.failed) {
+                <div hlmAlert variant="destructive" role="alert">
+                  <p hlmAlertDescription>{{ t("assign.absenceFailed") }}</p>
+                </div>
+              }
+
+              <!-- S1: the editor/selector and the calendar are one desktop row, the calendar
+                 taking the remaining width; on mobile the same two regions stack. Both regions are
+                 shrinkable, so the calendar is framed next to the team instead of below the whole
+                 member list and the page never gains a horizontal scrollbar. -->
+              <div
+                data-team-workspace
+                class="flex min-w-0 flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start"
+              >
+                <div data-team-editor class="flex min-w-0 flex-col gap-4">
+                  <fieldset hlmFieldSet class="min-w-0" [disabled]="pending()">
+                    <legend hlmFieldLegend>{{ t("assign.draftHeading") }}</legend>
+                    <p class="text-sm text-muted-foreground">{{ t("assign.draftHelp") }}</p>
+                    @for (item of model().assignments; track item.staffId) {
+                      <div class="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+                        <p class="break-words text-sm font-medium">
+                          {{ item.name }} · {{ t("team.staffId") }} {{ item.staffId }}
+                        </p>
+                        @if (item.previousRole) {
+                          <p class="text-xs text-muted-foreground">
+                            {{ t("team.receivedRole", { role: item.previousRole }) }}
+                          </p>
+                        }
+                        <div hlmField>
+                          <label hlmFieldLabel [for]="'order-team-role-' + item.staffId">{{
+                            t("team.roleLabel", { name: item.name })
+                          }}</label>
+                          <!-- S1/L10: the composed Helm select, not a native select used as a directive.
+                         The empty role is not an option: the trigger shows the placeholder until an
+                         explicit RESPONSABLE/APOYO is chosen, which is what validation requires. -->
+                          <hlm-select
+                            [value]="item.role"
+                            [disabled]="pending()"
+                            (valueChange)="setRole(item.staffId, $event)"
+                          >
+                            <hlm-select-trigger
+                              [buttonId]="'order-team-role-' + item.staffId"
+                              class="w-full justify-between"
+                            >
+                              <hlm-select-value [placeholder]="t('team.roleNone')" />
+                            </hlm-select-trigger>
+                            <hlm-select-content *hlmSelectPortal>
+                              <hlm-select-item value="RESPONSABLE">RESPONSABLE</hlm-select-item>
+                              <hlm-select-item value="APOYO">APOYO</hlm-select-item>
+                            </hlm-select-content>
+                          </hlm-select>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                          <button
+                            hlmBtn
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            [attr.aria-label]="t('assign.focusLabel', { name: item.name })"
+                            (click)="focus(item.staffId)"
+                          >
+                            {{ t("assign.focus") }}
+                          </button>
+                          <button
+                            hlmBtn
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            [attr.aria-label]="t('team.removeLabel', { name: item.name })"
+                            (click)="remove(item.staffId)"
+                          >
+                            {{ t("team.remove") }}
+                          </button>
+                        </div>
+                      </div>
+                    } @empty {
+                      <p role="status" class="font-medium">{{ t("team.emptyTeam") }}</p>
+                    }
+                    @for (failure of profile.assignments().errors(); track failure.kind) {
+                      <hlm-field-error [validator]="failure.kind">{{
+                        validationCopy(failure.kind)
+                      }}</hlm-field-error>
+                    }
+
+                    <div hlmField>
+                      <app-catalog-combobox
+                        [id]="'order-team-search'"
+                        [label]="t('assign.searchLabel')"
+                        [selectedLabel]="staffChoiceLabel()"
+                        [options]="staffOptions()"
+                        [loading]="staffLoading()"
+                        [errorLabel]="staffFailed() ? t('assign.staffReadFailed') : ''"
+                        [page]="staffPage()"
+                        [pageCount]="staffPageCount()"
+                        (searchChange)="searchStaff($event)"
+                        (selectChange)="selectStaff($event)"
+                        (reload)="reloadStaff()"
+                        (pageChange)="changeStaffPage($event)"
+                      />
+                    </div>
+                    @if (staffFailed()) {
+                      <button hlmBtn type="button" variant="outline" (click)="reloadStaff()">
+                        {{ t("assign.staffRetry") }}
+                      </button>
+                    }
+                    <button hlmBtn type="button" variant="outline" (click)="add()">
+                      {{ t("assign.add") }}
+                    </button>
+                  </fieldset>
+
+                  <section class="flex flex-col gap-2 rounded-lg border p-3">
+                    <h2 class="text-sm font-semibold">{{ t("assign.absenceHeading") }}</h2>
+                    @if (verifiedProbe()?.result) {
+                      @if (blockedMembers().length) {
+                        <div hlmAlert variant="destructive" role="alert">
+                          <p hlmAlertDescription>{{ t("assign.absenceBlocked") }}</p>
+                          <ul class="mt-1 list-disc pl-5 text-sm">
+                            @for (member of blockedMembers(); track member.staffId) {
+                              <li>{{ t("assign.blockedMember", { name: member.name }) }}</li>
+                            }
+                          </ul>
+                        </div>
+                      } @else {
+                        <p role="status" class="text-sm">{{ t("assign.absenceClear") }}</p>
+                      }
+                    } @else if (!model().assignments.length) {
+                      <p class="text-sm text-muted-foreground">
+                        {{ t("assign.absenceUnverified") }}
+                      </p>
+                    } @else {
+                      <p role="status" class="text-sm text-muted-foreground">
+                        {{ t("assign.absenceUnverified") }}
+                      </p>
+                    }
+                    @if (model().assignments.length) {
+                      <div>
+                        <button hlmBtn type="button" variant="outline" (click)="retryProbe()">
+                          {{ t("assign.absenceRetry") }}
+                        </button>
+                      </div>
+                    }
+                  </section>
+                </div>
+
+                <section
+                  data-team-calendar
+                  class="flex min-w-0 flex-col gap-2 rounded-lg border p-3"
+                >
+                  <h2 class="text-sm font-semibold">{{ t("assign.calendarHeading") }}</h2>
+                  <p class="text-sm text-muted-foreground">{{ t("assign.focusHint") }}</p>
+                  @if (focusedMember(); as member) {
+                    <p class="text-sm font-medium">{{ member.name }}</p>
+                    <h3 class="text-sm font-semibold">{{ t("assign.hoursHeading") }}</h3>
+                    @if (hoursLoading()) {
+                      <p role="status" class="flex items-center gap-2 text-sm">
+                        <hlm-spinner aria-hidden="true" />{{ t("assign.loading") }}
+                      </p>
+                    }
+                    @if (hoursFailed()) {
+                      <div hlmAlert variant="destructive" role="alert">
+                        <p hlmAlertDescription>{{ t("assign.hoursLoadFailed") }}</p>
+                      </div>
+                      <div>
+                        <button hlmBtn type="button" variant="outline" (click)="retryHours()">
+                          {{ t("assign.hoursRetry") }}
+                        </button>
+                      </div>
+                    }
+                    @if (calendarWindows().length) {
+                      <ul class="flex flex-col gap-1 text-sm">
+                        @for (window of calendarWindows(); track $index) {
+                          <li>
+                            {{
+                              t("assign.hoursRange", {
+                                start: window.startTime,
+                                end: window.endTime ?? t("assign.notRecorded")
+                              })
+                            }}
+                          </li>
+                        }
+                      </ul>
+                    } @else if (!hoursLoading() && !hoursFailed()) {
+                      <p class="text-sm text-muted-foreground">{{ t("assign.hoursEmpty") }}</p>
+                    }
+                    <app-agenda-board
+                      [entries]="agendaEntries()"
+                      [selectedDate]="scheduleDate() ?? ''"
+                      view="day"
+                      [windows]="calendarWindows()"
+                      [blockedDates]="focusedBlocked() && scheduleDate() ? [scheduleDate()!] : []"
+                      [busy]="calendarBusy()"
+                    />
+                    <h3 class="text-sm font-semibold">{{ t("assign.servicesHeading") }}</h3>
+                    @if (calendarFailed()) {
+                      <div hlmAlert variant="destructive" role="alert">
+                        <p hlmAlertDescription>{{ t("assign.calendarLoadFailed") }}</p>
+                      </div>
+                      <div>
+                        <button hlmBtn type="button" variant="outline" (click)="retryAgenda()">
+                          {{ t("assign.calendarRetry") }}
+                        </button>
+                      </div>
+                    } @else if (!calendarBusy() && !agendaEntries().length) {
+                      <p role="status" class="text-sm text-muted-foreground">
+                        {{ t("assign.servicesEmpty") }}
+                      </p>
+                    }
+                    <h3 class="text-sm font-semibold">{{ t("assign.weeklyHeading") }}</h3>
+                    <ul class="flex flex-col gap-1 text-sm">
+                      @for (day of weeklyHours(); track day.key) {
+                        <li>
+                          <span class="text-muted-foreground">{{ weekdayText(day.key) }}</span>
+                          @if (day.slots.length) {
+                            @for (slot of day.slots; track $index) {
+                              <span class="ml-2">{{
+                                t("assign.hoursRange", {
+                                  start: slot.startTime,
+                                  end: slot.endTime
+                                })
+                              }}</span>
+                            }
+                          } @else {
+                            <span class="ml-2 text-muted-foreground">—</span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                    <p class="text-xs text-muted-foreground">{{ t("assign.calendarNotice") }}</p>
+                  }
+                </section>
+              </div>
+
+              <section class="flex flex-col gap-2 rounded-lg border p-3">
+                <h2 class="text-sm font-semibold">{{ t("assign.diffHeading") }}</h2>
+                @if (hasDiff()) {
+                  <ul class="flex flex-col gap-1 text-sm">
+                    @if (diff().added.length) {
+                      <li>{{ t("assign.diffAdded", { names: diff().added.join(", ") }) }}</li>
+                    }
+                    @if (diff().removed.length) {
+                      <li>{{ t("assign.diffRemoved", { names: diff().removed.join(", ") }) }}</li>
+                    }
+                    @if (diff().roleChanged.length) {
+                      <li>{{ t("assign.diffRole", { names: diff().roleChanged.join(", ") }) }}</li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="text-sm text-muted-foreground">{{ t("assign.diffSame") }}</p>
+                }
+                <div hlmField>
+                  <label hlmFieldLabel for="order-team-confirm" class="flex items-start gap-2">
+                    <input
+                      id="order-team-confirm"
+                      type="checkbox"
+                      [formField]="profile.confirmed"
+                      aria-describedby="order-team-confirm-help"
+                    />
+                    {{
+                      model().assignments.length
+                        ? t(isChange() ? "assign.confirmChange" : "assign.confirmFirst")
+                        : t("assign.confirmEmpty")
+                    }}
+                  </label>
+                  <p hlmFieldDescription id="order-team-confirm-help">
+                    {{ t("assign.confirmHelp") }}
+                  </p>
+                  @if (profile.confirmed().touched()) {
+                    @for (failure of profile.confirmed().errors(); track failure.kind) {
+                      <hlm-field-error [validator]="failure.kind">{{
+                        validationCopy(failure.kind)
+                      }}</hlm-field-error>
+                    }
+                  }
+                </div>
+              </section>
+
+              <div class="flex flex-wrap justify-end gap-2">
+                <button
+                  hlmBtn
+                  type="button"
+                  variant="outline"
+                  [disabled]="pending()"
+                  (click)="cancel()"
+                >
+                  {{ t("common.cancel") }}
+                </button>
+                <button
+                  hlmBtn
+                  type="submit"
+                  variant="destructive"
+                  [disabled]="pending()"
+                  [attr.aria-busy]="pending()"
+                >
+                  @if (pending()) {
+                    <hlm-spinner [aria-label]="t('assign.submitBusy')" />
+                  }
+                  {{
+                    pending()
+                      ? t("common.saving")
+                      : t(isChange() ? "assign.submitChange" : "assign.submitFirst")
+                  }}
+                </button>
+              </div>
+            </form>
+          }
+        }
+      }
+    </div>
+  </app-catalog-frame>
+</main>

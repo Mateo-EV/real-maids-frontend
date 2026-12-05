@@ -26,6 +26,7 @@ import { ServiceOrdersStore } from "./presentation/state/service-orders.store"
 import { OPERATIONS_REPOSITORY } from "./domain/repositories/operations.repository"
 import { OperationsRepositoryImpl } from "./infrastructure/repositories/operations.repository-impl"
 import { AgendaPage } from "./presentation/pages/agenda-page/agenda-page"
+import { ServiceOrderTeamPage } from "./presentation/pages/service-order-team-page/service-order-team-page"
 import { OperationsShell } from "./presentation/pages/operations-shell/operations-shell"
 import { AgendaStore } from "./presentation/state/agenda.store"
 import { agendaDto } from "./presentation/state/agenda.testing"
@@ -143,6 +144,8 @@ describe("Operations protected request integration", () => {
       "requests",
       "requests/:id",
       "orders",
+      // T3: a peer of the order detail, so the tabs of this frame stay mounted on it.
+      "orders/:id/team",
       "orders/:id",
       "agenda"
     ])
@@ -158,6 +161,7 @@ describe("Operations protected request integration", () => {
     ["requests/:id", ServiceRequestDetailPage],
     ["orders", ServiceOrdersPage],
     ["orders/:id", ServiceOrderDetailPage],
+    ["orders/:id/team", ServiceOrderTeamPage],
     ["agenda", AgendaPage]
   ] as const)("lazy loads %s inside the guarded shell", async (path, component) => {
     const route = shell()!.children!.find(route => route.path === path)
@@ -179,11 +183,13 @@ describe("Operations protected request integration", () => {
     expect(children.find(route => route.path === "")?.loadChildren).toBeTypeOf("function")
     for (const path of ["users", "customers", "staff"])
       expect(children.find(route => route.path === path)?.loadChildren).toBeTypeOf("function")
+    // T3: no parallel top-level bypass remains; the assignment page lives inside this group only.
+    expect(children.some(route => (route.path ?? "").startsWith("operations/"))).toBe(false)
   })
 
   it("owns complete distinct route toast scopes and inherits root request/order/auth/repository lifetimes", () => {
     const routes = OPERATIONS_ROUTES[1].children!.filter(route => route.loadComponent)
-    expect(routes).toHaveLength(5)
+    expect(routes).toHaveLength(6)
     TestBed.configureTestingModule({ providers: appConfig.providers })
     const root = TestBed.inject(EnvironmentInjector)
     const reference = createEnvironmentInjector(provideCatalogToast(), root)
@@ -210,8 +216,8 @@ describe("Operations protected request integration", () => {
         expect(scope.get(ServiceRequestsStore)).toBe(store)
         expect(scope.get(AuthStore)).toBe(auth)
       })
-      expect(new Set(toasts).size).toBe(5)
-      expect(new Set(views).size).toBe(5)
+      expect(new Set(toasts).size).toBe(6)
+      expect(new Set(views).size).toBe(6)
     } finally {
       scopes.forEach(scope => scope.destroy())
       reference.destroy()
@@ -224,6 +230,7 @@ describe("Operations protected request integration", () => {
     "/admin/operations/requests/17?page=2&size=5",
     "/admin/operations/orders",
     "/admin/operations/orders/17?page=2&size=5",
+    "/admin/operations/orders/17/team?page=2&size=5",
     "/admin/operations/agenda"
   ])("restores guest %s and redirects to login without private UI or requests", async url => {
     const app = await setup(false)
@@ -397,6 +404,77 @@ describe("Operations protected request integration", () => {
       app.http.verify()
     }
   )
+
+  it("opens the assignment page inside the persistent shell, keeping its tabs and one owner read each", async () => {
+    const app = await setup(true)
+    const url = "/admin/operations/orders/17/team?page=2&size=5"
+    const harness = await RouterTestingHarness.create(url)
+    flushShellMetrics(app.http)
+    const settle = async () => {
+      await harness.fixture.whenStable()
+      harness.detectChanges()
+    }
+    const detail = app.http.expectOne(request => request.url === `${ordersApi}/17`)
+    expect(detail.request.method).toBe("GET")
+    expect(detail.request.headers.get("Authorization")).toBe("Bearer fake-access")
+    expect(detail.request.transferCache).toBe(false)
+    expect(detail.request.params.keys()).toEqual([])
+    detail.flush(orderDetailDto())
+    await settle()
+    // One verified active-staff page for the catalog picker, then the order-scoped absence check
+    // of the captured team: no alternate read path and no inferred staff id.
+    const staff = app.http.expectOne(
+      request => request.url === "http://localhost:8080/api/personal"
+    )
+    expect(staff.request.headers.get("Authorization")).toBe("Bearer fake-access")
+    expect(staff.request.params.get("pagina")).toBe("0")
+    expect(staff.request.params.get("tamanio")).toBe("20")
+    expect(staff.request.params.get("activo")).toBe("true")
+    staff.flush({ contenido: [], pagina: 0, tamanio: 20, totalElementos: 0, totalPaginas: 0 })
+    await settle()
+    const absence = app.http.expectOne(
+      request => request.url === `${ordersApi}/17/asignaciones/disponibilidad`
+    )
+    expect(absence.request.method).toBe("GET")
+    expect(absence.request.headers.get("Authorization")).toBe("Bearer fake-access")
+    expect(absence.request.transferCache).toBe(false)
+    expect(absence.request.params.getAll("idPersonal")).toEqual(["21", "22"])
+    absence.flush({
+      idOrden: 17,
+      fecha: "2024-02-29",
+      candidatos: [
+        { idPersonal: 21, ausenciaAprobada: false },
+        { idPersonal: 22, ausenciaAprobada: false }
+      ]
+    })
+    await settle()
+    const shell = harness.routeNativeElement!
+    expect(shell.tagName.toLowerCase()).toBe("app-admin-shell")
+    expect(shell.querySelectorAll("app-service-order-team-page")).toHaveLength(1)
+    expect(shell.querySelectorAll("app-service-order-team-page app-catalog-frame")).toHaveLength(1)
+    // S1: the peer route keeps the frame mounted, so its tab navigation is still there.
+    expect(shell.querySelectorAll("app-operations-section-navigation")).toHaveLength(1)
+    const tabs = shell.querySelectorAll("app-operations-section-navigation a")
+    expect(Array.from(tabs).map(tab => tab.textContent?.trim())).toEqual([
+      "Solicitudes",
+      "Órdenes",
+      "Agenda"
+    ])
+    expect(
+      shell
+        .querySelector("app-operations-section-navigation [aria-current=page]")
+        ?.textContent?.trim()
+    ).toBe("Órdenes")
+    const back = shell.querySelector<HTMLAnchorElement>(
+      "app-service-order-team-page [catalogControls] a"
+    )
+    expect(back, "Return link to the verified order").not.toBeNull()
+    expect(back!.getAttribute("href")).toBe("/admin/operations/orders/17?page=2&size=5")
+    expect(TestBed.inject(Router).url).toBe(url)
+    expect(app.auth.restoreSession).toHaveBeenCalled()
+    app.http.expectNone(request => request.method !== "GET")
+    app.http.verify()
+  })
 
   it("opens protected Agenda on the current week, then dispatches one explicit root-composed GET and links the actual order", async () => {
     const app = await setup(true)

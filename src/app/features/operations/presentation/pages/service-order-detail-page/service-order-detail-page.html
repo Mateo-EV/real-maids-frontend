@@ -24,9 +24,10 @@
           type="button"
           variant="outline"
           [disabled]="writing()"
-          (click)="replaceTeam()"
+          (click)="manageTeam()"
         >
-          {{ t("detail.replaceTeam") }}
+          <!-- S2: the entry states the intent; the page states the difference at the action. -->
+          {{ t(selected.order.assignedStaff.length ? "detail.replaceTeam" : "detail.assignTeam") }}
         </button>
         @if (selected.order.requestId !== null) {
           <a
